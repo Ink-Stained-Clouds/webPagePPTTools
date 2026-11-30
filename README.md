@@ -1,0 +1,137 @@
+# SlideKit · 模块化 HTML 幻灯片框架
+
+用纯 HTML/CSS/JS 做演示文稿的轻量框架，**类 WPS 的"版式直接调用"体验**：写一份配置数组，就能生成整套可放映的网页 PPT。
+
+从 [AI IMAGE 演示页](https://github.com/Ink-Stained-Clouds/webPagePPTTools)（`ai-image-beta.html` 单文件 PPT）提取、模块化而来。
+
+## 快速开始
+
+把 `css/` 与 `js/` 两个目录复制到你的项目，新建一个 HTML：
+
+```html
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>我的演示</title>
+  <link rel="stylesheet" href="css/slidekit.css">
+</head>
+<body>
+  <script src="js/slidekit.js"></script>
+  <script>
+    SlideKit.render({
+      brand: '我的演示',
+      theme: 'dark',                  // 'dark' | 'light'
+      slides: [
+        { type: 'cover',  cn: '标题', en: 'TITLE', tagline: '副标题' },
+        { type: 'cards',  kicker: '要点', title: '三件事', items: [
+          { ico: '01', title: '第一件', text: '说明文字……' },
+          { ico: '02', title: '第二件', text: '说明文字……' },
+          { ico: '03', title: '第三件', text: '说明文字……' },
+        ]},
+        { type: 'thankyou', cn: '感谢观看' },
+      ]
+    });
+  </script>
+</body>
+</html>
+```
+
+浏览器打开即放映。完整示例见 [`examples/demo.html`](examples/demo.html)。
+
+## 放映操作
+
+| 操作 | 方式 |
+|---|---|
+| 翻页 | 滚轮 / 方向键 / 空格 / PageUp·Down |
+| 跳转 | Home / End / 右侧导航点 |
+| 全屏 | `F` 或左下角按钮 |
+| 导出 PDF | `Ctrl+P`（打印时浏览器选择"横向"） |
+| 关闭放大卡片 | `Esc` / 点击背景 / 移开鼠标 |
+
+## 版式一览（类 WPS 母版）
+
+| type | 用途 | 关键字段 |
+|---|---|---|
+| `cover` | 封面 | `cn` `en` `ghost` `tagline` `meta[]` |
+| `section` | 章节过渡 | `kicker` `grad{before,text,after}` `subtitle` |
+| `cards` | 多卡片要点（2–4 列） | `cols` `items[{ico,title,text}]` |
+| `split` | 正反对比 | `pro{tag,text}` `con{tag,text}` |
+| `angles` | 三栏立意 | `items[{title,claim,line,for}]` |
+| `steps` | 流程步骤 | `items[{no,text}]` |
+| `quote` | 引文/段落示范 | `paragraphs[{text}]` |
+| `gallery` | 图片/视频图库 | `items[{src,cap,type,poster}]` |
+| `table` | 数据表（滚动+吸顶表头） | `columns[]` `rows[[]]` |
+| `thankyou` | 谢幕 | `cn` `en` `tagline` |
+| `custom` | 自定义 | `html` 或 `node` |
+
+所有版式通用字段：`kicker`（顶部小标题）、`title`、`grad`（渐变高亮）、`source`（底部来源行）。
+
+## 卡片放大阅读（detail）
+
+任何 `items` 条目都可以带 `detail` 字段——鼠标悬浮时自动放大成可滚动的大卡片，长文不必挤在幻灯片里：
+
+```js
+{
+  ico: '01', title: '核心引擎', text: '一句话摘要……',
+  detail: {
+    label: '特性 · 核心',        // 顶部标签
+    title: '放大后的标题',
+    more: '第一段||第二段||第三段', // 段落用 || 分隔
+    note: '底部注释',
+    srcUrl: 'https://…',          // 可点击的来源链接
+    srcLabel: '核对原文'
+  }
+}
+```
+
+图库条目悬浮放大查看大图/视频。
+
+## 编程式 API
+
+```js
+const deck = SlideKit.create(document.body, { brand: 'X' });
+deck.add({ type: 'cover', ... });
+deck.addAll([...]);
+deck.next(); deck.prev(); deck.goTo(3); deck.show(0);
+deck.current; deck.count;
+```
+
+自定义版式直接注册进 `SlideKit.layouts`（返回 `{ element }` 即可）。
+
+## 可选背景插件
+
+```html
+<script src="js/vendor/fluid-ink.js"></script>
+<script src="js/slidekit-background.js"></script>
+```
+
+引入后自动获得 WebGL 流体背景（潮汐流体 → 极光 → 水中滴墨，自动轮换）与鼠标光圈；不引入则使用内置 CSS 渐变背景。`fluid-ink.js` 基于 [PavelDoGreat/WebGL-Fluid-Simulation](https://github.com/PavelDoGreat/WebGL-Fluid-Simulation)（MIT，见 `js/vendor/FLUID-INK-LICENSE`）。
+
+## 主题
+
+切换 `theme: 'light' | 'dark'`，或运行时改 `<html data-slidekit-theme="light">`。所有颜色都是 CSS 变量（`--sk-*`），可在你的 CSS 里覆盖。
+
+## 目录结构
+
+```
+webPagePPTTools/
+├── css/slidekit.css           # 全部样式 + 深浅两套主题
+├── js/slidekit.js             # 核心引擎 + 11 种版式（零依赖）
+├── js/slidekit-background.js  # 可选 WebGL 背景插件
+├── js/vendor/fluid-ink.js     # 流体求解器（MIT）
+├── examples/demo.html         # 全版式演示（本 README 截图来源）
+└── test/smoke.js              # Playwright 冒烟测试
+```
+
+## 测试
+
+```bash
+npm i playwright-core
+node test/smoke.js   # 需要本机装有 Chrome
+```
+
+## License
+
+MIT

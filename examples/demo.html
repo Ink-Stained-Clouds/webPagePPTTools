@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-slidekit-theme="dark">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#060b14">
+  <title>SlideKit 演示 · 模块化 HTML 幻灯片</title>
+  <link rel="stylesheet" href="../css/slidekit.css">
+</head>
+
+<body>
+  <!-- 可选：WebGL 流体背景插件（不引入则自动使用 CSS 渐变背景） -->
+  <!--
+  <script src="../js/vendor/fluid-ink.js"></script>
+  <script src="../js/slidekit-background.js"></script>
+  -->
+  <script src="../js/slidekit.js"></script>
+  <script>
+    /* ============================================================
+       声明式用法：一份配置 = 一套 PPT
+       每种版式对应 WPS 里的一种"版式/母版"，直接调用即可
+       ============================================================ */
+    const deck = SlideKit.render({
+      brand: 'SLIDEKIT DEMO',
+      theme: 'dark',            // 'dark' | 'light'
+      slides: [
+
+        /* 1. 封面 */
+        {
+          type: 'cover',
+          cn: 'SlideKit',
+          en: 'SLIDEKIT',
+          ghost: 'HTML PPT FRAMEWORK',
+          tagline: '模块化 · 声明式 · 可直接调用的网页幻灯片',
+          meta: ['纯 HTML/CSS/JS', '10 种版式', '零依赖']
+        },
+
+        /* 2. 章节过渡 */
+        {
+          type: 'section',
+          kicker: '第一章 · 简介',
+          grad: { before: '一份配置，', text: '一套演示', after: '' },
+          subtitle: 'SlideKit 把「网页做 PPT」拆成可组合的模块：核心引擎负责导航与交互，版式负责内容排版，背景插件负责氛围。写几行配置即可生成整套演示。'
+        },
+
+        /* 3. 多卡片 */
+        {
+          type: 'cards',
+          kicker: '核心特性',
+          title: '三件套，各司其职',
+          cols: 3,
+          items: [
+            {
+              ico: '01', title: '核心引擎',
+              text: '滚动捕捉、滚轮/键盘翻页、进度条、导航点、全屏放映，全部内置。',
+              detail: { label: '特性 · 核心', title: '核心引擎做什么', more: '滚轮翻页带节流与锁定，避免一次滚动跳多页。||键盘：方向键 / 空格 / PageUp / PageDown / Home / End / F 全屏。||滚动捕捉（scroll-snap）保证每页对齐，移动端自动改为纵向自然滚动。' }
+            },
+            {
+              ico: '02', title: '版式系统',
+              text: 'cover、cards、split、angles、steps、quote、gallery、table、thankyou、custom 十种版式。',
+              detail: { label: '特性 · 版式', title: '类 WPS 的版式', more: '每种版式接收一个配置对象，返回一个 slide。||所有卡片可带 detail 字段，悬浮自动放大阅读——长文不必挤在一页里。' }
+            },
+            {
+              ico: '03', title: '背景插件',
+              text: 'WebGL 流体背景（潮汐/极光/滴墨）可选引入；不引入则退化为 CSS 渐变。',
+              detail: { label: '特性 · 背景', title: '渐进增强', more: '背景插件独立成文件，缺省不影响演示。||浅色主题只需切换 html[data-slidekit-theme]。' }
+            }
+          ],
+          source: '任何卡片悬浮即可放大阅读 · Esc 关闭'
+        },
+
+        /* 4. 正反对比 */
+        {
+          type: 'split',
+          kicker: '为什么用网页做 PPT',
+          title: '两个角度',
+          pro: {
+            tag: '优势',
+            text: '动画、交互、数据可视化天然可用；版本管理用 git；链接可点击、内容可复制。',
+            label: '视角 · 优势',
+            title: '网页演示的优势',
+            more: '排版引擎就是浏览器：任意字体、任意布局、任意动效。||修正内容 = 改 JSON 配置，diff 清晰。||可以嵌入真正能操作的东西：表格可滚动、图库可放大、来源可点击核对。'
+          },
+          con: {
+            tag: '取舍',
+            text: '依赖浏览器环境；离线分发需要单文件打包；打印导出 PDF 不如原生 PPT 规整。',
+            label: '视角 · 取舍',
+            title: '需要注意的地方',
+            more: '复杂动画在不同设备性能不同——框架已内置 prefers-reduced-motion 与降级。||需要"单个文件发给别人"时，可像本仓库示例那样做内联打包。'
+          },
+          source: '悬浮卡片可放大阅读'
+        },
+
+        /* 5. 三栏立意 */
+        {
+          type: 'angles',
+          kicker: '设计原则',
+          title: '三个坚持',
+          items: [
+            {
+              title: '内容与样式分离',
+              claim: '幻灯片是数据，不是文档。',
+              line: '一份配置数组生成整套演示，改内容不碰代码。',
+              for: '维护、复用、批量生成',
+              detail: { label: '原则 · 01', title: '内容与样式分离', more: '每个 slide 是一个普通 JS 对象。||同一份配置可在任何页面渲染；同一套版式可承载任何内容。' }
+            },
+            {
+              title: '渐进增强',
+              claim: '没有 WebGL，也依然是完整的演示。',
+              line: '动画与背景都是可选层，核心不依赖它们。',
+              for: '兼容性、性能',
+              detail: { label: '原则 · 02', title: '渐进增强', more: 'CSS 渐变背景作为兜底。||prefers-reduced-motion 下动画全部关闭。||窄屏自动改单列、预览禁用。' }
+            },
+            {
+              title: '可读性优先',
+              claim: '字号偏大，长文可放大。',
+              line: '卡片悬浮放大阅读，来源链接可点击核对。',
+              for: '教学、汇报、后排观众',
+              detail: { label: '原则 · 03', title: '可读性优先', more: '任何卡片可声明 detail（标签/标题/正文段落/注释/来源链接）。||悬浮即放大，Esc 或移开关闭。' }
+            }
+          ],
+          source: '悬浮任意卡片可放大阅读'
+        },
+
+        /* 6. 流程步骤 */
+        {
+          type: 'steps',
+          kicker: '上手流程',
+          title: '四步做出一套演示',
+          items: [
+            { no: '引入', text: '复制 css/ 与 js/ 两个目录到你的项目，页面里引用 slidekit.css 和 slidekit.js。' },
+            { no: '配置', text: '写一个 slides 数组，每个元素指定 type 和该版式的内容字段。' },
+            { no: '渲染', text: '调用 SlideKit.render(config)，或用 SlideKit.create() 编程式逐页添加。' },
+            { no: '放映', text: '浏览器打开即放映：滚轮/方向键翻页，F 全屏，Ctrl+P 导出 PDF。' }
+          ],
+          source: '引入 → 配置 → 渲染 → 放映'
+        },
+
+        /* 7. 引文段落 */
+        {
+          type: 'quote',
+          kicker: '段落示范',
+          grad: { before: '善借框架之力，', text: '不失内容之功', after: '' },
+          paragraphs: [
+            {
+              text: '工具可以缩短抵达的时间，却不能代替辨认方向的目光。真正的借力，不是把自己交给模板，而是以结构驾驭模板，以判断作出取舍：让重复的排版更快一些，让必要的内容更深一些。',
+              detail: {
+                label: '示范段落 · 借力与自立',
+                title: '善借框架之力，不失内容之功',
+                more: '框架替你解决翻页、对齐、动效这些重复劳动。||但选题、结构与措辞仍然是人的功夫。||引号中的句子为原创示范，可借鉴思路，不要照抄。',
+                note: '本段为原创写作示范，非名言。'
+              }
+            }
+          ],
+          source: '适用：工具与主体 · 快与慢 · 独立思考 · 悬浮段落可放大'
+        },
+
+        /* 8. 图库 */
+        {
+          type: 'gallery',
+          kicker: '媒体展示',
+          title: '图库版式',
+          intro: '支持图片与视频；悬浮放大查看。把 src 换成你自己的资源路径即可。',
+          items: [
+            { src: 'https://picsum.photos/seed/sk-a/600/800', cap: '示例图片 01' },
+            { src: 'https://picsum.photos/seed/sk-b/800/600', cap: '示例图片 02' },
+            { src: 'https://picsum.photos/seed/sk-c/700/700', cap: '示例图片 03' },
+            { src: 'https://picsum.photos/seed/sk-d/600/900', cap: '示例图片 04' }
+          ],
+          source: '本地部署时换成相对路径，如 assets/my-image.jpg'
+        },
+
+        /* 9. 表格 */
+        {
+          type: 'table',
+          kicker: '数据展示',
+          title: '表格版式',
+          caption: '可滚动的长表，表头吸顶。数据来自配置数组。',
+          columns: ['排名', '版式', '用途', '难度'],
+          rows: [
+            [1, 'cover', '封面 / 标题页', '★'],
+            [2, 'cards', '多卡片要点', '★'],
+            [3, 'split', '正反对比', '★'],
+            [4, 'angles', '三栏立意', '★★'],
+            [5, 'steps', '流程步骤', '★'],
+            [6, 'quote', '引文段落', '★'],
+            [7, 'gallery', '图片/视频图库', '★★'],
+            [8, 'table', '数据表', '★★'],
+            [9, 'thankyou', '谢幕页', '★'],
+            [10, 'custom', '自定义 HTML', '★★★']
+          ],
+          source: '表格内滚动不会触发翻页 · 表头吸顶'
+        },
+
+        /* 10. 谢幕 */
+        {
+          type: 'thankyou',
+          cn: '感谢观看',
+          en: 'THANKS',
+          ghost: 'SLIDEKIT',
+          tagline: 'GITHUB · WEBPAGEPPTTOOLS'
+        }
+      ]
+    });
+
+    /* 编程式 API 也可用：
+       deck.next(); deck.prev(); deck.goTo(3); deck.current; deck.count;
+    */
+  </script>
+</body>
+
+</html>
