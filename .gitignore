@@ -6,3 +6,4 @@ package.json
 test/shots/
 test/shot-*.png
 *.log
+test/*.png
