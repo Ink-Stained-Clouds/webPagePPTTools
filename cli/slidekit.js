@@ -1,0 +1,285 @@
+#!/usr/bin/env node
+/* ============================================================
+   SlideKit CLI · 面向 AI 与脚本的无界面构建工具（零依赖，Node ≥ 16）
+
+   用法：
+     node cli/slidekit.js build   <config.json> [-o out.html] [--fluid] [--stdout]
+     node cli/slidekit.js validate <config.json | ->          # stdin 用 -
+     node cli/slidekit.js schema                                            # 版式与字段参考
+     node cli/slidekit.js init    [out.json]                                # 生成起始配置
+
+   AI 提示：先 `schema` 拿到字段参考 → 生成 config JSON → `validate` 校验
+   → `build` 产出可直接分享的单文件 HTML。
+   退出码：0 成功；1 配置错误/校验失败；2 用法错误。
+   ============================================================ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const VERSION = '1.1.0';
+
+const LAYOUTS = {
+  cover: '封面：{cn,en,ghost,tagline,meta:[..]}',
+  section: '章节过渡：{title|grad, subtitle}',
+  cards: '多卡片要点：{cols:2..4, items:[{ico,title,text}]}',
+  split: '正反对比：{pro:{tag,text}, con:{tag,text}}',
+  angles: '三栏观点：{items:[{title,claim,line,for}]}',
+  steps: '流程步骤：{items:[{no,text}]}',
+  quote: '引文段落：{paragraphs:[{text}]}',
+  gallery: '图片/视频：{items:[{src,cap,type,poster}]}',
+  table: '数据表：{columns:[..], rows:[[..],..]}',
+  thankyou: '谢幕：{cn,en,tagline}',
+  custom: '自定义 HTML：{html:"<div>..</div>"}',
+};
+
+const TRANSITIONS = ['fade', 'rise', 'slideLeft', 'slideRight', 'zoom', 'flip', 'wipe', 'none'];
+const ANIMS = ['up', 'fade', 'left', 'right', 'zoom', 'none'];
+
+/* ---------------- 工具 ---------------- */
+function read(p) { return fs.readFileSync(p, 'utf8'); }
+
+function readConfig(input) {
+  if (!input || input === '-') return fs.readFileSync(0, 'utf8'); // stdin
+  return read(path.resolve(input));
+}
+
+function escapeHTML(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+/* JSON 嵌入 <script> 前的安全处理 */
+function safeJSON(config) {
+  return JSON.stringify(config, null, 2).replace(/<\/script/gi, '<\\/script');
+}
+
+/* ---------------- 构建自包含 HTML ---------------- */
+function buildStandaloneHTML(config, opts) {
+  opts = opts || {};
+  const theme = config.theme === 'light' ? 'light' : 'dark';
+  const title = escapeHTML(config.brand || 'SlideKit 演示');
+  const css = read(path.join(ROOT, 'css', 'slidekit.css'));
+  const core = read(path.join(ROOT, 'js', 'slidekit.js'));
+  let extraScripts = '';
+  if (opts.fluid || config.background === 'fluid') {
+    const ink = read(path.join(ROOT, 'js', 'vendor', 'fluid-ink.js'));
+    const bg = read(path.join(ROOT, 'js', 'slidekit-background.js'));
+    extraScripts = '<script>\n' + ink + '\n</script>\n<script>\n' + bg + '\n</script>\n';
+  }
+  return `<!DOCTYPE html>
+<html lang="zh-CN" data-slidekit-theme="${theme}">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${title}</title>
+<style>
+${css}
+</style>
+</head>
+<body>
+${extraScripts}<script>
+${core}
+</script>
+<script>
+SlideKit.render(${safeJSON(config)});
+</script>
+</body>
+</html>
+`;
+}
+
+/* ---------------- 校验 ---------------- */
+function validateConfig(config) {
+  const issues = [];
+  const err = (at, msg) => issues.push({ level: 'error', at, msg });
+  const warn = (at, msg) => issues.push({ level: 'warn', at, msg });
+
+  if (!config || typeof config !== 'object') { err('$', '配置不是对象'); return issues; }
+  if (!Array.isArray(config.slides) || config.slides.length === 0) { err('slides', '缺少非空 slides 数组'); return issues; }
+  if (config.theme && config.theme !== 'dark' && config.theme !== 'light') warn('theme', `未知主题 "${config.theme}"（dark/light）`);
+  if (config.transition && !TRANSITIONS.includes(config.transition)) warn('transition', `未知切换动画 "${config.transition}"（${TRANSITIONS.join('/')}）`);
+
+  const common = ['kicker', 'title', 'grad', 'source', 'transition'];
+  config.slides.forEach((s, i) => {
+    const at = `slides[${i}]`;
+    if (!s || typeof s !== 'object') { err(at, '不是对象'); return; }
+    if (!LAYOUTS[s.type]) { err(at, `未知版式 "${s.type}"（可用：${Object.keys(LAYOUTS).join('/')}）`); return; }
+    if (s.transition != null && !TRANSITIONS.includes(s.transition)) warn(at + '.transition', `未知切换动画 "${s.transition}"`);
+
+    const hasTitleish = s.title || s.grad || s.cn || s.en || s.html || (s.items && s.items.length) || s.paragraphs || s.pro;
+    if (!hasTitleish && !common.some(() => false) && s.type !== 'thankyou') warn(at, '没有任何标题/内容字段，页面上将只有空白骨架');
+
+    switch (s.type) {
+      case 'cover':
+      case 'thankyou':
+        if (!s.cn && !s.en && !s.title) err(at, '缺少 cn/en 标题');
+        break;
+      case 'cards':
+      case 'angles':
+      case 'steps':
+      case 'gallery': {
+        if (!Array.isArray(s.items) || s.items.length === 0) { err(at, `${s.type} 需要非空 items 数组`); break; }
+        if (s.cols != null && (s.cols < 2 || s.cols > 4)) warn(at + '.cols', 'cols 建议为 2–4');
+        s.items.forEach((it, j) => {
+          if (!it || typeof it !== 'object') { err(`${at}.items[${j}]`, '不是对象'); return; }
+          if (s.type === 'gallery' && !it.src) err(`${at}.items[${j}]`, '缺少 src（图片/视频地址）');
+          if ((s.type === 'cards' || s.type === 'steps') && !it.text && !it.title) warn(`${at}.items[${j}]`, '缺 title/text，条目会是空的');
+          if (it.anim && !ANIMS.includes(it.anim)) warn(`${at}.items[${j}].anim`, `未知入场动画 "${it.anim}"（${ANIMS.join('/')}）`);
+          if (it.detail && typeof it.detail !== 'object') err(`${at}.items[${j}].detail`, 'detail 应为对象');
+        });
+        break;
+      }
+      case 'split':
+        if (!s.pro) err(at, '缺少 pro（正方）');
+        if (!s.con) err(at, '缺少 con（反方）');
+        break;
+      case 'quote':
+        if (!Array.isArray(s.paragraphs) || s.paragraphs.length === 0) err(at, 'quote 需要非空 paragraphs 数组');
+        break;
+      case 'table': {
+        if (!Array.isArray(s.columns) || s.columns.length === 0) { err(at, 'table 需要非空 columns 数组'); break; }
+        if (!Array.isArray(s.rows) || s.rows.length === 0) { warn(at, 'rows 为空，表格没有数据行'); break; }
+        s.rows.forEach((r, j) => {
+          if (!Array.isArray(r)) { err(`${at}.rows[${j}]`, '应为数组'); return; }
+          if (r.length !== s.columns.length) warn(`${at}.rows[${j}]`, `列数 ${r.length} 与 columns ${s.columns.length} 不一致（缺失显示 —）`);
+        });
+        break;
+      }
+      case 'custom':
+        if (typeof s.html !== 'string' && !s.node) err(at, 'custom 需要 html 字符串');
+        break;
+      default: break;
+    }
+  });
+  return issues;
+}
+
+/* ---------------- schema 参考 ---------------- */
+function schemaText() {
+  return `SlideKit v${VERSION} · 版式与字段参考（供 AI 生成 config JSON）
+
+全局配置:
+  { brand, theme:"dark"|"light", transition:"${TRANSITIONS.join('"|"')}", background:"fluid"(可选,需--fluid), slides:[...] }
+
+每页通用字段: kicker(眉题), title 或 grad:{before,text,after}(渐变标题), source(底部来源行), transition(本页覆盖全局)
+条目通用字段: anim:"${ANIMS.join('"|"')}"(入场动画), detail:{label,title,more:"段1||段2",note,srcUrl,srcLabel}(悬浮放大阅读)
+
+版式 type 与专属字段:
+${Object.values(LAYOUTS).map(l => '  ' + l).join('\n')}
+
+示例(最小可用):
+  {"brand":"示例","theme":"dark","transition":"fade","slides":[
+    {"type":"cover","cn":"标题","en":"TITLE"},
+    {"type":"cards","kicker":"要点","title":"三件事","items":[
+      {"ico":"01","title":"第一件","text":"说明"},
+      {"ico":"02","title":"第二件","text":"说明","detail":{"title":"放大标题","more":"正文||第二段"}}
+    ]},
+    {"type":"steps","title":"流程","items":[{"no":"第一步","text":"做啥"}]},
+    {"type":"thankyou","cn":"感谢观看"}]}
+
+命令:
+  build <config.json> [-o out.html] [--fluid] [--stdout]   生成自包含单文件 HTML
+  validate <config.json|->                                 校验配置（错误退出码 1）
+  schema                                                   本参考
+  init [out.json]                                          写入起始配置`;
+}
+
+/* ---------------- init 起始配置 ---------------- */
+const STARTER = {
+  brand: '我的演示',
+  theme: 'dark',
+  transition: 'fade',
+  slides: [
+    { type: 'cover', cn: '演示标题', en: 'TITLE', tagline: '一句话副标题', meta: ['姓名', '日期'] },
+    {
+      type: 'cards', kicker: '第一章', title: '三个要点',
+      items: [
+        { ico: '01', title: '要点一', text: '说明文字' },
+        { ico: '02', title: '要点二', text: '说明文字', detail: { label: '展开', title: '放大阅读', more: '第一段||第二段' } },
+        { ico: '03', title: '要点三', text: '说明文字' },
+      ],
+    },
+    { type: 'steps', kicker: '方案', title: '实施步骤', items: [{ no: '第一步', text: '做什么' }, { no: '第二步', text: '做什么' }] },
+    { type: 'thankyou', cn: '感谢观看', en: 'THANKS' },
+  ],
+};
+
+/* ---------------- 主入口 ---------------- */
+function main(argv) {
+  const cmd = argv[0];
+  const args = argv.slice(1);
+  const flag = name => args.includes(name);
+  const optValue = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
+
+  try {
+    switch (cmd) {
+      case 'build': {
+        const input = args.find(a => !a.startsWith('-') && a !== optValue('-o'));
+        let raw;
+        try { raw = readConfig(input); }
+        catch (e) { console.error('[build] 读不到配置：' + e.message); process.exit(2); }
+        let config;
+        try { config = JSON.parse(raw); }
+        catch (e) { console.error('[build] JSON 解析失败：' + e.message); process.exit(1); }
+        const issues = validateConfig(config);
+        issues.filter(i => i.level === 'error').forEach(i => console.error(`[validate] ${i.at}: ${i.msg}`));
+        if (issues.some(i => i.level === 'error')) process.exit(1);
+        issues.filter(i => i.level === 'warn').forEach(i => console.warn(`[warn] ${i.at}: ${i.msg}`));
+        const html = buildStandaloneHTML(config, { fluid: flag('--fluid') || config.background === 'fluid' });
+        const defaultOut = (input && input !== '-' ? input.replace(/\.(json|slidekit\.json)$/i, '') : 'deck') + '.html';
+        const out = optValue('-o') || defaultOut;
+        if (flag('--stdout')) { process.stdout.write(html); }
+        else {
+          fs.writeFileSync(out, html, 'utf8');
+          console.log(`WROTE ${out} (${Buffer.byteLength(html)} bytes, ${config.slides.length} slides)`);
+        }
+        break;
+      }
+      case 'validate': {
+        const input = args.find(a => !a.startsWith('-'));
+        let config;
+        try { config = JSON.parse(readConfig(input)); }
+        catch (e) { console.error('[validate] JSON 解析失败：' + e.message); process.exit(1); }
+        const issues = validateConfig(config);
+        issues.forEach(i => (i.level === 'error' ? console.error : console.warn)(`[${i.level}] ${i.at}: ${i.msg}`));
+        if (!issues.length) console.log(`OK · ${config.slides.length} slides, 0 errors, 0 warnings`);
+        else console.log(`${issues.filter(i => i.level === 'error').length} errors, ${issues.filter(i => i.level === 'warn').length} warnings`);
+        process.exit(issues.some(i => i.level === 'error') ? 1 : 0);
+        break;
+      }
+      case 'schema':
+        console.log(schemaText());
+        break;
+      case 'init': {
+        const out = args.find(a => !a.startsWith('-')) || 'deck.slidekit.json';
+        if (fs.existsSync(out)) { console.error(`[init] ${out} 已存在，先换名字或删掉它`); process.exit(2); }
+        fs.writeFileSync(out, JSON.stringify(STARTER, null, 2), 'utf8');
+        console.log(`WROTE ${out} · 编辑后 build -o deck.html`);
+        break;
+      }
+      case 'version':
+      case '--version':
+      case '-v':
+        console.log('SlideKit CLI v' + VERSION);
+        break;
+      case 'help':
+      case '--help':
+      case '-h':
+      case undefined:
+        console.log(schemaText());
+        break;
+      default:
+        console.error(`未知命令 "${cmd}"，可用：build / validate / schema / init / help`);
+        process.exit(2);
+    }
+  } catch (e) {
+    console.error('[cli] ' + e.message);
+    process.exit(2);
+  }
+}
+
+if (require.main === module) main(process.argv.slice(2));
+
+/* 供 Node 脚本 require：const { buildStandaloneHTML, validateConfig } = require('./cli/slidekit.js') */
+module.exports = { buildStandaloneHTML, validateConfig, schemaText, VERSION };

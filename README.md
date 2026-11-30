@@ -1,10 +1,10 @@
 # SlideKit · 模块化 HTML 幻灯片框架
 
-用纯 HTML/CSS/JS 做演示文稿的轻量框架，**类 WPS 的"版式直接调用"体验**：写一份配置数组，就能生成整套可放映的网页 PPT；也可以打开**可视化编辑器**拖拽排版、即改即见。
+用纯 HTML/CSS/JS 做演示文稿的轻量框架，**类 WPS 的"版式直接调用"体验**：写一份配置数组，就能生成整套可放映的网页 PPT。三种用法：**可视化编辑器**（拖拽排版、即改即见）、**代码调用**、**CLI**（给 AI 与脚本用的无界面构建）。
 
 从 [AI IMAGE 演示页](https://github.com/Ink-Stained-Clouds/webPagePPTTools)（`ai-image-beta.html` 单文件 PPT）提取、模块化而来。
 
-## 两种用法
+## 三种用法
 
 **① 可视化编辑器（推荐上手）** — 打开 [`editor/editor.html`](editor/editor.html)：
 
@@ -46,6 +46,21 @@
 ```
 
 浏览器打开即放映。完整示例见 [`examples/demo.html`](examples/demo.html)。
+
+**③ CLI（给 AI / 脚本用）** — 零依赖，Node ≥ 16，不需要 npm install：
+
+```bash
+node cli/slidekit.js schema                 # 版式与字段参考（AI 先读这个再生成配置）
+node cli/slidekit.js init deck.slidekit.json  # 生成起始配置
+node cli/slidekit.js validate deck.slidekit.json  # 校验（错误退出码 1）
+node cli/slidekit.js build deck.slidekit.json -o deck.html  # 产出自包含单文件 HTML
+node cli/slidekit.js build deck.slidekit.json --fluid       # 内联 WebGL 流体背景
+cat config.json | node cli/slidekit.js build --stdout > deck.html  # stdin/stdout 管道
+```
+
+`build` 把 CSS/JS 全部内联进一个 HTML 文件，直接发给别人就能放映。也可 `require('./cli/slidekit.js')` 拿到 `buildStandaloneHTML(config)` / `validateConfig(config)` 作为库用。
+
+**AI 工作流**：`schema` → 生成 config JSON → `validate`（退出码判断）→ `build`。
 
 ## 翻页切换动画（类 WPS）
 
@@ -148,6 +163,7 @@ webPagePPTTools/
 ├── js/slidekit.js             # 核心引擎 + 11 种版式（零依赖）
 ├── js/slidekit-background.js  # 可选 WebGL 背景插件
 ├── js/vendor/fluid-ink.js     # 流体求解器（MIT）
+├── cli/slidekit.js            # CLI：build / validate / schema / init（零依赖）
 ├── editor/                    # 可视化编辑器（缩略图/预览/属性三栏）
 ├── examples/demo.html         # 全版式演示
 └── test/smoke.js              # Playwright 冒烟测试
