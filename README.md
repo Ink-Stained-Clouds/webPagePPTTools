@@ -1,12 +1,19 @@
 # SlideKit · 模块化 HTML 幻灯片框架
 
-用纯 HTML/CSS/JS 做演示文稿的轻量框架，**类 WPS 的"版式直接调用"体验**：写一份配置数组，就能生成整套可放映的网页 PPT。
+用纯 HTML/CSS/JS 做演示文稿的轻量框架，**类 WPS 的"版式直接调用"体验**：写一份配置数组，就能生成整套可放映的网页 PPT；也可以打开**可视化编辑器**拖拽排版、即改即见。
 
 从 [AI IMAGE 演示页](https://github.com/Ink-Stained-Clouds/webPagePPTTools)（`ai-image-beta.html` 单文件 PPT）提取、模块化而来。
 
-## 快速开始
+## 两种用法
 
-把 `css/` 与 `js/` 两个目录复制到你的项目，新建一个 HTML：
+**① 可视化编辑器（推荐上手）** — 打开 [`editor/editor.html`](editor/editor.html)：
+
+- 左栏：幻灯片缩略图，新建 / 复制 / 删除 / 拖拽排序
+- 中栏：实时预览，滚轮 / 方向键翻页，所见即所得
+- 右栏：属性面板，改文案、增删条目、逐条目入场动画、放大阅读（detail）、每页切换动画
+- 顶栏：▶ 放映（全屏新窗口）、导出 HTML（可直接分享的演示文件）、导出/导入 JSON（工程文件）
+
+**② 代码调用** — 把 `css/` 与 `js/` 复制进项目：
 
 ```html
 <!DOCTYPE html>
@@ -39,6 +46,22 @@
 ```
 
 浏览器打开即放映。完整示例见 [`examples/demo.html`](examples/demo.html)。
+
+## 翻页切换动画（类 WPS）
+
+全局配置 `transition`，或每页用 `transition` 字段覆盖：
+
+| 值 | 效果 |
+|---|---|
+| `fade` | 淡入（默认） |
+| `rise` | 升起 |
+| `slideLeft` / `slideRight` | 左/右滑入 |
+| `zoom` | 缩放 |
+| `flip` | 3D 翻转 |
+| `wipe` | 擦除 |
+| `none` | 无 |
+
+条目级 `anim` 字段（`up|fade|left|right|zoom|none`）控制每个卡片/段落/步骤的入场方向，翻到该页时依次浮现。
 
 ## 放映操作
 
@@ -91,11 +114,15 @@
 ## 编程式 API
 
 ```js
-const deck = SlideKit.create(document.body, { brand: 'X' });
-deck.add({ type: 'cover', ... });
-deck.addAll([...]);
+const deck = SlideKit.create(el, { brand: 'X', embedded: true });
+deck.add({ type: 'cover', ... });       // 尾部追加
+deck.addAt(spec, 2);                    // 插入到第 3 页
+deck.removeAt(1); deck.replaceAt(0, spec);
+deck.moveAt(0, 3); deck.rebuild(list);  // 排序 / 整体重建
 deck.next(); deck.prev(); deck.goTo(3); deck.show(0);
 deck.current; deck.count;
+deck.setOption('transition', 'flip'); deck.setBrand('新名称');
+deck.setClickAdvance(false);            // 关闭"点击空白下一页"
 ```
 
 自定义版式直接注册进 `SlideKit.layouts`（返回 `{ element }` 即可）。
@@ -117,11 +144,12 @@ deck.current; deck.count;
 
 ```
 webPagePPTTools/
-├── css/slidekit.css           # 全部样式 + 深浅两套主题
+├── css/slidekit.css           # 全部样式 + 深浅两套主题 + 切换动画
 ├── js/slidekit.js             # 核心引擎 + 11 种版式（零依赖）
 ├── js/slidekit-background.js  # 可选 WebGL 背景插件
 ├── js/vendor/fluid-ink.js     # 流体求解器（MIT）
-├── examples/demo.html         # 全版式演示（本 README 截图来源）
+├── editor/                    # 可视化编辑器（缩略图/预览/属性三栏）
+├── examples/demo.html         # 全版式演示
 └── test/smoke.js              # Playwright 冒烟测试
 ```
 

@@ -1,0 +1,601 @@
+/* ============================================================
+   SlideKit · 可视化编辑器
+   左：幻灯片缩略图（新建/复制/删除/拖拽排序）
+   中：实时预览（SlideKit 嵌入模式）
+   右：属性面板（版式选择 + 各字段表单，即改即见）
+   顶：放映 / 导出 HTML / 导出 JSON / 导入 JSON
+   ============================================================ */
+(function () {
+  'use strict';
+
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const el = (t, c, t2) => { const n = document.createElement(t); if (c) n.className = c; if (t2 != null) n.textContent = t2; return n; };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  /* ---------------- 状态 ---------------- */
+  const state = {
+    config: {
+      brand: '未命名演示',
+      theme: 'dark',
+      transition: 'fade',
+      slides: [],
+    },
+    selected: 0,
+    selectedField: null, // 'pro' | 'con' | items index…
+  };
+
+  /* ---------------- 版式元数据（生成表单用） ---------------- */
+  const LAYOUT_META = {
+    cover:    { name: '封面',   icon: '▭',  desc: '标题页' },
+    section:  { name: '章节',   icon: '≡',  desc: '过渡页' },
+    cards:    { name: '卡片',   icon: '▤',  desc: '多卡片要点' },
+    split:    { name: '对比',   icon: '⇆',  desc: '正反对比' },
+    angles:   { name: '立意',   icon: '▥',  desc: '三栏观点' },
+    steps:    { name: '步骤',   icon: '↓',  desc: '流程步骤' },
+    quote:    { name: '引文',   icon: '❝',  desc: '引文/段落' },
+    gallery:  { name: '图库',   icon: '▦',  desc: '图片/视频' },
+    table:    { name: '表格',   icon: '▦',  desc: '数据表' },
+    thankyou: { name: '谢幕',   icon: '✓',  desc: '结束页' },
+    custom:   { name: '自定义', icon: '</>', desc: 'HTML 片段' },
+  };
+
+  const TRANSITIONS = ['fade', 'rise', 'slideLeft', 'slideRight', 'zoom', 'flip', 'wipe', 'none'];
+  const TRANS_NAMES = { fade: '淡入', rise: '升起', slideLeft: '左滑入', slideRight: '右滑入', zoom: '缩放', flip: '翻转', wipe: '擦除', none: '无' };
+  const ANIMS = ['', 'up', 'fade', 'left', 'right', 'zoom', 'none'];
+  const ANIM_NAMES = { '': '跟随版式', up: '上浮', fade: '淡入', left: '右进', right: '左进', zoom: '缩放', none: '无' };
+
+  const TYPE_FIELDS = {
+    cover:    ['cn', 'en', 'ghost', 'tagline', 'meta[]'],
+    section:  ['kicker', 'title/grad', 'subtitle'],
+    cards:    ['kicker', 'title/grad', 'items[]'],
+    split:    ['kicker', 'title/grad', 'pro', 'con'],
+    angles:   ['kicker', 'title/grad', 'items[]'],
+    steps:    ['kicker', 'title/grad', 'items[]'],
+    quote:    ['kicker', 'title/grad', 'paragraphs[]'],
+    gallery:  ['kicker', 'title/grad', 'items[]'],
+    table:    ['kicker', 'title/grad', 'columns[]', 'rows[]'],
+    thankyou: ['cn', 'en', 'ghost', 'tagline'],
+    custom:   ['kicker', 'title/grad', 'html'],
+  };
+
+  /* ---------------- 初始化预览引擎 ---------------- */
+  const deck = SlideKit.create($('#skEditorPreview'), {
+    embedded: true,
+    background: 'none',
+    brand: state.config.brand,
+    onSlideChange(i) {
+      if (!editorSyncing && i !== state.selected) selectSlide(i, true);
+    },
+  });
+
+  let editorSyncing = false;
+
+  /* ---------------- 工具 ---------------- */
+  function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
+  function slugTitle(s) {
+    if (!s) return '';
+    return String(s).replace(/<[^>]*>/g, '').slice(0, 14);
+  }
+  function download(name, text, mime) {
+    const blob = new Blob([text], { type: mime || 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  /* ---------------- 缩略图栏 ---------------- */
+  const thumbsEl = $('#thumbs');
+
+  function renderThumbs() {
+    editorSyncing = true;
+    thumbsEl.replaceChildren();
+    state.config.slides.forEach((spec, i) => {
+      const item = el('div', 'thumb-item' + (i === state.selected ? ' active' : ''));
+      item.draggable = true;
+      item.dataset.index = i;
+
+      const head = el('div', 'thumb-head');
+      head.append(el('span', 'thumb-no', String(i + 1).padStart(2, '0')));
+      head.append(el('span', 'thumb-type', LAYOUT_META[spec.type] ? LAYOUT_META[spec.type].name : spec.type));
+      const del = el('button', 'thumb-btn', '×');
+      del.type = 'button';
+      del.title = '删除';
+      del.addEventListener('click', e => { e.stopPropagation(); removeSlide(i); });
+      head.append(del);
+      item.append(head);
+
+      const label = el('div', 'thumb-label', slideLabel(spec));
+      item.append(label);
+
+      item.addEventListener('click', () => selectSlide(i));
+      item.addEventListener('dragstart', e => {
+        e.dataTransfer.setData('text/plain', String(i));
+        item.classList.add('dragging');
+      });
+      item.addEventListener('dragend', () => item.classList.remove('dragging'));
+      item.addEventListener('dragover', e => { e.preventDefault(); item.classList.add('drag-over'); });
+      item.addEventListener('dragleave', () => item.classList.remove('drag-over'));
+      item.addEventListener('drop', e => {
+        e.preventDefault();
+        item.classList.remove('drag-over');
+        const from = Number(e.dataTransfer.getData('text/plain'));
+        const to = i;
+        if (!Number.isInteger(from) || from === to) return;
+        moveSlide(from, to);
+      });
+
+      thumbsEl.append(item);
+    });
+    editorSyncing = false;
+  }
+
+  function slideLabel(spec) {
+    if (spec.cn) return spec.cn;
+    if (spec.title) return spec.title;
+    if (spec.grad) return (spec.grad.before || '') + spec.grad.text + (spec.grad.after || '');
+    if (spec.items && spec.items[0]) return spec.items[0].title || spec.items[0].no || '(条目)';
+    if (spec.paragraphs && spec.paragraphs[0]) return slugTitle(spec.paragraphs[0].text);
+    if (spec.pro) return spec.pro.text || '对比页';
+    return LAYOUT_META[spec.type] ? LAYOUT_META[spec.type].desc : '—';
+  }
+
+  /* ---------------- 属性面板 ---------------- */
+  const panelEl = $('#panel');
+  const panelTitleEl = $('#panelTitle');
+
+  function fieldRow(labelText, inputNode) {
+    const row = el('div', 'field');
+    const label = el('label', 'field-label', labelText);
+    const box = el('div', 'field-ctrl');
+    box.append(inputNode);
+    row.append(label, box);
+    return row;
+  }
+  function textInput(value, placeholder, oninput) {
+    const input = el('input', 'sk-input');
+    input.type = 'text';
+    input.value = value || '';
+    input.placeholder = placeholder || '';
+    input.addEventListener('input', () => oninput(input.value));
+    return input;
+  }
+  function textArea(value, placeholder, oninput, rows) {
+    const ta = el('textarea', 'sk-input');
+    ta.rows = rows || 3;
+    ta.value = value || '';
+    ta.placeholder = placeholder || '';
+    ta.addEventListener('input', () => oninput(ta.value));
+    return ta;
+  }
+  function selectInput(value, options, names, oninput) {
+    const sel = el('select', 'sk-input');
+    options.forEach(opt => {
+      const o = el('option', null, (names && names[opt]) || opt);
+      o.value = opt;
+      sel.append(o);
+    });
+    sel.value = value || options[0];
+    sel.addEventListener('change', () => oninput(sel.value));
+    return sel;
+  }
+
+  function gradEditor(cfg, onchange) {
+    const box = el('div', 'grad-editor');
+    const before = textInput(cfg.grad && cfg.grad.before, '渐变前文字', v => { cfg.grad = cfg.grad || {}; cfg.grad.before = v; onchange(); });
+    const text = textInput(cfg.grad && cfg.grad.text, '渐变文字', v => { cfg.grad = cfg.grad || {}; cfg.grad.text = v; onchange(); });
+    const after = textInput(cfg.grad && cfg.grad.after, '渐变后文字', v => { cfg.grad = cfg.grad || {}; cfg.grad.after = v; onchange(); });
+    const clear = el('button', 'btn-mini', '清除渐变');
+    clear.type = 'button';
+    clear.addEventListener('click', () => { delete cfg.grad; box.replaceWith(buildPanel()); onchange(); });
+    box.append(
+      fieldRow('前', before), fieldRow('渐变', text), fieldRow('后', after), clear
+    );
+    return box;
+  }
+
+  /* 条目编辑器（items / paragraphs 共用） */
+  function itemEditor(list, index, onchange, kind) {
+    const item = list[index];
+    const spec = state.config.slides[state.selected];
+    const box = el('div', 'item-editor');
+
+    const head = el('div', 'item-head');
+    head.append(el('span', 'item-no', '#' + (index + 1)));
+    const btns = el('div', 'item-btns');
+    const up = el('button', 'btn-mini', '↑');
+    up.type = 'button'; up.title = '上移';
+    up.addEventListener('click', () => { if (index > 0) { [list[index - 1], list[index]] = [list[index], list[index - 1]]; onchange(); } });
+    const down = el('button', 'btn-mini', '↓');
+    down.type = 'button'; down.title = '下移';
+    down.addEventListener('click', () => { if (index < list.length - 1) { [list[index + 1], list[index]] = [list[index], list[index + 1]]; onchange(); } });
+    const del = el('button', 'btn-mini danger', '×');
+    del.type = 'button'; del.title = '删除条目';
+    del.addEventListener('click', () => { list.splice(index, 1); onchange(); });
+    btns.append(up, down, del);
+    head.append(btns);
+    box.append(head);
+
+    /* 公共字段：anim */
+    box.append(fieldRow('入场动画', selectInput(item.anim || '', ANIMS, ANIM_NAMES, v => { if (!v) delete item.anim; else item.anim = v; onchange(); })));
+
+    if (kind === 'paragraph') {
+      box.append(fieldRow('正文', textArea(item.text, '段落内容', v => { item.text = v; onchange(); }, 4)));
+      box.append(el('div', 'field-sep'));
+      box.append(fieldRow('放大·标签', textInput(item.detail && item.detail.label, '', v => { ensureDetail(item).label = v; onchange(); })));
+      box.append(fieldRow('放大·标题', textInput(item.detail && item.detail.title, '', v => { ensureDetail(item).title = v; onchange(); })));
+      box.append(fieldRow('放大·正文', textArea(item.detail && item.detail.more, '多段用 || 分隔', v => { ensureDetail(item).more = v; onchange(); }, 3)));
+      box.append(fieldRow('放大·注释', textInput(item.detail && item.detail.note, '', v => { ensureDetail(item).note = v; onchange(); })));
+      return box;
+    }
+
+    /* 通用条目字段 */
+    box.append(fieldRow('标题', textInput(item.title, '', v => { item.title = v; onchange(); })));
+
+    if (spec && spec.type === 'cards') {
+      box.append(fieldRow('角标 (ico)', textInput(item.ico, '01', v => { item.ico = v; onchange(); })));
+      box.append(fieldRow('正文', textArea(item.text, '', v => { item.text = v; onchange(); }, 2)));
+    } else if (spec && spec.type === 'angles') {
+      box.append(fieldRow('主张', textArea(item.claim, '', v => { item.claim = v; onchange(); }, 2)));
+      box.append(fieldRow('金句', textArea(item.line, '', v => { item.line = v; onchange(); }, 2)));
+      box.append(fieldRow('适合', textInput(item.for, '逗号分隔', v => { item.for = v; onchange(); })));
+    } else if (spec && spec.type === 'steps') {
+      box.append(fieldRow('步骤名', textInput(item.no, '', v => { item.no = v; onchange(); })));
+      box.append(fieldRow('正文', textArea(item.text, '', v => { item.text = v; onchange(); }, 2)));
+    } else if (spec && spec.type === 'gallery') {
+      box.append(fieldRow('图片地址', textInput(item.src, 'images/a.jpg 或 https://…', v => { item.src = v; onchange(); })));
+      box.append(fieldRow('说明', textInput(item.cap, '', v => { item.cap = v; onchange(); })));
+      box.append(fieldRow('类型', selectInput(item.type || 'image', ['image', 'video'], null, v => { item.type = v; onchange(); })));
+    }
+
+    /* detail 放大阅读 */
+    box.append(el('div', 'field-sep'));
+    box.append(fieldRow('放大·标签', textInput(item.detail && item.detail.label, '', v => { ensureDetail(item).label = v; onchange(); })));
+    box.append(fieldRow('放大·标题', textInput(item.detail && item.detail.title, '', v => { ensureDetail(item).title = v; onchange(); })));
+    box.append(fieldRow('放大·正文', textArea(item.detail && item.detail.more, '多段用 || 分隔', v => { ensureDetail(item).more = v; onchange(); }, 3)));
+    box.append(fieldRow('放大·注释', textInput(item.detail && item.detail.note, '', v => { ensureDetail(item).note = v; onchange(); })));
+    box.append(fieldRow('放大·来源链接', textInput(item.detail && item.detail.srcUrl, 'https://…', v => { ensureDetail(item).srcUrl = v; onchange(); })));
+    box.append(fieldRow('放大·来源文字', textInput(item.detail && item.detail.srcLabel, '', v => { ensureDetail(item).srcLabel = v; onchange(); })));
+    return box;
+  }
+
+  function ensureDetail(item) {
+    if (!item.detail) item.detail = {};
+    return item.detail;
+  }
+
+  function buildPanel() {
+    const spec = state.config.slides[state.selected];
+    panelEl.replaceChildren();
+    if (!spec) { panelTitleEl.textContent = '属性'; return; }
+    panelTitleEl.textContent = (LAYOUT_META[spec.type] ? LAYOUT_META[spec.type].name : spec.type) + ' · 第 ' + (state.selected + 1) + ' 页';
+
+    /* 版式切换 */
+    panelEl.append(fieldRow('版式', selectInput(spec.type, Object.keys(LAYOUT_META), null, v => {
+      const old = state.config.slides[state.selected];
+      const fresh = { type: v };
+      if (old.kicker) fresh.kicker = old.kicker;
+      state.config.slides[state.selected] = fresh;
+      refreshAll();
+      buildPanel();
+    })));
+
+    /* 每页切换动画 */
+    panelEl.append(fieldRow('本页切换', selectInput(spec.transition != null ? spec.transition : '', ['', ...TRANSITIONS], v => TRANS_NAMES[v] || '跟随全局',
+      v => { if (!v) delete spec.transition; else spec.transition = v; refreshPreviewOnly(); })));
+
+    /* kicker */
+    panelEl.append(fieldRow('眉题 (kicker)', textInput(spec.kicker, '如：第一章 · 简介', v => { spec.kicker = v; refreshAll(); })));
+
+    /* 标题/渐变 */
+    const titleMode = spec.grad ? 'grad' : 'plain';
+    const titleSel = selectInput(titleMode, ['plain', 'grad'], { plain: '普通标题', grad: '渐变标题' }, v => {
+      if (v === 'grad') spec.grad = { before: '', text: spec.title || '', after: '' };
+      else { spec.title = spec.grad ? spec.grad.text : ''; delete spec.grad; }
+      refreshAll(); buildPanel();
+    });
+    panelEl.append(fieldRow('标题模式', titleSel));
+    if (spec.grad) {
+      panelEl.append(gradEditor(spec, () => refreshAll()));
+    } else {
+      panelEl.append(fieldRow('标题', textInput(spec.title, '', v => { spec.title = v; refreshAll(); })));
+    }
+
+    /* 版式专属字段 */
+    if (spec.type === 'cover' || spec.type === 'thankyou') {
+      panelEl.append(fieldRow('中文主标题', textInput(spec.cn, '', v => { spec.cn = v; refreshAll(); })));
+      panelEl.append(fieldRow('英文主标题', textInput(spec.en, '', v => { spec.en = v; refreshAll(); })));
+      panelEl.append(fieldRow('描边字 (ghost)', textInput(spec.ghost, '', v => { spec.ghost = v; refreshAll(); })));
+      panelEl.append(fieldRow('标语', textInput(spec.tagline, '', v => { spec.tagline = v; refreshAll(); })));
+      if (spec.type === 'cover' && spec.meta) {
+        const meta = el('div', 'item-editor');
+        meta.append(fieldRow('元信息（逗号分隔）', textInput(spec.meta.join(', '), '', v => {
+          spec.meta = v.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+          refreshAll();
+        })));
+        panelEl.append(meta);
+      }
+    }
+
+    if (spec.type === 'section') {
+      panelEl.append(fieldRow('副标题', textArea(spec.subtitle, '', v => { spec.subtitle = v; refreshAll(); }, 2)));
+    }
+
+    if (spec.type === 'split') {
+      ['pro', 'con'].forEach(kind => {
+        const item = spec[kind] || (spec[kind] = { tag: kind === 'pro' ? '优势' : '劣势', text: '' });
+        const box = el('div', 'item-editor');
+        box.append(el('div', 'item-head', el('span', 'item-no', kind === 'pro' ? '正方' : '反方').outerHTML));
+        box.append(fieldRow('标签', textInput(item.tag, '', v => { item.tag = v; refreshAll(); })));
+        box.append(fieldRow('正文', textArea(item.text, '', v => { item.text = v; refreshAll(); }, 2)));
+        box.append(fieldRow('放大·标签', textInput(item.detail && item.detail.label, '', v => { ensureDetail(item).label = v; refreshAll(); })));
+        box.append(fieldRow('放大·标题', textInput(item.detail && item.detail.title, '', v => { ensureDetail(item).title = v; refreshAll(); })));
+        box.append(fieldRow('放大·正文', textArea(item.detail && item.detail.more, '多段用 || 分隔', v => { ensureDetail(item).more = v; refreshAll(); }, 3)));
+        panelEl.append(box);
+      });
+    }
+
+    if (spec.type === 'cards' || spec.type === 'angles' || spec.type === 'steps' || spec.type === 'gallery') {
+      if (spec.type === 'cards') {
+        panelEl.append(fieldRow('列数', selectInput(String(spec.cols || 'auto'), ['auto', '2', '3', '4'], { auto: '自动' }, v => {
+          spec.cols = v === 'auto' ? undefined : Number(v);
+          if (spec.cols === undefined) delete spec.cols;
+          refreshAll();
+        })));
+      }
+      if (!spec.items) spec.items = [];
+      const listBox = el('div', 'items-list');
+      spec.items.forEach((item, i) => listBox.append(itemEditor(spec.items, i, () => { refreshAll(); renderThumbs(); }, 'item')));
+      const addBtn = el('button', 'btn-mini add-item', '＋ 添加条目');
+      addBtn.type = 'button';
+      addBtn.addEventListener('click', () => {
+        const blank = spec.type === 'gallery' ? { src: '', cap: '' } : { title: '', text: '' };
+        spec.items.push(blank);
+        refreshAll(); buildPanel();
+      });
+      panelEl.append(el('div', 'field-sep'), listBox, addBtn);
+    }
+
+    if (spec.type === 'quote') {
+      if (!spec.paragraphs) spec.paragraphs = [];
+      const listBox = el('div', 'items-list');
+      spec.paragraphs.forEach((item, i) => listBox.append(itemEditor(spec.paragraphs, i, () => { refreshAll(); renderThumbs(); }, 'paragraph')));
+      const addBtn = el('button', 'btn-mini add-item', '＋ 添加段落');
+      addBtn.type = 'button';
+      addBtn.addEventListener('click', () => { spec.paragraphs.push({ text: '' }); refreshAll(); buildPanel(); });
+      panelEl.append(el('div', 'field-sep'), listBox, addBtn);
+    }
+
+    if (spec.type === 'table') {
+      panelEl.append(fieldRow('列（逗号分隔）', textInput((spec.columns || []).join(', '), '排名, 模型, 分数', v => {
+        spec.columns = v.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+        refreshAll();
+      })));
+      const ta = textArea((spec.rows || []).map(r => (Array.isArray(r) ? r : []).join(', ')).join('\n'), '每行一条：值1, 值2, …', v => {
+        spec.rows = v.split('\n').filter(l => l.trim()).map(line => line.split(/[,，]/).map(s => s.trim()));
+        refreshAll();
+      }, 6);
+      panelEl.append(fieldRow('数据行', ta));
+    }
+
+    if (spec.type === 'custom') {
+      panelEl.append(fieldRow('HTML', textArea(spec.html, '<div>…</div>', v => { spec.html = v; refreshAll(); }, 6)));
+    }
+
+    /* 来源行 */
+    panelEl.append(fieldRow('底部来源行', textInput(spec.source, '', v => { spec.source = v; refreshAll(); })));
+
+    /* 删除页 */
+    const danger = el('button', 'btn-mini danger del-slide', '删除本页');
+    danger.type = 'button';
+    danger.addEventListener('click', () => removeSlide(state.selected));
+    panelEl.append(el('div', 'field-sep'), danger);
+  }
+
+  /* ---------------- 同步 ---------------- */
+  function refreshPreviewOnly() {
+    editorSyncing = true;
+    deck.rebuild(deepClone(state.config.slides), state.selected);
+    deck.setOption('transition', state.config.transition);
+    editorSyncing = false;
+  }
+  function refreshAll() {
+    refreshPreviewOnly();
+    renderThumbs();
+    updateExportCounts();
+  }
+
+  function selectSlide(i, fromPreview) {
+    state.selected = clamp(i, 0, Math.max(0, state.config.slides.length - 1));
+    if (!fromPreview) deck.show(state.selected);
+    renderThumbs();
+    buildPanel();
+    $$('#thumbs .thumb-item').forEach(t => t.classList.toggle('active', Number(t.dataset.index) === state.selected));
+  }
+
+  function addSlide(type) {
+    const blank = blankSlide(type);
+    state.config.slides.splice(state.selected + 1, 0, blank);
+    refreshAll();
+    selectSlide(state.selected + 1);
+  }
+  function blankSlide(type) {
+    const base = { type, kicker: '' };
+    switch (type) {
+      case 'cover': return { type, cn: '新封面', en: 'TITLE', tagline: '' };
+      case 'section': return { type, kicker: '', title: '新的章节' };
+      case 'cards': return { type, kicker: '', title: '', items: [{ ico: '01', title: '要点一', text: '' }] };
+      case 'split': return { type, kicker: '', title: '', pro: { tag: '支持', text: '' }, con: { tag: '反对', text: '' } };
+      case 'angles': return { type, kicker: '', title: '', items: [{ title: '观点', claim: '', line: '' }] };
+      case 'steps': return { type, kicker: '', title: '', items: [{ no: '第一步', text: '' }] };
+      case 'quote': return { type, kicker: '', title: '', paragraphs: [{ text: '段落内容…' }] };
+      case 'gallery': return { type, kicker: '', title: '', items: [{ src: '', cap: '' }] };
+      case 'table': return { type, kicker: '', title: '', columns: ['A', 'B'], rows: [['1', '2']] };
+      case 'thankyou': return { type, cn: '感谢观看', en: 'THANKS' };
+      case 'custom': return { type, kicker: '', title: '', html: '<p style="color:#8fa1b8">自定义 HTML 内容</p>' };
+      default: return { type };
+    }
+  }
+  function removeSlide(i) {
+    if (state.config.slides.length <= 1) return;
+    state.config.slides.splice(i, 1);
+    state.selected = clamp(i, 0, state.config.slides.length - 1);
+    refreshAll();
+    selectSlide(state.selected);
+  }
+  function moveSlide(from, to) {
+    const [s] = state.config.slides.splice(from, 1);
+    state.config.slides.splice(to, 0, s);
+    state.selected = to;
+    refreshAll();
+    selectSlide(to);
+  }
+  function duplicateSlide() {
+    const copy = deepClone(state.config.slides[state.selected]);
+    state.config.slides.splice(state.selected + 1, 0, copy);
+    refreshAll();
+    selectSlide(state.selected + 1);
+  }
+
+  /* ---------------- 全局设置 ---------------- */
+  function buildGlobalPanel() {
+    const g = $('#globalPanel');
+    g.replaceChildren();
+    g.append(fieldRow('演示名称', textInput(state.config.brand, '', v => { state.config.brand = v; deck.setBrand(v); })));
+    g.append(fieldRow('主题', selectInput(state.config.theme, ['dark', 'light'], { dark: '深色', light: '浅色' }, v => {
+      state.config.theme = v;
+      document.documentElement.setAttribute('data-slidekit-theme', v);
+    })));
+    g.append(fieldRow('全局切换', selectInput(state.config.transition, TRANSITIONS, TRANS_NAMES, v => {
+      state.config.transition = v;
+      deck.setOption('transition', v);
+    })));
+  }
+
+  /* ---------------- 导入导出 ---------------- */
+  function updateExportCounts() {
+    $('#slideCount').textContent = state.config.slides.length + ' 页';
+  }
+
+  function exportJSON() {
+    download((state.config.brand || 'deck') + '.slidekit.json', JSON.stringify(state.config, null, 2), 'application/json');
+  }
+
+  function exportHTML() {
+    const cfg = deepClone(state.config);
+    const html = `<!DOCTYPE html>
+<html lang="zh-CN" data-slidekit-theme="${cfg.theme}">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${escapeHTML(cfg.brand)}</title>
+<link rel="stylesheet" href="css/slidekit.css">
+</head>
+<body>
+<script src="js/slidekit.js"></script>
+<script>
+SlideKit.render(${JSON.stringify(cfg, null, 2)});
+</script>
+</body>
+</html>`;
+    download((cfg.brand || 'deck') + '.html', html, 'text/html');
+  }
+
+  function escapeHTML(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  function importJSON(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (!data.slides || !Array.isArray(data.slides)) throw new Error('缺少 slides 数组');
+        state.config = data;
+        state.selected = 0;
+        document.documentElement.setAttribute('data-slidekit-theme', data.theme || 'dark');
+        deck.setBrand(data.brand || '');
+        deck.setOption('transition', data.transition || 'fade');
+        refreshAll();
+        selectSlide(0);
+      } catch (err) { alert('导入失败：' + err.message); }
+    };
+    reader.readAsText(file);
+  }
+
+  /* ---------------- 顶栏按钮 ---------------- */
+  $('#btnAdd').addEventListener('click', () => {
+    // 打开版式选择菜单
+    const menu = $('#layoutMenu');
+    menu.classList.toggle('open');
+  });
+  $$('#layoutMenu [data-layout]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      addSlide(btn.dataset.layout);
+      $('#layoutMenu').classList.remove('open');
+    });
+  });
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#btnAdd') && !e.target.closest('#layoutMenu')) $('#layoutMenu').classList.remove('open');
+  });
+  $('#btnDup').addEventListener('click', duplicateSlide);
+  $('#btnPresent').addEventListener('click', () => openPresent());
+  $('#btnExportHTML').addEventListener('click', exportHTML);
+  $('#btnExportJSON').addEventListener('click', exportJSON);
+  $('#importFile').addEventListener('change', e => {
+    if (e.target.files && e.target.files[0]) importJSON(e.target.files[0]);
+    e.target.value = '';
+  });
+
+  /* 放映：全屏新窗口（自包含导出 HTML 的方式太重，直接用 blob） */
+  function openPresent() {
+    const cfg = deepClone(state.config);
+    const html = presentHTML(cfg);
+    const w = window.open('', '_blank');
+    if (!w) { alert('浏览器拦截了弹出窗口，请允许弹出窗口后重试。'); return; }
+    w.document.write(html);
+    w.document.close();
+    try { w.document.documentElement.requestFullscreen().catch(() => { }); } catch (_) { }
+  }
+  function presentHTML(cfg) {
+    return `<!DOCTYPE html>
+<html lang="zh-CN" data-slidekit-theme="${cfg.theme}">
+<head><meta charset="UTF-8"><title>${escapeHTML(cfg.brand)} · 放映</title>
+<style>html,body{margin:0;height:100%;background:#060b14}</style>
+<link rel="stylesheet" href="${location.href.replace(/\/[^\/]*$/, '/') + '../css/slidekit.css'}">
+</head>
+<body>
+<script src="${location.href.replace(/\/[^\/]*$/, '/') + '../js/slidekit.js'}"></script>
+<script>
+SlideKit.render(${JSON.stringify(cfg, null, 2)});
+document.addEventListener('DOMContentLoaded',()=>{setTimeout(()=>{try{document.documentElement.requestFullscreen()}catch(e){}},300)});
+</script>
+</body>
+</html>`;
+  }
+
+  /* ---------------- 启动：加载示例或上次内容 ---------------- */
+  function boot() {
+    buildGlobalPanel();
+    if (state.config.slides.length === 0) {
+      state.config.slides = [
+        blankSlide('cover'),
+        { type: 'cards', kicker: '示例', title: '欢迎使用 SlideKit 编辑器', items: [
+          { ico: '01', title: '左边', text: '缩略图：新建、拖拽排序、复制、删除页面。' },
+          { ico: '02', title: '中间', text: '实时预览：每次修改立即生效，可直接滚轮翻页。' },
+          { ico: '03', title: '右边', text: '属性面板：改文案、增删条目、设动画与放大阅读。' },
+        ]},
+        blankSlide('thankyou'),
+      ];
+    }
+    refreshAll();
+    selectSlide(0);
+  }
+  boot();
+
+  /* 键盘：Delete 删除选中页 */
+  document.addEventListener('keydown', e => {
+    if ((e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
+    if (e.key === 'Delete') removeSlide(state.selected);
+  });
+})();

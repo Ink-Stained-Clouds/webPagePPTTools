@@ -1275,3 +1275,84 @@ html[data-slidekit-theme="light"] .sk-tool-btn { background: rgba(255, 255, 255,
   }
   .sk-deck.is-scrolling .sk-wrap { filter: none; opacity: 1; transform: none }
 }
+
+/* ============================================================
+   v1.1 · 翻页切换动画（全局 options.transition 或每页 transition）
+   fade | rise | slideLeft | slideRight | zoom | flip | wipe | none
+   ============================================================ */
+.sk-t-fade { animation: skTIn .62s var(--sk-ease) both }
+.sk-t-rise { animation: skTRise .62s var(--sk-ease) both }
+.sk-t-slideLeft { animation: skTSlideL .58s var(--sk-ease) both }
+.sk-t-slideRight { animation: skTSlideR .58s var(--sk-ease) both }
+.sk-t-zoom { animation: skTZoom .62s var(--sk-ease) both }
+.sk-t-flip { animation: skTFlip .72s var(--sk-ease) both; transform-origin: 50% 50% }
+.sk-t-wipe { animation: skTWipe .66s var(--sk-ease) both }
+
+@keyframes skTIn { from { opacity: 0 } to { opacity: 1 } }
+@keyframes skTRise {
+  from { opacity: 0; transform: translateY(9vh) }
+  to { opacity: 1; transform: none }
+}
+@keyframes skTSlideL {
+  from { opacity: 0; transform: translateX(11vw) }
+  to { opacity: 1; transform: none }
+}
+@keyframes skTSlideR {
+  from { opacity: 0; transform: translateX(-11vw) }
+  to { opacity: 1; transform: none }
+}
+@keyframes skTZoom {
+  from { opacity: 0; transform: scale(.82) }
+  to { opacity: 1; transform: none }
+}
+@keyframes skTFlip {
+  from { opacity: 0; transform: perspective(1600px) rotateY(-17deg) scale(.94) }
+  to { opacity: 1; transform: perspective(1600px) rotateY(0) scale(1) }
+}
+@keyframes skTWipe {
+  from { clip-path: inset(0 0 100% 0); opacity: .4 }
+  to { clip-path: inset(0 0 0% 0); opacity: 1 }
+}
+
+/* ============================================================
+   v1.1 · 逐条目入场动画（items[].anim：up|fade|left|right|zoom）
+   ============================================================ */
+.sk-slide .sk-reveal[data-anim="fade"] { transform: none }
+.sk-slide .sk-reveal[data-anim="left"] { transform: translateX(46px) }
+.sk-slide .sk-reveal[data-anim="right"] { transform: translateX(-46px) }
+.sk-slide .sk-reveal[data-anim="zoom"] { transform: scale(.86) }
+.sk-slide.is-active .sk-reveal[data-anim] { transform: none }
+
+/* ============================================================
+   v1.1 · 嵌入模式（编辑器内嵌预览）
+   ============================================================ */
+body.sk-embedded { overflow: hidden; position: relative }
+
+.sk-toolbar {
+  opacity: .35;
+  transition: opacity .3s ease;
+}
+
+.sk-toolbar:hover { opacity: 1 }
+
+/* ============================================================
+   v1.1 · 嵌入模式（编辑器容器内预览）
+   宿主元素获得 .sk-embedded；引擎把 fixed 定位全部改为容器内定位
+   ============================================================ */
+.sk-embedded {
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+}
+
+.sk-embedded .sk-stage { position: absolute; inset: 0 }
+.sk-embedded .sk-deck { height: 100% }
+.sk-embedded .sk-slide { height: 100%; min-height: 100% }
+.sk-embedded .sk-topbar { position: absolute; left: 16px; right: 16px; top: 10px }
+.sk-embedded .sk-dots { position: absolute; right: 8px; top: 50%; }
+.sk-embedded .sk-toolbar { display: none }
+.sk-embedded .sk-preview,
+.sk-embedded .sk-preview-backdrop { position: absolute }
+.sk-embedded .sk-preview { min-width: 0; min-height: 0 }
+.sk-embedded .sk-preview.is-article { max-height: 88% }
+.sk-embedded .sk-expand-card { pointer-events: auto }

@@ -1,37 +1,26 @@
 /* ============================================================
-   SlideKit v1.0 · 模块化 HTML 幻灯片框架
+   SlideKit v1.1 · 模块化 HTML 幻灯片框架
    提取并模块化自 ai-image-beta.html（AI IMAGE · 媒体评述与作文素材）
    ============================================================
-   用法（声明式）：
+   声明式用法：
 
      SlideKit.render({
-       theme: 'dark',          // 'dark' | 'light'
        brand: 'MY DECK',
-       background: 'gradient', // 'gradient' | 'none'（可选 WebGL 插件）
+       theme: 'dark',            // 'dark' | 'light'
+       transition: 'fade',       // 全局翻页切换：fade|rise|slideLeft|slideRight|zoom|flip|wipe|none
        slides: [ {type:'cover', ...}, {type:'cards', ...} ]
      });
 
-   用法（编程式）：
+   编程式用法：
 
-     const deck = SlideKit.create(document.body);
-     deck.add(SlideKit.layouts.cover({...}));
-     deck.add(SlideKit.layouts.cards({...}));
-     deck.show(0);
+     const deck = SlideKit.create(el, { embedded:true });
+     deck.add / insert / replace / remove / move / rebuild
+     deck.next / prev / goTo / show / setOption / setBrand
 
-   版式（类 WPS 的"母版"）：
-     cover     封面
-     section   章节过渡页
-     cards     多卡片（2/3/4 列）
-     split     左右对比（支持 / 反对）
-     angles    三栏立意
-     steps     流程步骤
-     quote     引文段落
-     gallery   图片/视频图库
-     table     表格
-     thankyou  谢幕
-     custom    自定义 HTML/节点
-
-   任何卡片可带 detail 字段 → 悬浮自动放大阅读（＋角标）。
+   版式：cover section cards split angles steps quote gallery table
+         thankyou custom（见 README）
+   每个条目可带 detail（悬浮放大）与 anim（入场动画：up|fade|left|right|zoom|none），
+   每页可带 transition 覆盖全局切换。
    ============================================================ */
 (function (global) {
   'use strict';
@@ -41,8 +30,6 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const reducedMotion = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const SVGNS = 'http://www.w3.org/2000/svg';
-
   /* ---------------- 小工具 ---------------- */
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -51,8 +38,9 @@
     return node;
   }
   function isHttpUrl(s) { return /^https?:\/\//.test(s); }
+  function pad2(n) { return String(n).padStart(2, '0'); }
 
-  /* 把 detail 字段映射为 expand-card 的 data-* 属性 */
+  /* detail 字段（悬浮放大）+ anim（入场动画）→ data-* / class */
   const DETAIL_KEYS = [
     ['label', 'data-label'],
     ['title', 'data-title'],
@@ -63,82 +51,94 @@
   ];
   function applyDetail(node, item) {
     const d = (item && item.detail) || item;
-    const has = DETAIL_KEYS.some(([k]) => d && d[k] != null);
-    if (!has) return node;
-    node.classList.add('sk-expand-card');
-    node.tabIndex = 0;
-    DETAIL_KEYS.forEach(([k, attr]) => {
-      if (d[k] != null) node.setAttribute(attr, d[k]);
-    });
+    const hasDetail = DETAIL_KEYS.some(([k]) => d && d[k] != null);
+    const anim = item && item.anim;
+    if (!hasDetail && !anim) return node;
+    node.classList.add('sk-reveal');
+    if (anim) node.dataset.anim = anim;
+    if (hasDetail) {
+      node.classList.add('sk-expand-card');
+      node.tabIndex = 0;
+      DETAIL_KEYS.forEach(([k, attr]) => {
+        if (d[k] != null) node.setAttribute(attr, d[k]);
+      });
+    }
     return node;
   }
 
   /* ============================================================
-     版式渲染器：每个返回 {element, config}
-     element: <section class="sk-slide ..."> 节点
+     版式渲染器
      ============================================================ */
+  function heroMark() {
+    const mark = el('div', 'sk-hero-mark sk-reveal');
+    mark.append(
+      el('span', 'sk-hero-orbit'),
+      el('span', 'sk-hero-orbit two'),
+      (() => { const f = el('span', 'sk-hero-frame'); f.append(el('i'), el('i')); return f; })(),
+      (() => { const c = el('span', 'sk-hero-corners'); c.append(el('em'), el('em')); return c; })()
+    );
+    return mark;
+  }
+
+  function appendTitle(h2, cfg) {
+    if (cfg.grad) {
+      h2.append(
+        document.createTextNode(cfg.grad.before || ''),
+        el('span', 'sk-grad', cfg.grad.text),
+        document.createTextNode(cfg.grad.after || '')
+      );
+    } else {
+      h2.textContent = cfg.title || '';
+    }
+  }
+
+  function head(wrap, cfg) {
+    if (cfg.kicker) wrap.append(el('p', 'sk-kicker sk-reveal', cfg.kicker));
+    const h2 = el('h2', 'sk-h2 sk-reveal');
+    appendTitle(h2, cfg);
+    wrap.append(h2);
+    if (cfg.intro) wrap.append(el('p', 'sk-subtitle sk-reveal', cfg.intro));
+  }
+
   const layouts = {
 
-    /* ---------- 封面 ---------- */
     cover(cfg) {
       const sec = el('section', 'sk-slide sk-hero');
       const wrap = el('div', 'sk-wrap');
-      const mark = el('div', 'sk-hero-mark sk-reveal');
-      mark.append(
-        el('span', 'sk-hero-orbit'),
-        el('span', 'sk-hero-orbit two'),
-        (() => { const f = el('span', 'sk-hero-frame'); f.append(el('i'), el('i')); return f; })(),
-        (() => { const c = el('span', 'sk-hero-corners'); c.append(el('em'), el('em')); return c; })()
-      );
+      const mark = heroMark();
       const title = el('h1', 'sk-title');
       if (cfg.ghost) title.append(el('b', null, cfg.ghost));
-      const en = el('span', 'en', cfg.en || cfg.title || '');
-      title.append(el('span', 'cn', cfg.cn || cfg.title || ''), en);
+      title.append(el('span', 'cn', cfg.cn || cfg.title || ''), el('span', 'en', cfg.en || cfg.title || ''));
       mark.append(title);
       if (cfg.tagline) mark.append(el('p', 'sk-hero-tagline', cfg.tagline));
       wrap.append(mark);
-      if (cfg.meta) {
+      if (cfg.meta && cfg.meta.length) {
         const meta = el('div', 'sk-hero-meta');
-        (Array.isArray(cfg.meta) ? cfg.meta : [cfg.meta]).forEach((m, i) => {
-          if (i) { const sep = el('span', null, m); meta.append(sep); } else meta.append(el('span', null, m));
-        });
+        cfg.meta.forEach(m => meta.append(el('span', null, m)));
         wrap.append(meta);
       }
       sec.append(wrap);
       return { element: sec, config: cfg };
     },
 
-    /* ---------- 章节过渡 ---------- */
     section(cfg) {
       const sec = el('section', 'sk-slide');
       const wrap = el('div', 'sk-wrap');
-      if (cfg.kicker) wrap.append(el('p', 'sk-kicker sk-reveal', cfg.kicker));
-      const h2 = el('h2', 'sk-h2 sk-reveal');
-      if (cfg.grad) {
-        const pre = document.createTextNode(cfg.grad.before || '');
-        const g = el('span', 'sk-grad', cfg.grad.text);
-        const post = document.createTextNode(cfg.grad.after || '');
-        h2.append(pre, g, post);
-      } else h2.textContent = cfg.title || '';
-      wrap.append(h2);
+      head(wrap, cfg);
       if (cfg.subtitle) wrap.append(el('p', 'sk-subtitle sk-reveal', cfg.subtitle));
       sec.append(wrap);
       return { element: sec, config: cfg };
     },
 
-    /* ---------- 多卡片 ---------- */
     cards(cfg) {
       const sec = el('section', 'sk-slide');
       sec.dataset.size = 'compact';
       const wrap = el('div', 'sk-wrap');
-      if (cfg.kicker) wrap.append(el('p', 'sk-kicker sk-reveal', cfg.kicker));
-      const h2 = el('h2', 'sk-h2 sk-reveal');
-      appendTitle(h2, cfg);
-      wrap.append(h2);
+      head(wrap, cfg);
       const items = cfg.items || [];
       const grid = el('div', 'sk-cards sk-reveal');
       const cols = cfg.cols || (items.length <= 2 ? 2 : items.length <= 3 ? 3 : 4);
-      grid.classList.add('sk-cards-' + clamp(cols, 2, 4));
+      grid.classList.add('sk-cards-' + clamp(Number(cols) || 4, 2, 4));
       items.forEach(item => {
         const card = el('article', 'sk-card');
         applyDetail(card, item);
@@ -153,23 +153,19 @@
       return { element: sec, config: cfg };
     },
 
-    /* ---------- 正反对比 ---------- */
     split(cfg) {
       const sec = el('section', 'sk-slide');
       sec.dataset.size = 'compact';
       const wrap = el('div', 'sk-wrap');
-      if (cfg.kicker) wrap.append(el('p', 'sk-kicker sk-reveal', cfg.kicker));
-      const h2 = el('h2', 'sk-h2 sk-reveal');
-      appendTitle(h2, cfg);
-      wrap.append(h2);
+      head(wrap, cfg);
       const box = el('div', 'sk-split sk-reveal');
       [['pro', cfg.pro, '支持的声音'], ['con', cfg.con, '反对的声音']].forEach(([kind, item, fallback]) => {
         if (!item) return;
-        const card = el('div', 'sk-card sk-expand-card');
+        const card = el('div', 'sk-card');
         applyDetail(card, item);
+        card.tabIndex = 0;
         card.append(el('span', 'sk-tag ' + kind, item.tag || fallback));
         card.append(el('p', null, item.text));
-        card.tabIndex = 0;
         box.append(card);
       });
       wrap.append(box);
@@ -178,18 +174,14 @@
       return { element: sec, config: cfg };
     },
 
-    /* ---------- 三栏立意 ---------- */
     angles(cfg) {
       const sec = el('section', 'sk-slide');
       sec.dataset.size = 'compact';
       const wrap = el('div', 'sk-wrap');
-      if (cfg.kicker) wrap.append(el('p', 'sk-kicker sk-reveal', cfg.kicker));
-      const h2 = el('h2', 'sk-h2 sk-reveal');
-      appendTitle(h2, cfg);
-      wrap.append(h2);
+      head(wrap, cfg);
       const box = el('div', 'sk-angles sk-reveal');
       (cfg.items || []).forEach(item => {
-        const card = el('article', 'sk-angle sk-expand-card');
+        const card = el('article', 'sk-angle');
         applyDetail(card, item);
         card.tabIndex = 0;
         card.append(el('h3', null, item.title));
@@ -204,18 +196,14 @@
       return { element: sec, config: cfg };
     },
 
-    /* ---------- 流程步骤 ---------- */
     steps(cfg) {
       const sec = el('section', 'sk-slide');
       sec.dataset.size = 'compact';
       const wrap = el('div', 'sk-wrap');
-      if (cfg.kicker) wrap.append(el('p', 'sk-kicker sk-reveal', cfg.kicker));
-      const h2 = el('h2', 'sk-h2 sk-reveal');
-      appendTitle(h2, cfg);
-      wrap.append(h2);
+      head(wrap, cfg);
       const box = el('div', 'sk-steps sk-reveal');
       (cfg.items || []).forEach(item => {
-        const row = el('div', 'sk-step sk-expand-card');
+        const row = el('div', 'sk-step');
         applyDetail(row, item);
         row.tabIndex = 0;
         if (item.no != null) row.append(el('span', 'sk-step-no', item.no));
@@ -228,15 +216,11 @@
       return { element: sec, config: cfg };
     },
 
-    /* ---------- 引文 / 段落 ---------- */
     quote(cfg) {
       const sec = el('section', 'sk-slide');
       sec.dataset.size = 'compact';
       const wrap = el('div', 'sk-wrap');
-      if (cfg.kicker) wrap.append(el('p', 'sk-kicker sk-reveal', cfg.kicker));
-      const h2 = el('h2', 'sk-h2 sk-reveal');
-      appendTitle(h2, cfg);
-      wrap.append(h2);
+      head(wrap, cfg);
       const block = el('blockquote', 'sk-quote sk-reveal');
       (cfg.paragraphs || []).forEach(item => {
         const p = el('p', null, item.text);
@@ -250,20 +234,15 @@
       return { element: sec, config: cfg };
     },
 
-    /* ---------- 图库 ---------- */
     gallery(cfg) {
       const sec = el('section', 'sk-slide');
       const wrap = el('div', 'sk-wrap');
-      if (cfg.kicker) wrap.append(el('p', 'sk-kicker sk-reveal', cfg.kicker));
-      const h2 = el('h2', 'sk-h2 sk-reveal');
-      appendTitle(h2, cfg);
-      wrap.append(h2);
-      if (cfg.intro) wrap.append(el('p', 'sk-subtitle sk-reveal', cfg.intro));
+      head(wrap, cfg);
       const grid = el('div', 'sk-gallery sk-reveal');
       (cfg.items || []).forEach(item => {
         const fig = el('figure', 'sk-thumb sk-expand-card');
         fig.tabIndex = 0;
-        fig.dataset.img = item.src;
+        fig.dataset.img = item.src || '';
         fig.dataset.cap = item.cap || '';
         fig.dataset.type = item.type || 'image';
         if (item.poster) fig.dataset.poster = item.poster;
@@ -286,7 +265,7 @@
         } else {
           media.addEventListener('load', () => size(media.naturalWidth, media.naturalHeight));
         }
-        media.src = item.src;
+        media.src = item.src || '';
         if (item.type === 'video') media.play().catch(() => { });
         fig.append(media, el('span', null, item.cap || ''));
         grid.append(fig);
@@ -297,14 +276,10 @@
       return { element: sec, config: cfg };
     },
 
-    /* ---------- 表格 ---------- */
     table(cfg) {
       const sec = el('section', 'sk-slide');
       const wrap = el('div', 'sk-wrap');
-      if (cfg.kicker) wrap.append(el('p', 'sk-kicker sk-reveal', cfg.kicker));
-      const h2 = el('h2', 'sk-h2 sk-reveal');
-      appendTitle(h2, cfg);
-      wrap.append(h2);
+      head(wrap, cfg);
       if (cfg.caption) wrap.append(el('p', 'sk-caption sk-reveal', cfg.caption));
       const scroll = el('div', 'sk-table-scroll sk-reveal');
       scroll.tabIndex = 0;
@@ -312,45 +287,33 @@
       const table = el('table', 'sk-table');
       const thead = el('thead');
       const headRow = el('tr');
-      (cfg.columns || []).forEach(name => headRow.append(el('th', null, name)));
+      (cfg.columns || []).forEach(name => headRow.append(el('th', null, String(name))));
       thead.append(headRow);
       table.append(thead);
       const tbody = el('tbody');
       (cfg.rows || []).forEach(row => {
         const tr = el('tr');
         (Array.isArray(row) ? row : (cfg.columns || []).map(c => row[c])).forEach(value => {
-          const td = el('td', null, String(value ?? '—'));
-          tr.append(td);
+          tr.append(el('td', null, String(value ?? '—')));
         });
         tbody.append(tr);
       });
       table.append(tbody);
       scroll.append(table);
-      if (cfg.fallback) scroll.append(el('p', null, cfg.fallback));
       wrap.append(scroll);
       if (cfg.source) wrap.append(el('p', 'sk-caption sk-reveal', cfg.source));
       sec.append(wrap);
       return { element: sec, config: cfg };
     },
 
-    /* ---------- 谢幕 ---------- */
     thankyou(cfg) {
       cfg = cfg || {};
       const sec = el('section', 'sk-slide sk-hero sk-thanks');
       const wrap = el('div', 'sk-wrap');
-      const mark = el('div', 'sk-hero-mark sk-reveal');
-      mark.append(
-        el('span', 'sk-hero-orbit'),
-        el('span', 'sk-hero-orbit two'),
-        (() => { const f = el('span', 'sk-hero-frame'); f.append(el('i'), el('i')); return f; })(),
-        (() => { const c = el('span', 'sk-hero-corners'); c.append(el('em'), el('em')); return c; })()
-      );
+      const mark = heroMark();
       const title = el('h2', 'sk-title');
       if (cfg.ghost) title.append(el('b', null, cfg.ghost));
-      title.append(
-        el('span', 'cn', cfg.cn || '感谢观看'),
-        el('span', 'en', cfg.en || cfg.cn || '感谢观看')
-      );
+      title.append(el('span', 'cn', cfg.cn || '感谢观看'), el('span', 'en', cfg.en || cfg.cn || '感谢观看'));
       mark.append(title);
       if (cfg.tagline) mark.append(el('p', 'sk-hero-tagline', cfg.tagline));
       wrap.append(mark);
@@ -358,14 +321,10 @@
       return { element: sec, config: cfg };
     },
 
-    /* ---------- 自定义 ---------- */
     custom(cfg) {
       const sec = el('section', 'sk-slide');
       const wrap = el('div', 'sk-wrap');
-      if (cfg.kicker) wrap.append(el('p', 'sk-kicker sk-reveal', cfg.kicker));
-      const h2 = el('h2', 'sk-h2 sk-reveal');
-      appendTitle(h2, cfg);
-      wrap.append(h2);
+      head(wrap, cfg);
       const body = el('div', 'sk-reveal');
       if (typeof cfg.html === 'string') body.innerHTML = cfg.html;
       else if (cfg.node) body.append(cfg.node);
@@ -376,32 +335,20 @@
     },
   };
 
-  /* 标题支持 {title, grad:{before,text,after}} */
-  function appendTitle(h2, cfg) {
-    if (cfg.grad) {
-      h2.append(
-        document.createTextNode(cfg.grad.before || ''),
-        el('span', 'sk-grad', cfg.grad.text),
-        document.createTextNode(cfg.grad.after || '')
-      );
-    } else {
-      h2.textContent = cfg.title || '';
-    }
-  }
-
   /* ============================================================
-     Deck：装配 + 导航 + 预览 + 工具条
+     Deck：装配 + 导航 + 切换动画 + 增删改 + 预览
      ============================================================ */
+  const T_CLASSES = ['sk-t-fade', 'sk-t-rise', 'sk-t-slideLeft', 'sk-t-slideRight', 'sk-t-zoom', 'sk-t-flip', 'sk-t-wipe'];
+
   function create(root, options) {
     options = options || {};
     const host = typeof root === 'string' ? $(root) : (root || document.body);
     host.dataset.slidekit = '';
+    if (options.embedded) host.classList.add('sk-embedded');
 
-    /* ---- 主题 ---- */
     const theme = options.theme || 'dark';
     document.documentElement.setAttribute('data-slidekit-theme', theme);
 
-    /* ---- 结构 ---- */
     const stage = el('div', 'sk-stage');
     stage.setAttribute('aria-hidden', 'true');
     const deck = el('div', 'sk-deck');
@@ -411,17 +358,15 @@
     track.append(el('i'));
     const readout = el('div', 'sk-page-readout');
     const pageNow = el('b', null, '01');
-    readout.append(pageNow, ' / ', el('span', null, '00'));
+    const pageTotal = el('span', null, '00');
+    readout.append(pageNow, ' / ', pageTotal);
     topbar.append(brand, track, readout);
-
     const dotsNav = el('nav', 'sk-dots');
-
-    /* 背景插件挂载点 */
-    const backgroundTarget = options.background !== 'none' ? stage : null;
-
     host.append(stage, topbar, deck, dotsNav);
 
-    /* ---- 工具条：全屏 / 打印 ---- */
+    const backgroundTarget = options.background !== 'none' ? stage : null;
+
+    /* 工具条 */
     const toolbar = el('div', 'sk-toolbar');
     const fsBtn = el('button', 'sk-tool-btn', '⛶ 全屏');
     fsBtn.type = 'button';
@@ -434,9 +379,10 @@
     toolbar.append(fsBtn, printBtn);
     host.append(toolbar);
 
+    const fsTarget = options.fullscreenTarget || document.documentElement;
     function toggleFullscreen() {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
-      else document.documentElement.requestFullscreen().catch(() => { });
+      else fsTarget.requestFullscreen().catch(() => { });
     }
 
     /* ---- 状态 ---- */
@@ -445,8 +391,7 @@
     let current = 0;
     let lockUntil = 0;
     let wheelAccumulator = 0;
-
-    const pageTotal = readout.lastElementChild;
+    let clickAdvance = options.clickAdvance !== false;
 
     function nearestSlide() {
       const scrollTop = deck.scrollTop;
@@ -458,18 +403,33 @@
       return nearest;
     }
 
+    /* ---- 切换动画 ---- */
+    function playTransition(slide) {
+      const type = slide.config.transition != null ? slide.config.transition : (options.transition || 'fade');
+      if (!type || type === 'none' || reducedMotion) return;
+      const cls = 'sk-t-' + type;
+      if (!slide.element.classList.contains(cls)) {
+        slide.element.classList.remove(...T_CLASSES);
+        void slide.element.offsetWidth;
+        slide.element.classList.add(cls);
+        slide.element.addEventListener('animationend', () => slide.element.classList.remove(cls), { once: true });
+      }
+    }
+
     function goTo(index) {
       const next = clamp(index, 0, slides.length - 1);
-      if (next === current && Math.abs(deck.scrollTop - slides[next].element.offsetTop) < 2) return;
+      const slide = slides[next];
+      if (!slide) return;
       current = next;
-      deck.scrollTo({ top: slides[next].element.offsetTop, behavior: reducedMotion ? 'auto' : 'smooth' });
+      deck.scrollTo({ top: slide.element.offsetTop, behavior: 'auto' });
+      playTransition(slide);
       syncUI();
     }
 
     function syncUI() {
       const progress = slides.length > 1 ? current / (slides.length - 1) : 1;
       document.documentElement.style.setProperty('--sk-scroll-progress', progress.toFixed(3));
-      pageNow.textContent = String(current + 1).padStart(2, '0');
+      pageNow.textContent = pad2(current + 1);
       dots.forEach((dot, index) => dot.classList.toggle('active', index === current));
       slides.forEach((slide, index) => slide.element.classList.toggle('is-active', index === current));
       const last = slides[slides.length - 1];
@@ -478,28 +438,109 @@
       if (options.onSlideChange) options.onSlideChange(current, slides[current]);
     }
 
-    /* ---- 添加幻灯片 ---- */
-    function add(spec) {
+    /* ---- 构建与增删改 ---- */
+    function buildSlide(spec) {
       const layout = layouts[spec.type];
       if (!layout) throw new Error('SlideKit: unknown layout "' + spec.type + '"');
       const built = layout(spec);
-      built.element.dataset.page = String(slides.length + 1).padStart(2, '0');
-      deck.append(built.element);
-      slides.push(built);
-      const button = el('button', 'sk-dot');
-      button.type = 'button';
-      button.setAttribute('aria-label', '第 ' + slides.length + ' 页' + (spec.label ? ' · ' + spec.label : ''));
-      button.addEventListener('click', () => goTo(slides.indexOf(built)));
-      dotsNav.append(button);
-      dots.push(button);
-      pageTotal.textContent = String(slides.length).padStart(2, '0');
+      built.element.dataset.page = pad2(slides.length + 1);
       bindExpandCards(built.element);
       return built;
     }
 
-    function addAll(list) { return (list || []).map(add); }
+    function makeDot(built, label) {
+      const button = el('button', 'sk-dot');
+      button.type = 'button';
+      button.setAttribute('aria-label', '第 ' + (slides.indexOf(built) + 1) + ' 页' + (label ? ' · ' + label : ''));
+      button.addEventListener('click', () => goTo(slides.indexOf(built)));
+      return button;
+    }
 
-    /* ---- 滚轮 / 滚动 / 键盘 ---- */
+    function renumber() {
+      slides.forEach((s, i) => { s.element.dataset.page = pad2(i + 1); });
+      dots.forEach((d, i) => d.setAttribute('aria-label', '第 ' + (i + 1) + ' 页'));
+      pageTotal.textContent = pad2(slides.length);
+    }
+
+    function addAt(spec, index) {
+      const built = (() => {
+        const layout = layouts[spec.type];
+        if (!layout) throw new Error('SlideKit: unknown layout "' + spec.type + '"');
+        const b = layout(spec);
+        bindExpandCards(b.element);
+        return b;
+      })();
+      const ref = slides[index] ? slides[index].element : null;
+      deck.insertBefore(built.element, ref);
+      slides.splice(index, 0, built);
+      const button = el('button', 'sk-dot');
+      button.type = 'button';
+      button.setAttribute('aria-label', '第 ' + (index + 1) + ' 页');
+      button.addEventListener('click', () => goTo(slides.indexOf(built)));
+      const refDot = dots[index] || null;
+      dotsNav.insertBefore(button, refDot);
+      dots.splice(index, 0, button);
+      renumber();
+      return built;
+    }
+
+    function add(spec) { return addAt(spec, slides.length); }
+
+    function removeAt(index) {
+      if (slides.length <= 1) return;
+      const s = slides[index];
+      if (!s) return;
+      s.element.remove();
+      dots[index].remove();
+      slides.splice(index, 1);
+      dots.splice(index, 1);
+      if (current >= slides.length) current = slides.length - 1;
+      renumber();
+      deck.scrollTo({ top: slides[current].element.offsetTop, behavior: 'auto' });
+      syncUI();
+    }
+
+    function replaceAt(index, spec) {
+      const old = slides[index];
+      if (!old) return;
+      const layout = layouts[spec.type];
+      if (!layout) throw new Error('SlideKit: unknown layout "' + spec.type + '"');
+      const built = layout(spec);
+      built.element.dataset.page = old.element.dataset.page;
+      bindExpandCards(built.element);
+      old.element.replaceWith(built.element);
+      slides[index] = built;
+      if (index === current) built.element.classList.add('is-active');
+      syncUI();
+      return built;
+    }
+
+    function moveAt(from, to) {
+      if (from === to || !slides[from]) return;
+      const [s] = slides.splice(from, 1);
+      slides.splice(to, 0, s);
+      const [d] = dots.splice(from, 1);
+      dots.splice(to, 0, d);
+      slides.forEach(sl => deck.appendChild(sl.element));
+      dots.forEach(dt => dotsNav.appendChild(dt));
+      if (current === from) current = to;
+      renumber();
+      deck.scrollTo({ top: slides[current].element.offsetTop, behavior: 'auto' });
+      syncUI();
+    }
+
+    function rebuild(list, keepIndex) {
+      deck.replaceChildren();
+      dotsNav.replaceChildren();
+      slides.length = 0;
+      dots.length = 0;
+      (list || []).forEach(spec => add(spec));
+      current = clamp(keepIndex || 0, 0, Math.max(0, slides.length - 1));
+      if (slides[current]) deck.scrollTo({ top: slides[current].element.offsetTop, behavior: 'auto' });
+      syncUI();
+    }
+
+    /* ---- 滚轮 / 滚动 / 键盘 / 点击翻页 ---- */
     let scrollTimer = 0;
     let scrollPending = false;
     let previousScrollTop = 0;
@@ -545,10 +586,21 @@
       });
     }, { passive: true });
 
+    /* 点击空白处翻到下一页（类 WPS 放映；可关闭） */
+    deck.addEventListener('click', event => {
+      if (!clickAdvance) return;
+      if (!(event.target instanceof Element)) return;
+      if (event.target.closest('a,button,input,textarea,select,.sk-expand-card,.sk-thumb,.sk-table-scroll,.sk-preview,.sk-preview-backdrop,.sk-toolbar,.sk-dots')) return;
+      if (document.body.classList.contains('sk-has-preview')) return;
+      goTo(current + 1);
+    });
+
     global.addEventListener('keydown', event => {
-      const tag = (document.activeElement && document.activeElement.tagName) || '';
-      if (tag === 'SELECT' || (document.activeElement && document.activeElement.closest && document.activeElement.closest('.sk-table-scroll'))) return;
-      if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') && (event.key === ' ' || event.key === 'Spacebar')) return;
+      const ae = document.activeElement;
+      const tag = (ae && ae.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (ae && ae.closest && ae.closest('.sk-table-scroll')) return;
+      if (tag === 'BUTTON' && (event.key === ' ' || event.key === 'Spacebar')) return;
       switch (event.key) {
         case 'ArrowDown': case 'PageDown': case 'ArrowRight': case ' ':
           event.preventDefault(); goTo(current + 1); break;
@@ -562,7 +614,7 @@
     });
 
     /* ============================================================
-       卡片悬浮放大预览（提取自原 card-preview 系统，简化）
+       卡片悬浮放大预览
        ============================================================ */
     const previewBackdrop = el('div', 'sk-preview-backdrop');
     previewBackdrop.setAttribute('aria-hidden', 'true');
@@ -702,7 +754,6 @@
         card.addEventListener('pointerenter', () => showCardPreview(card));
         card.addEventListener('focus', () => showCardPreview(card));
         card.addEventListener('blur', () => { if (!card.matches(':hover')) hideCardPreview(card); });
-        /* 鼠标离开卡片：若未进入放大面板，稍候自动收起（hover-union 简化版） */
         card.addEventListener('pointerleave', () => {
           setTimeout(() => {
             if (previewSource !== card) return;
@@ -721,9 +772,8 @@
     /* ---- 背景插件 ---- */
     let backgroundApi = null;
     if (backgroundTarget && global.SlideKitBackground) {
-      try {
-        backgroundApi = global.SlideKitBackground(backgroundTarget, options);
-      } catch (err) { console.warn('[SlideKit] background plugin failed:', err); }
+      try { backgroundApi = global.SlideKitBackground(backgroundTarget, options); }
+      catch (err) { console.warn('[SlideKit] background plugin failed:', err); }
     }
 
     /* ---- resize ---- */
@@ -741,16 +791,16 @@
 
     /* ---- 对外 API ---- */
     const api = {
-      add, addAll, goTo, next: () => goTo(current + 1), prev: () => goTo(current - 1),
+      add, addAt, removeAt, replaceAt, moveAt, rebuild,
+      goTo, next: () => goTo(current + 1), prev: () => goTo(current - 1),
       get current() { return current; },
       get count() { return slides.length; },
       slides,
       element: deck,
       show(index) { goTo(index); },
-      refresh() {
-        slides.forEach((s, i) => { s.element.dataset.page = String(i + 1).padStart(2, '0'); });
-        syncUI();
-      },
+      setOption(key, value) { options[key] = value; },
+      setBrand(text) { brand.textContent = text; },
+      setClickAdvance(v) { clickAdvance = !!v; },
       syncUI,
     };
 
@@ -767,9 +817,10 @@
   /* ---------------- 声明式入口 ---------------- */
   function render(config) {
     const deck = create(document.body, config);
-    deck.addAll(config.slides || []);
+    deck.addAllAt = null;
+    (config.slides || []).forEach(spec => deck.add(spec));
     return deck;
   }
 
-  global.SlideKit = { create, render, layouts, version: '1.0.0' };
+  global.SlideKit = { create, render, layouts, version: '1.1.0' };
 })(window);

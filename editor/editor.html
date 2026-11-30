@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-slidekit-theme="dark">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SlideKit 编辑器 · 可视化制作演示文稿</title>
+  <link rel="stylesheet" href="../css/slidekit.css">
+  <link rel="stylesheet" href="editor.css">
+</head>
+
+<body>
+  <div class="ed-root">
+    <!-- 顶栏 -->
+    <header class="ed-topbar">
+      <div class="ed-brand">SlideKit <b>编辑器</b></div>
+      <div class="ed-actions">
+        <div class="add-wrap">
+          <button id="btnAdd" class="ed-btn primary" type="button">＋ 新建页面</button>
+          <div id="layoutMenu" class="layout-menu">
+            <div class="menu-title">选择版式</div>
+            <button data-layout="cover" type="button"><i>▭</i>封面 <span>标题页</span></button>
+            <button data-layout="section" type="button"><i>≡</i>章节 <span>过渡页</span></button>
+            <button data-layout="cards" type="button"><i>▤</i>卡片 <span>多卡片要点</span></button>
+            <button data-layout="split" type="button"><i>⇆</i>对比 <span>正反对比</span></button>
+            <button data-layout="angles" type="button"><i>▥</i>立意 <span>三栏观点</span></button>
+            <button data-layout="steps" type="button"><i>↓</i>步骤 <span>流程步骤</span></button>
+            <button data-layout="quote" type="button"><i>❝</i>引文 <span>引文/段落</span></button>
+            <button data-layout="gallery" type="button"><i>▦</i>图库 <span>图片/视频</span></button>
+            <button data-layout="table" type="button"><i>▦</i>表格 <span>数据表</span></button>
+            <button data-layout="thankyou" type="button"><i>✓</i>谢幕 <span>结束页</span></button>
+            <button data-layout="custom" type="button"><i>&lt;/&gt;</i>自定义 <span>HTML 片段</span></button>
+          </div>
+        </div>
+        <button id="btnDup" class="ed-btn" type="button">⧉ 复制本页</button>
+        <button id="btnPresent" class="ed-btn" type="button">▶ 放映</button>
+        <span class="ed-sep"></span>
+        <button id="btnExportHTML" class="ed-btn" type="button">导出 HTML</button>
+        <button id="btnExportJSON" class="ed-btn" type="button">导出 JSON</button>
+        <label class="ed-btn" for="importFile">导入 JSON<input id="importFile" type="file" accept=".json,application/json" hidden></label>
+        <span id="slideCount" class="ed-count">0 页</span>
+      </div>
+    </header>
+
+    <div class="ed-main">
+      <!-- 左：缩略图 -->
+      <aside class="ed-left">
+        <div class="pane-title">幻灯片 <span class="hint">拖拽排序</span></div>
+        <div id="thumbs" class="thumbs"></div>
+        <!-- 全局设置 -->
+        <div class="global-panel">
+          <div class="pane-title">全局设置</div>
+          <div id="globalPanel"></div>
+        </div>
+      </aside>
+
+      <!-- 中：预览 -->
+      <main class="ed-center">
+        <div id="skEditorPreview" class="ed-preview-host"></div>
+        <div class="preview-hint">滚轮 / 方向键翻页 · 点击空白下一页 · F 全屏</div>
+      </main>
+
+      <!-- 右：属性 -->
+      <aside class="ed-right">
+        <div id="panelTitle" class="pane-title">属性</div>
+        <div id="panel" class="panel"></div>
+      </aside>
+    </div>
+  </div>
+
+  <script src="../js/slidekit.js"></script>
+  <script src="editor.js"></script>
+</body>
+
+</html>
