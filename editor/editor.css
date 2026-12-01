@@ -191,7 +191,11 @@ html[data-slidekit-theme="light"] .preview-hint { background: rgba(255, 255, 255
 .ed-preview-host .sk-topbar { top: 10px }
 .ed-preview-host .sk-toolbar { display: none }
 .ed-preview-host .sk-canvas { box-shadow: 0 0 0 1px var(--ed-line), 0 12px 36px #0004; }
-.ed-preview-host .sk-object { cursor: move; touch-action: none; }
+.ed-preview-host .sk-object[data-object] { cursor: move; touch-action: none; }
+.ed-preview-host .sk-object-inherit { pointer-events: none; }
+.canvas-masters { min-width: 0; border: 1px solid var(--ed-line); padding: 8px; margin-block: 8px; }
+.canvas-masters .btn-mini { margin: 3px; }
+.ed-btn:disabled, .btn-mini:disabled { opacity: .45; cursor: default; }
 .ed-preview-host .sk-object.is-selected { outline: 2px solid #4b92ff; outline-offset: -2px; }
 .object-resize { position: absolute; right: 0; bottom: 0; width: 15px; height: 15px; background: #4b92ff; border: 2px solid white; cursor: nwse-resize; }
 .canvas-buttons, .canvas-geometry { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-block: 8px; }

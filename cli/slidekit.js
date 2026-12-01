@@ -110,6 +110,28 @@ function validateConfig(config) {
     }
     return true;
   }
+  const masterIds = new Set();
+  function validateObjects(objects, at, inherited = false) {
+    if (!Array.isArray(objects)) { err(at, '应为对象数组（可为空）'); return; }
+    objects.forEach((obj, index) => {
+      const loc = `${at}[${index}]`;
+      if (!obj || !['text', 'image', 'rect', 'ellipse'].includes(obj.type)) { err(loc, '对象类型应为 text、image、rect 或 ellipse'); return; }
+      for (const [key, min, max] of [['x', 0, 99], ['y', 0, 99], ['w', 1, 100], ['h', 1, 100], ['fontSize', 8, 180]]) {
+        if (obj[key] != null && (!Number.isFinite(obj[key]) || obj[key] < min || obj[key] > max)) err(`${loc}.${key}`, `应为 ${min}–${max} 之间的数值`);
+      }
+      if ((obj.x ?? 10) + (obj.w ?? 30) > 100 || (obj.y ?? 10) + (obj.h ?? 20) > 100) warn(loc, '对象超出画布，将移回画布内');
+      if (obj.type === 'image' && (typeof obj.src !== 'string' || !obj.src.trim())) warn(`${loc}.src`, '未填写图片地址');
+      if (obj.group != null && (typeof obj.group !== 'string' || !obj.group.trim())) err(`${loc}.group`, '分组 ID 应为非空字符串');
+      if (!inherited) validateEntrance(obj, loc);
+    });
+  }
+  if (config.masters != null && !Array.isArray(config.masters)) err('masters', '应为母版数组');
+  if (Array.isArray(config.masters)) config.masters.forEach((master, index) => {
+    const at = `masters[${index}]`;
+    if (!master || typeof master.id !== 'string' || !master.id.trim() || masterIds.has(master.id)) { err(`${at}.id`, '母版 ID 应为唯一的非空字符串'); return; }
+    masterIds.add(master.id);
+    validateObjects(master.objects, `${at}.objects`, true);
+  });
   config.slides.forEach((s, i) => {
     const at = `slides[${i}]`;
     if (!s || typeof s !== 'object') { err(at, '不是对象'); return; }
@@ -157,16 +179,8 @@ function validateConfig(config) {
         break;
       }
       case 'canvas': {
-        if (!Array.isArray(s.objects)) { err(`${at}.objects`, '应为对象数组（可为空）'); break; }
-        s.objects.forEach((obj, index) => {
-          const loc = `${at}.objects[${index}]`;
-          if (!obj || !['text', 'image', 'rect', 'ellipse'].includes(obj.type)) { err(loc, '对象类型应为 text、image、rect 或 ellipse'); return; }
-          for (const [key, min, max] of [['x', 0, 99], ['y', 0, 99], ['w', 1, 100], ['h', 1, 100], ['fontSize', 8, 180]]) {
-            if (obj[key] != null && (!Number.isFinite(obj[key]) || obj[key] < min || obj[key] > max)) err(`${loc}.${key}`, `应为 ${min}–${max} 之间的数值`);
-          }
-          if ((obj.x ?? 10) + (obj.w ?? 30) > 100 || (obj.y ?? 10) + (obj.h ?? 20) > 100) warn(loc, '对象超出画布，将移回画布内');
-          if (obj.type === 'image' && (typeof obj.src !== 'string' || !obj.src.trim())) warn(`${loc}.src`, '未填写图片地址');
-        });
+        validateObjects(s.objects, `${at}.objects`);
+        if (s.masterId != null && !masterIds.has(s.masterId)) err(`${at}.masterId`, '引用了不存在的母版');
         break;
       }
       case 'custom':
@@ -188,7 +202,8 @@ function schemaText() {
 每页通用字段: kicker(眉题), title 或 grad:{before,text,after}(渐变标题), source(底部来源行), transition(本页覆盖全局), transitionMs(切换时长，0–60000 毫秒)
 条目字段: anim:"${ANIMS.join('"|"')}"(入场动画), detail:{label,title,more:"段1||段2",note,srcUrl,srcLabel}(悬浮放大阅读)
   trigger:"click"|"with"|"after"（单击 / 与上一效果同时 / 在上一效果之后），durationMs、delayMs（0–60000 毫秒；默认 500、0）。
-  应用于 cards/angles/steps/gallery 的 items、quote 的 paragraphs、split 的 pro/con。anim:"none" 不参与计时。
+  应用于 cards/angles/steps/gallery 的 items、quote 的 paragraphs、split 的 pro/con、canvas 的 objects。anim:"none" 不参与计时。
+画布的 group 为页内分组 ID。全局 masters:[{id,name,fill,objects}] 定义静态底层，画布页通过 masterId 引用。
 
 版式 type 与专属字段:
 ${Object.values(LAYOUTS).map(l => '  ' + l).join('\n')}

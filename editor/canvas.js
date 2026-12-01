@@ -2,27 +2,41 @@
 window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel }) {
   const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆' };
   let selectedSlide, selected = -1, gesture;
+  let selectedIndices = new Set();
+  function choose(slide, index, toggle = false) {
+    const objects = slide.objects || [];
+    const group = objects[index]?.group;
+    const indices = group ? objects.flatMap((obj, i) => obj.group === group ? [i] : []) : index < 0 ? [] : [index];
+    if (!toggle) selectedIndices.clear();
+    if (toggle && indices.every(i => selectedIndices.has(i))) indices.forEach(i => selectedIndices.delete(i));
+    else indices.forEach(i => selectedIndices.add(i));
+    selected = selectedIndices.has(index) ? index : ([...selectedIndices].at(-1) ?? -1);
+  }
+  const selectedObjects = objects => objects.filter((_, i) => selectedIndices.has(i));
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
   function selection() {
     const slide = activeSlide();
-    if (selectedSlide !== slide) { selectedSlide = slide; selected = -1; }
+    if (selectedSlide !== slide) { selectedSlide = slide; selected = -1; selectedIndices.clear(); }
     return slide?.type === 'canvas' ? slide : null;
   }
   function mark() {
     if (!selection()) return;
     const frame = host.querySelector('.is-active .sk-canvas');
     if (!frame) return;
-    frame.querySelector('.is-selected')?.classList.remove('is-selected');
+    frame.querySelectorAll('.is-selected').forEach(box => box.classList.remove('is-selected'));
+    for (const index of selectedIndices) frame.querySelector(`[data-object="${index}"]`)?.classList.add('is-selected');
     frame.querySelector('.object-resize')?.remove();
     const box = frame.querySelector(`[data-object="${selected}"]`);
-    if (!box) return;
-    box.classList.add('is-selected');
+    if (!box || selectedIndices.size !== 1) return;
     const handle = document.createElement('span');
     handle.className = 'object-resize';
     handle.setAttribute('aria-hidden', 'true');
     box.append(handle);
   }
   function changed() { refresh(); rebuildPanel(); }
+  function coordinates(node) {
+    return Object.fromEntries([['x', 'left'], ['y', 'top'], ['w', 'width'], ['h', 'height']].map(([key, prop]) => [key, parseFloat(node.style[prop])]));
+  }
   function position(box, obj) {
     Object.assign(box.style, { left: `${obj.x}%`, top: `${obj.y}%`, width: `${obj.w}%`, height: `${obj.h}%` });
   }
@@ -31,17 +45,21 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const frame = event.target.closest('.is-active .sk-canvas');
     const slide = selection();
     if (!frame || !slide) return;
-    const box = event.target.closest('.sk-object');
+    const box = event.target.closest('.sk-object[data-object]');
     const resize = event.target.matches('.object-resize');
-    selected = box ? Number(box.dataset.object) : -1;
+    const index = box ? Number(box.dataset.object) : -1;
+    const toggle = event.shiftKey || event.ctrlKey || event.metaKey;
+    if (toggle || !selectedIndices.has(index)) choose(slide, index, toggle && index >= 0);
     rebuildPanel();
-    mark();
-    if (!box || !slide.objects[selected]) return;
+    if (!box || toggle || !selectedIndices.has(index)) return;
     event.preventDefault();
     const bounds = frame.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
-    const initial = Object.fromEntries([['x', 'left'], ['y', 'top'], ['w', 'width'], ['h', 'height']].map(([key, prop]) => [key, parseFloat(box.style[prop])]));
-    gesture = { id: event.pointerId, slide, obj: slide.objects[selected], box, resize, initial, bounds, x: event.clientX, y: event.clientY, draft: initial };
+    const entries = [...selectedIndices].map(i => {
+      const node = frame.querySelector(`[data-object="${i}"]`);
+      return { node, obj: slide.objects[i], initial: coordinates(node) };
+    });
+    gesture = { id: event.pointerId, slide, entries, resize, bounds, x: event.clientX, y: event.clientY };
     host.setPointerCapture(event.pointerId);
   });
   host.addEventListener('pointermove', event => {
@@ -49,26 +67,61 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (!g || event.pointerId !== g.id) return;
     const dx = (event.clientX - g.x) * 100 / g.bounds.width;
     const dy = (event.clientY - g.y) * 100 / g.bounds.height;
-    const { x, y, w, h } = g.initial;
-    g.draft = g.resize
-      ? { x, y, w: clamp(w + dx, 1, 100 - x), h: clamp(h + dy, 1, 100 - y) }
-      : { x: clamp(x + dx, 0, 100 - w), y: clamp(y + dy, 0, 100 - h), w, h };
-    position(g.box, g.draft);
+    const movedX = clamp(dx, -Math.min(...g.entries.map(e => e.initial.x)), 100 - Math.max(...g.entries.map(e => e.initial.x + e.initial.w)));
+    const movedY = clamp(dy, -Math.min(...g.entries.map(e => e.initial.y)), 100 - Math.max(...g.entries.map(e => e.initial.y + e.initial.h)));
+    for (const entry of g.entries) {
+      const { x, y, w, h } = entry.initial;
+      entry.draft = g.resize
+        ? { x, y, w: clamp(w + dx, 1, 100 - x), h: clamp(h + dy, 1, 100 - y) }
+        : { x: x + movedX, y: y + movedY, w, h };
+      position(entry.node, entry.draft);
+    }
   });
   function finish(event) {
     const g = gesture;
     if (!g || g.id !== event.pointerId) return;
     gesture = null;
     if (g.slide !== activeSlide()) return;
-    if (event.type !== 'pointerup') { position(g.box, g.initial); return; }
-    if (g.initial !== g.draft) {
-      for (const key of ['x', 'y', 'w', 'h']) g.obj[key] = Math.round(g.draft[key] * 1000) / 1000;
-      changed();
+    if (event.type !== 'pointerup') { g.entries.forEach(e => position(e.node, e.initial)); return; }
+    if (!g.entries.some(e => e.draft && Object.keys(e.initial).some(key => e.initial[key] !== e.draft[key]))) return;
+    for (const { obj, draft } of g.entries) {
+      for (const key of ['x', 'y', 'w', 'h']) obj[key] = Math.round(draft[key] * 1000) / 1000;
     }
+    changed();
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) host.addEventListener(type, finish);
 
-  function panel({ el, fieldRow, textInput, textArea, selectInput }) {
+  function arrange(objects, axis, mode) {
+    const frame = host.querySelector('.is-active .sk-canvas');
+    const size = axis === 'x' ? 'w' : 'h';
+    const units = new Map();
+    for (const index of selectedIndices) {
+      const obj = objects[index];
+      const initial = coordinates(frame.querySelector(`[data-object="${index}"]`));
+      const key = obj.group || index;
+      if (!units.has(key)) units.set(key, { entries: [], start: Infinity, end: -Infinity });
+      const unit = units.get(key);
+      unit.entries.push({ obj, initial });
+      unit.start = Math.min(unit.start, initial[axis]);
+      unit.end = Math.max(unit.end, initial[axis] + initial[size]);
+    }
+    const sorted = [...units.values()].sort((a, b) => a.start - b.start);
+    const lo = sorted[0].start, hi = Math.max(...sorted.map(unit => unit.end));
+    const extent = unit => unit.end - unit.start;
+    const gap = (hi - lo - sorted.reduce((total, unit) => total + extent(unit), 0)) / (sorted.length - 1);
+    if (mode === 'space' && (sorted.length < 3 || gap < 0)) {
+      return false;
+    }
+    let cursor = lo;
+    for (const unit of sorted) {
+      const destination = { start: lo, end: hi - extent(unit), center: (lo + hi - extent(unit)) / 2, space: cursor }[mode];
+      for (const { obj, initial } of unit.entries) obj[axis] = Math.round((initial[axis] + destination - unit.start) * 1000) / 1000;
+      cursor += extent(unit) + gap;
+    }
+    changed();
+  }
+
+  function panel({ el, fieldRow, textInput, textArea, selectInput, entranceFields, masterFields }) {
     const slide = selection();
     const section = el('div', 'canvas-tools');
     const objects = slide.objects ?? (slide.objects = []);
@@ -78,7 +131,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       btn.addEventListener('click', action);
       return btn;
     }
-    section.append(el('p', 'canvas-help', '拖动对象移动，拖右下角调整大小。后添加的对象位于上层。'));
+    section.append(el('p', 'canvas-help', '拖动移动，拖右下角缩放。Shift 或 Ctrl 单击可多选；拖动任一选中对象可一起移动。'));
     const inserts = el('div', 'canvas-buttons');
     for (const [type, name] of Object.entries(types)) inserts.append(button('＋' + name, () => {
       const offset = 12 + (objects.length % 7) * 3;
@@ -86,20 +139,51 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       if (type === 'text') Object.assign(obj, { text: '输入文字', fontSize: 36 });
       if (type === 'image') Object.assign(obj, { src: '', alt: '' });
       objects.push(obj);
-      selected = objects.length - 1;
+      choose(slide, objects.length - 1);
       changed();
     }));
-    section.append(inserts);
+    section.append(inserts, masterFields(slide));
     section.append(fieldRow('画布背景色', textInput(slide.fill, '跟随主题', value => { slide.fill = value; refresh(); })));
     const keys = ['', ...objects.map((_, i) => String(i))];
     const names = Object.fromEntries(objects.map((o, i) => [String(i), `${i + 1} · ${types[o.type] || o.type}`]));
     names[''] = '未选择';
     section.append(fieldRow('对象', selectInput(selected < 0 ? '' : String(selected), keys, names, v => {
-      selected = v === '' ? -1 : Number(v);
+      choose(slide, v === '' ? -1 : Number(v));
       rebuildPanel(); mark();
     })));
     const obj = objects[selected];
     if (!obj) return section;
+    if (selectedIndices.size > 1) {
+      const items = selectedObjects(objects);
+      const units = new Set(items.map(o => o.group || o)).size;
+      const controls = el('div', 'canvas-buttons');
+      const note = el('p', 'canvas-help');
+      note.setAttribute('role', 'status');
+      section.append(el('p', 'canvas-help', `已选 ${items.length} 个对象 · ${units} 个对齐单位`), controls, note);
+      const action = (text, run, enabled = true) => {
+        const btn = button(text, run);
+        btn.disabled = !enabled;
+        controls.append(btn);
+      };
+      action('组合', () => {
+        let id = 1;
+        while (objects.some(o => o.group === `group-${id}`)) id++;
+        items.forEach(o => { o.group = `group-${id}`; });
+        changed();
+      }, units > 1);
+      action('取消组合', () => { items.forEach(o => { delete o.group; }); changed(); }, items.some(o => o.group));
+      for (const [axis, start, center, end, space] of [['x', '左对齐', '水平居中对齐', '右对齐', '横向等距'], ['y', '顶端对齐', '垂直居中对齐', '底端对齐', '纵向等距']]) {
+        action(start, () => arrange(objects, axis, 'start'), units >= 2);
+        action(center, () => arrange(objects, axis, 'center'), units >= 2);
+        action(end, () => arrange(objects, axis, 'end'), units >= 2);
+        action(space, () => {
+          if (arrange(objects, axis, 'space') === false) note.textContent = '空间不足：请拉开最外侧对象后再等距分布。';
+        }, units >= 3);
+      }
+      action('删除选中对象', removeSelection);
+      return section;
+    }
+    section.append(entranceFields(obj, refresh));
     const geometry = el('div', 'canvas-geometry');
     for (const [key, label] of [['x', '左（%）'], ['y', '上（%）'], ['w', '宽（%）'], ['h', '高（%）']]) {
       const input = el('input', 'sk-input');
@@ -157,7 +241,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       if (selected === to) return;
       objects.splice(selected, 1);
       objects.splice(to, 0, obj);
-      selected = to;
+      choose(slide, to);
       changed();
     }
     actions.append(
@@ -174,8 +258,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const slide = selection();
     if (!slide) return false;
     if (slide.objects?.[selected]) {
-      slide.objects.splice(selected, 1);
-      selected = -1;
+      slide.objects = slide.objects.filter((_, i) => !selectedIndices.has(i));
+      choose(slide, -1);
       changed();
     }
     return true;

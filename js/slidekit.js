@@ -340,16 +340,23 @@
       return { element: sec, config: cfg };
     },
 
-    canvas(cfg) {
+    canvas(cfg, master) {
       const sec = el('section', 'sk-slide sk-canvas-slide');
       const frame = el('div', 'sk-canvas');
       frame.setAttribute('role', 'group');
       frame.setAttribute('aria-label', cfg.title || '自由画布');
-      if (cfg.fill) frame.style.backgroundColor = cfg.fill;
-      (Array.isArray(cfg.objects) ? cfg.objects : []).forEach((obj, i) => {
+      if (cfg.fill || master?.fill) frame.style.backgroundColor = cfg.fill || master.fill;
+      const lower = Array.isArray(master?.objects) ? master.objects : [];
+      const upper = Array.isArray(cfg.objects) ? cfg.objects : [];
+      [...lower, ...upper].forEach((obj, index) => {
+        const inherited = index < lower.length;
         if (!obj || !['text', 'image', 'rect', 'ellipse'].includes(obj.type)) return;
-        const box = el('div', 'sk-object sk-object-' + obj.type);
-        box.dataset.object = i;
+        const layer = inherited ? ' sk-object-inherit' : '';
+        const box = el('div', 'sk-object sk-object-' + obj.type + layer);
+        if (!inherited) {
+          box.dataset.object = index - lower.length;
+          bindEntrance(box, obj);
+        }
         const size = (val, fallback, min, max) => clamp(Number.isFinite(val) ? val : fallback, min, max);
         const w = size(obj.w, 30, 1, 100);
         const h = size(obj.h, 20, 1, 100);
@@ -596,7 +603,9 @@
     function buildSlide(spec) {
       const layout = layouts[spec.type];
       if (!layout) throw new Error('SlideKit: unknown layout "' + spec.type + '"');
-      const built = layout(spec);
+      const master = spec.type === 'canvas' && !spec.masterDraft && spec.masterId && Array.isArray(options.masters)
+        ? options.masters.find(m => m?.id === spec.masterId) : undefined;
+      const built = layout(spec, master);
       built.element.dataset.page = pad2(slides.length + 1);
       bindExpandCards(built.element);
       return built;
@@ -617,13 +626,7 @@
     }
 
     function addAt(spec, index) {
-      const built = (() => {
-        const layout = layouts[spec.type];
-        if (!layout) throw new Error('SlideKit: unknown layout "' + spec.type + '"');
-        const b = layout(spec);
-        bindExpandCards(b.element);
-        return b;
-      })();
+      const built = buildSlide(spec);
       const ref = slides[index] ? slides[index].element : null;
       deck.insertBefore(built.element, ref);
       slides.splice(index, 0, built);
@@ -657,11 +660,8 @@
     function replaceAt(index, spec) {
       const old = slides[index];
       if (!old) return;
-      const layout = layouts[spec.type];
-      if (!layout) throw new Error('SlideKit: unknown layout "' + spec.type + '"');
-      const built = layout(spec);
+      const built = buildSlide(spec);
       built.element.dataset.page = old.element.dataset.page;
-      bindExpandCards(built.element);
       old.element.replaceWith(built.element);
       slides[index] = built;
       if (index === current) built.element.classList.add('is-active');

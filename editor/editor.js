@@ -291,6 +291,64 @@
     return item.detail;
   }
 
+  function masterFields(slide) {
+    const fieldset = el('fieldset', 'canvas-masters');
+    fieldset.append(el('legend', null, '画布母版'));
+    const masters = Array.isArray(state.config.masters) ? state.config.masters : [];
+    const master = masters.find(m => m.id === slide.masterId);
+    const names = Object.fromEntries(masters.map(m => [m.id, m.name || m.id]));
+    names[''] = '无母版';
+    const update = () => { refreshAll(); buildPanel(); };
+    fieldset.append(fieldRow('应用母版', selectInput(master?.id ?? '', ['', ...masters.map(m => m.id)], names, v => {
+      if (v) slide.masterId = v; else delete slide.masterId;
+      delete slide.masterDraft;
+      update();
+    })));
+    function action(name, run) {
+      const btn = el('button', 'btn-mini', name);
+      btn.type = 'button';
+      btn.addEventListener('click', run);
+      fieldset.append(btn);
+    }
+    function copyLayer(target) {
+      target.objects = deepClone(slide.objects || []).map(o => {
+        for (const key of ['anim', 'trigger', 'durationMs', 'delayMs', 'group']) delete o[key];
+        return o;
+      });
+      target.fill = slide.fill || '';
+    }
+    action('使用本页内容新建母版', () => {
+      let n = 1;
+      while (masters.some(m => m.id === `master-${n}`)) n++;
+      const created = { id: `master-${n}`, name: `母版 ${n}` };
+      copyLayer(created);
+      state.config.masters = [...masters, created];
+      update();
+    });
+    if (master) {
+      fieldset.append(fieldRow('母版名称', textInput(master.name, '', v => { master.name = v; checkpoint(); })));
+      action('在新页面编辑母版副本', () => {
+        const draft = { type: 'canvas', title: `母版编辑：${master.name || master.id}`, masterId: master.id, objects: deepClone(master.objects || []), fill: master.fill || '', masterDraft: true };
+        state.config.slides.splice(state.selected + 1, 0, draft);
+        refreshAll(); selectSlide(state.selected + 1);
+      });
+      action(slide.masterDraft ? '保存母版并关闭工作页' : '用本页对象更新母版', () => {
+        if (!confirm('将替换母版底层，并更新所有引用该母版的页面。继续？')) return;
+        copyLayer(master);
+        if (slide.masterDraft && state.config.slides.length > 1) removeSlide(state.selected);
+        else update();
+      });
+      action('删除母版', () => {
+        if (!confirm('删除该母版，并解除所有页面的引用。继续？')) return;
+        state.config.masters = masters.filter(m => m !== master);
+        state.config.slides.forEach(s => { if (s.masterId === master.id) { delete s.masterId; delete s.masterDraft; } });
+        update();
+      });
+    }
+    if (slide.masterDraft) fieldset.append(el('p', 'canvas-help', '此页编辑的是母版副本。更新母版后，可删除此工作页。'));
+    return fieldset;
+  }
+
   const canvasEditor = createCanvasEditor({
     host: $('#skEditorPreview'),
     activeSlide: () => state.config.slides[state.selected],
@@ -329,7 +387,7 @@
 
     if (spec.type === 'canvas') {
       panelEl.append(fieldRow('页面名称', textInput(spec.title, '自由画布', v => { spec.title = v; refreshAll(); })));
-      panelEl.append(canvasEditor.panel({ el, fieldRow, textInput, textArea, selectInput }));
+      panelEl.append(canvasEditor.panel({ el, fieldRow, textInput, textArea, selectInput, entranceFields, masterFields }));
       canvasEditor.mark();
       return; // The page itself can be removed from the slide list.
     }
@@ -443,8 +501,55 @@
   }
 
   /* ---------------- 同步 ---------------- */
+  const history = [];
+  let historyIndex = -1;
+  let restoring = false;
+  const HISTORY_LIMIT = 25;
+  function updateHistoryButtons() {
+    $('#btnUndo').disabled = historyIndex <= 0;
+    $('#btnRedo').disabled = historyIndex >= history.length - 1;
+  }
+  function checkpoint() {
+    if (restoring) return;
+    const json = JSON.stringify(state.config);
+    if (history[historyIndex]?.json === json) return;
+    const focus = document.activeElement;
+    const field = focus?.matches('input:not([type=file]),textarea') ? focus : null;
+    history.splice(historyIndex + 1);
+    if (field && history[historyIndex]?.field === field) {
+      history[historyIndex] = { json, selected: state.selected, field };
+    } else {
+      history.push({ json, selected: state.selected, field });
+      if (history.length > HISTORY_LIMIT + 1) history.shift();
+      historyIndex = history.length - 1;
+    }
+    updateHistoryButtons();
+  }
+  document.addEventListener('focusout', e => {
+    if (history[historyIndex]?.field === e.target) history[historyIndex].field = null;
+  });
+  function stepHistory(delta) {
+    const index = historyIndex + delta;
+    if (!history[index]) return;
+    historyIndex = index;
+    const entry = history[index];
+    entry.field = null;
+    state.config = JSON.parse(entry.json);
+    state.selected = clamp(entry.selected, 0, state.config.slides.length - 1);
+    restoring = true;
+    try {
+      applyGlobalSettings();
+      refreshAll();
+      selectSlide(state.selected);
+    } finally { restoring = false; updateHistoryButtons(); }
+  }
+  $('#btnUndo').addEventListener('click', () => stepHistory(-1));
+  $('#btnRedo').addEventListener('click', () => stepHistory(1));
+
   function refreshPreviewOnly() {
+    checkpoint();
     editorSyncing = true;
+    deck.setOption('masters', state.config.masters);
     deck.rebuild(deepClone(state.config.slides), state.selected);
     deck.setOption('transition', state.config.transition);
     canvasEditor.mark();
@@ -510,17 +615,25 @@
   }
 
   /* ---------------- 全局设置 ---------------- */
+  function applyGlobalSettings() {
+    document.documentElement.setAttribute('data-slidekit-theme', state.config.theme === 'light' ? 'light' : 'dark');
+    deck.setBrand(state.config.brand || '');
+    deck.setOption('transition', state.config.transition || 'fade');
+    buildGlobalPanel();
+  }
   function buildGlobalPanel() {
     const g = $('#globalPanel');
     g.replaceChildren();
-    g.append(fieldRow('演示名称', textInput(state.config.brand, '', v => { state.config.brand = v; deck.setBrand(v); })));
+    g.append(fieldRow('演示名称', textInput(state.config.brand, '', v => { state.config.brand = v; deck.setBrand(v); checkpoint(); })));
     g.append(fieldRow('主题', selectInput(state.config.theme, ['dark', 'light'], { dark: '深色', light: '浅色' }, v => {
       state.config.theme = v;
       document.documentElement.setAttribute('data-slidekit-theme', v);
+      checkpoint();
     })));
     g.append(fieldRow('全局切换', selectInput(state.config.transition, TRANSITIONS, TRANS_NAMES, v => {
       state.config.transition = v;
       deck.setOption('transition', v);
+      checkpoint();
     })));
   }
 
@@ -536,7 +649,7 @@
   function exportHTML() {
     const cfg = deepClone(state.config);
     const html = `<!DOCTYPE html>
-<html lang="zh-CN" data-slidekit-theme="${cfg.theme}">
+<html lang="zh-CN" data-slidekit-theme="${cfg.theme === 'light' ? 'light' : 'dark'}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -560,12 +673,17 @@ SlideKit.render(${JSON.stringify(cfg, null, 2).replace(/</g, '\\u003c')});
     reader.onload = () => {
       try {
         const data = JSON.parse(reader.result);
-        if (!data.slides || !Array.isArray(data.slides)) throw new Error('缺少 slides 数组');
+        if (!Array.isArray(data?.slides) || !data.slides.length) throw new Error('缺少非空 slides 数组');
+        if (data.masters != null && (!Array.isArray(data.masters) || data.masters.some(m => !m || typeof m.id !== 'string' || !Array.isArray(m.objects)))) {
+          throw new Error('母版必须包含 ID 和对象数组');
+        }
+        if (data.slides.some(s => !s || !Object.hasOwn(LAYOUT_META, s.type) ||
+          (s.type === 'canvas' && (!Array.isArray(s.objects) || s.objects.some(o => !o || typeof o !== 'object'))))) {
+          throw new Error('存在未知版式或无效的画布对象');
+        }
         state.config = data;
         state.selected = 0;
-        document.documentElement.setAttribute('data-slidekit-theme', data.theme || 'dark');
-        deck.setBrand(data.brand || '');
-        deck.setOption('transition', data.transition || 'fade');
+        applyGlobalSettings();
         refreshAll();
         selectSlide(0);
       } catch (err) { alert('导入失败：' + err.message); }
@@ -609,7 +727,7 @@ SlideKit.render(${JSON.stringify(cfg, null, 2).replace(/</g, '\\u003c')});
   }
   function presentHTML(cfg) {
     return `<!DOCTYPE html>
-<html lang="zh-CN" data-slidekit-theme="${cfg.theme}">
+<html lang="zh-CN" data-slidekit-theme="${cfg.theme === 'light' ? 'light' : 'dark'}">
 <head><meta charset="UTF-8"><title>${escapeHTML(cfg.brand)} · 放映</title>
 <style>html,body{margin:0;height:100%;background:#060b14}</style>
 <link rel="stylesheet" href="${location.href.replace(/\/[^\/]*$/, '/') + '../css/slidekit.css'}">
@@ -645,7 +763,12 @@ document.addEventListener('DOMContentLoaded',()=>{setTimeout(()=>{try{document.d
 
   /* 键盘：Delete 删除选中页 */
   document.addEventListener('keydown', e => {
-    if ((e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
+    if (e.target.matches('input,textarea,select') || e.target.isContentEditable) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      stepHistory(e.key.toLowerCase() === 'y' || e.shiftKey ? 1 : -1);
+      return;
+    }
     if (e.key === 'Delete' && !canvasEditor.removeSelection()) removeSlide(state.selected);
   });
 })();
