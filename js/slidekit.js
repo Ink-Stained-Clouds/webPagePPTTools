@@ -49,7 +49,25 @@
     ['srcUrl', 'data-src-url'],
     ['srcLabel', 'data-src-label'],
   ];
+  const animationSpecs = new WeakMap();
+  const entranceTransforms = new Map([
+    ['up', 'translateY(22px)'], ['left', 'translateX(46px)'],
+    ['right', 'translateX(-46px)'], ['zoom', 'scale(.86)'], ['fade', 'none'],
+  ]);
+
+  function bindEntrance(node, item) {
+    if (item.anim) {
+      node.classList.add('sk-reveal');
+      node.dataset.anim = item.anim;
+    }
+    if (item.anim !== 'none' && (item.trigger || item.durationMs != null || item.delayMs != null)) {
+      node.classList.add('sk-entrance');
+      animationSpecs.set(node, item);
+    }
+  }
+
   function applyDetail(node, item) {
+    bindEntrance(node, item);
     const d = (item && item.detail) || item;
     const hasDetail = DETAIL_KEYS.some(([k]) => d && d[k] != null);
     const anim = item && item.anim;
@@ -241,6 +259,7 @@
       const grid = el('div', 'sk-gallery sk-reveal');
       (cfg.items || []).forEach(item => {
         const fig = el('figure', 'sk-thumb sk-expand-card');
+        bindEntrance(fig, item);
         fig.tabIndex = 0;
         fig.dataset.img = item.src || '';
         fig.dataset.cap = item.cap || '';
@@ -403,30 +422,118 @@
       return nearest;
     }
 
-    /* ---- 切换动画 ---- */
-    function playTransition(slide) {
-      const type = slide.config.transition != null ? slide.config.transition : (options.transition || 'fade');
-      if (!type || type === 'none' || reducedMotion) return;
-      const cls = 'sk-t-' + type;
-      if (!slide.element.classList.contains(cls)) {
-        slide.element.classList.remove(...T_CLASSES);
-        void slide.element.offsetWidth;
-        slide.element.classList.add(cls);
-        slide.element.addEventListener('animationend', () => slide.element.classList.remove(cls), { once: true });
+    /* 每个 click 开始一组；with/after 相对于组内上一效果。 */
+    let timelineSlide;
+    let groups = [];
+    let played = 0;
+    let runs = [];
+    let previewing = false;
+    const motionMs = (value, fallback) => Number.isFinite(value) ? clamp(value, 0, 60000) : fallback;
+
+    function setPending(node, pending) {
+      node.classList.toggle('sk-entrance-pending', pending);
+      node.inert = pending;
+    }
+
+    function resetTimeline(slide, complete = false) {
+      for (const run of runs) run.cancel();
+      runs = [];
+      timelineSlide = slide;
+      groups = [];
+      played = 0;
+      if (!slide) return;
+      const nodes = $$('.sk-entrance', slide.element);
+      for (const node of nodes) {
+        const spec = animationSpecs.get(node);
+        if (!spec) continue;
+        const trigger = spec.trigger || 'with';
+        const duration = motionMs(spec.durationMs, 500);
+        if (!groups.length || trigger === 'click') groups.push({ click: trigger === 'click', effects: [] });
+        const effects = groups.at(-1).effects;
+        const previous = effects.at(-1);
+        const start = (previous ? previous.start + (trigger === 'after' ? previous.duration : 0) : 0) + motionMs(spec.delayMs, 0);
+        effects.push({ node, start, duration, transform: entranceTransforms.get(spec.anim) || entranceTransforms.get('up') });
+        setPending(node, !complete && (!options.embedded || previewing));
+      }
+      if (complete || (options.embedded && !previewing)) played = groups.length;
+      else if (groups[0] && !groups[0].click) playGroup();
+    }
+
+    function playGroup() {
+      const group = groups[played++];
+      for (const { node, start, duration, transform } of group.effects) {
+        if (reducedMotion) { setPending(node, false); continue; }
+        const timer = setTimeout(() => {
+          setPending(node, false);
+          effect = node.animate([{ opacity: 0, transform }, { opacity: 1, transform: 'none' }], { duration, easing: 'ease-out' });
+        }, start);
+        let effect;
+        runs.push({ cancel() { clearTimeout(timer); effect?.cancel(); } });
       }
     }
 
-    function goTo(index) {
+    function advance() {
+      if (played < groups.length) playGroup();
+      else if (options.embedded && previewing) stopPreview();
+      else if (current < slides.length - 1) goTo(current + 1);
+    }
+
+    function retreat() {
+      const firstClick = groups[0]?.click ? 0 : 1;
+      if (played > firstClick) {
+        for (const run of runs) run.cancel();
+        runs = [];
+        played--;
+        groups.forEach(({ effects }, i) => effects.forEach(({ node }) => setPending(node, i >= played)));
+      } else if (options.embedded && previewing) stopPreview();
+      else if (current > 0) goTo(current - 1, true);
+    }
+
+    function replay() {
+      const slide = slides[current];
+      if (!slide) return;
+      previewing = !!options.embedded;
+      playTransition(slide);
+      resetTimeline(slide);
+    }
+
+    function stopPreview() {
+      previewing = false;
+      resetTimeline(slides[current], true);
+    }
+
+    /* ---- 切换动画 ---- */
+    function playTransition(slide) {
+      const type = slide.config.transition != null ? slide.config.transition : (options.transition || 'fade');
+      const node = slide.element;
+      const cls = 'sk-t-' + type;
+      node.classList.remove(...T_CLASSES);
+      const duration = slide.config.transitionMs;
+      node.style.animationDuration = Number.isFinite(duration) ? `${motionMs(duration, 0)}ms` : '';
+      if (!T_CLASSES.includes(cls) || reducedMotion || duration === 0) return;
+      void node.offsetWidth;
+      node.classList.add(cls);
+    }
+
+    function goTo(index, complete = false) {
       const next = clamp(index, 0, slides.length - 1);
       const slide = slides[next];
       if (!slide) return;
+      if (options.embedded && previewing) stopPreview();
+      if (current !== next) {
+        slides[current]?.element.classList.remove(...T_CLASSES);
+        playTransition(slide);
+      }
       current = next;
-      deck.scrollTo({ top: slide.element.offsetTop, behavior: 'auto' });
-      playTransition(slide);
-      syncUI();
+      deck.scrollTo({ top: slide.element.offsetTop, behavior: 'instant' });
+      syncUI(complete);
     }
 
-    function syncUI() {
+    function syncUI(complete = false) {
+      if (timelineSlide !== slides[current]) {
+        if (options.embedded) previewing = false;
+        resetTimeline(slides[current], complete);
+      }
       const progress = slides.length > 1 ? current / (slides.length - 1) : 1;
       document.documentElement.style.setProperty('--sk-scroll-progress', progress.toFixed(3));
       pageNow.textContent = pad2(current + 1);
@@ -540,6 +647,12 @@
       syncUI();
     }
 
+    deck.addEventListener('animationend', event => {
+      if (event.target.parentElement === deck && event.animationName.startsWith('skT')) {
+        event.target.classList.remove(...T_CLASSES);
+      }
+    });
+
     /* ---- 滚轮 / 滚动 / 键盘 / 点击翻页 ---- */
     let scrollTimer = 0;
     let scrollPending = false;
@@ -563,7 +676,9 @@
       const direction = wheelAccumulator > 0 ? 1 : -1;
       wheelAccumulator = 0;
       lockUntil = now + 600;
-      goTo(current + direction);
+      if (options.embedded && !previewing) goTo(current + direction);
+      else if (direction > 0) advance();
+      else retreat();
     }, { passive: false });
 
     deck.addEventListener('scroll', () => {
@@ -592,10 +707,12 @@
       if (!(event.target instanceof Element)) return;
       if (event.target.closest('a,button,input,textarea,select,.sk-expand-card,.sk-thumb,.sk-table-scroll,.sk-preview,.sk-preview-backdrop,.sk-toolbar,.sk-dots')) return;
       if (document.body.classList.contains('sk-has-preview')) return;
-      goTo(current + 1);
+      advance();
     });
 
     global.addEventListener('keydown', event => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.target?.isContentEditable) return;
+      if (event.key === 'Escape' && previewing) stopPreview();
       const ae = document.activeElement;
       const tag = (ae && ae.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -603,9 +720,9 @@
       if (tag === 'BUTTON' && (event.key === ' ' || event.key === 'Spacebar')) return;
       switch (event.key) {
         case 'ArrowDown': case 'PageDown': case 'ArrowRight': case ' ':
-          event.preventDefault(); goTo(current + 1); break;
+          event.preventDefault(); advance(); break;
         case 'ArrowUp': case 'PageUp': case 'ArrowLeft':
-          event.preventDefault(); goTo(current - 1); break;
+          event.preventDefault(); retreat(); break;
         case 'Home': event.preventDefault(); goTo(0); break;
         case 'End': event.preventDefault(); goTo(slides.length - 1); break;
         case 'f': case 'F': toggleFullscreen(); break;
@@ -793,6 +910,9 @@
     const api = {
       add, addAt, removeAt, replaceAt, moveAt, rebuild,
       goTo, next: () => goTo(current + 1), prev: () => goTo(current - 1),
+      advance, retreat, replay, stopPreview,
+      stepPreview() { if (options.embedded && previewing) advance(); },
+      addAll: list => list.map(add),
       get current() { return current; },
       get count() { return slides.length; },
       slides,
@@ -817,8 +937,7 @@
   /* ---------------- 声明式入口 ---------------- */
   function render(config) {
     const deck = create(document.body, config);
-    deck.addAllAt = null;
-    (config.slides || []).forEach(spec => deck.add(spec));
+    deck.addAll(config.slides || []);
     return deck;
   }
 

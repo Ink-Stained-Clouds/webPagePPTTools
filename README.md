@@ -76,7 +76,21 @@ cat config.json | node cli/slidekit.js build --stdout > deck.html  # stdin/stdou
 | `wipe` | 擦除 |
 | `none` | 无 |
 
-条目级 `anim` 字段（`up|fade|left|right|zoom|none`）控制每个卡片/段落/步骤的入场方向，翻到该页时依次浮现。
+编辑器右侧可以设置「本页切换」及「切换时长」，然后用「试播本页动画」和「下一步」检查顺序。平时编辑预览会显示全部内容。
+
+卡片、对比栏、步骤、引文段落和图库条目支持 `anim`、`trigger`、`durationMs`、`delayMs`。例如：
+
+```js
+items: [
+  { title: '单击出现', anim: 'fade', trigger: 'click', durationMs: 400 },
+  { title: '同时入场', anim: 'left', trigger: 'with' },
+  { title: '等上一项结束再出现', anim: 'zoom', trigger: 'after', delayMs: 200 },
+]
+```
+
+每个 `click` 开启新的一组；`with` / `after` 相对于上一项的开始 / 结束。首组若不是 `click`，进入本页即开始。时长和延迟单位为毫秒，默认 `500` / `0`。仅设置 `anim` 保留旧版随页入场行为；`anim: 'none'` 不参与计时。放映时前进键先播放下一组，再翻页；导航圆点直接跳页。`advance()` / `retreat()` 按播放步骤走，`next()` / `prev()` 直接翻页。
+
+目前是模板化 HTML 编辑器，不是 WPS 替代品：暂不支持自由拖放对象、母版管理、退出/强调动画、动作路径或 `.pptx` 导入导出。
 
 ## 放映操作
 

@@ -150,6 +150,7 @@
     const row = el('div', 'field');
     const label = el('label', 'field-label', labelText);
     const box = el('div', 'field-ctrl');
+    inputNode.setAttribute('aria-label', labelText);
     box.append(inputNode);
     row.append(label, box);
     return row;
@@ -196,6 +197,30 @@
     return box;
   }
 
+  function timing(item, key, label, placeholder, onchange) {
+    const input = el('input', 'sk-input');
+    Object.assign(input, { type: 'number', min: '0', max: '60000', step: 'any', value: item[key] ?? '', placeholder });
+    input.addEventListener('input', () => {
+      if (!input.validity.valid) return;
+      if (input.value === '') delete item[key]; else item[key] = input.valueAsNumber;
+      onchange();
+    });
+    return fieldRow(label, input);
+  }
+
+  function entranceFields(item, onchange) {
+    const details = el('details', 'animation-fields');
+    details.append(el('summary', null, '入场动画与计时'));
+    const names = { '': '默认', click: '单击时', with: '与上一动画同时', after: '在上一动画之后' };
+    const choices = ['', 'click', 'with', 'after'];
+    details.append(
+      fieldRow('入场动画', selectInput(item.anim || '', ANIMS, ANIM_NAMES, v => { if (!v) delete item.anim; else item.anim = v; onchange(); })),
+      fieldRow('开始方式', selectInput(item.trigger ?? '', choices, names, v => { if (v) item.trigger = v; else delete item.trigger; onchange(); })),
+      timing(item, 'durationMs', '时长（毫秒）', '500', onchange), timing(item, 'delayMs', '延迟（毫秒）', '0', onchange),
+    );
+    return details;
+  }
+
   /* 条目编辑器（items / paragraphs 共用） */
   function itemEditor(list, index, onchange, kind) {
     const item = list[index];
@@ -207,19 +232,18 @@
     const btns = el('div', 'item-btns');
     const up = el('button', 'btn-mini', '↑');
     up.type = 'button'; up.title = '上移';
-    up.addEventListener('click', () => { if (index > 0) { [list[index - 1], list[index]] = [list[index], list[index - 1]]; onchange(); } });
+    up.addEventListener('click', () => { if (index > 0) { [list[index - 1], list[index]] = [list[index], list[index - 1]]; onchange(); buildPanel(); } });
     const down = el('button', 'btn-mini', '↓');
     down.type = 'button'; down.title = '下移';
-    down.addEventListener('click', () => { if (index < list.length - 1) { [list[index + 1], list[index]] = [list[index], list[index + 1]]; onchange(); } });
+    down.addEventListener('click', () => { if (index < list.length - 1) { [list[index + 1], list[index]] = [list[index], list[index + 1]]; onchange(); buildPanel(); } });
     const del = el('button', 'btn-mini danger', '×');
     del.type = 'button'; del.title = '删除条目';
-    del.addEventListener('click', () => { list.splice(index, 1); onchange(); });
+    del.addEventListener('click', () => { list.splice(index, 1); onchange(); buildPanel(); });
     btns.append(up, down, del);
     head.append(btns);
     box.append(head);
 
-    /* 公共字段：anim */
-    box.append(fieldRow('入场动画', selectInput(item.anim || '', ANIMS, ANIM_NAMES, v => { if (!v) delete item.anim; else item.anim = v; onchange(); })));
+    box.append(entranceFields(item, onchange));
 
     if (kind === 'paragraph') {
       box.append(fieldRow('正文', textArea(item.text, '段落内容', v => { item.text = v; onchange(); }, 4)));
@@ -283,8 +307,17 @@
     })));
 
     /* 每页切换动画 */
-    panelEl.append(fieldRow('本页切换', selectInput(spec.transition != null ? spec.transition : '', ['', ...TRANSITIONS], v => TRANS_NAMES[v] || '跟随全局',
+    panelEl.append(fieldRow('本页切换', selectInput(spec.transition ?? '', ['', ...TRANSITIONS], { ...TRANS_NAMES, '': '跟随全局' },
       v => { if (!v) delete spec.transition; else spec.transition = v; refreshPreviewOnly(); })));
+    panelEl.append(timing(spec, 'transitionMs', '切换时长（毫秒）', '跟随效果默认时长', refreshPreviewOnly));
+    const tryMotion = el('button', 'btn-mini', '试播本页动画');
+    const stepMotion = el('button', 'btn-mini', '下一步');
+    const endMotion = el('button', 'btn-mini', '结束试播');
+    tryMotion.type = stepMotion.type = endMotion.type = 'button';
+    tryMotion.addEventListener('click', () => deck.replay());
+    stepMotion.addEventListener('click', () => deck.stepPreview());
+    endMotion.addEventListener('click', () => deck.stopPreview());
+    panelEl.append(tryMotion, stepMotion, endMotion, el('div', 'field-sep'));
 
     /* kicker */
     panelEl.append(fieldRow('眉题 (kicker)', textInput(spec.kicker, '如：第一章 · 简介', v => { spec.kicker = v; refreshAll(); })));
@@ -327,7 +360,7 @@
       ['pro', 'con'].forEach(kind => {
         const item = spec[kind] || (spec[kind] = { tag: kind === 'pro' ? '优势' : '劣势', text: '' });
         const box = el('div', 'item-editor');
-        box.append(el('div', 'item-head', el('span', 'item-no', kind === 'pro' ? '正方' : '反方').outerHTML));
+        box.append(el('div', 'item-head item-no', kind === 'pro' ? '正方' : '反方'), entranceFields(item, refreshAll));
         box.append(fieldRow('标签', textInput(item.tag, '', v => { item.tag = v; refreshAll(); })));
         box.append(fieldRow('正文', textArea(item.text, '', v => { item.text = v; refreshAll(); }, 2)));
         box.append(fieldRow('放大·标签', textInput(item.detail && item.detail.label, '', v => { ensureDetail(item).label = v; refreshAll(); })));
@@ -496,7 +529,7 @@
 <body>
 <script src="js/slidekit.js"></script>
 <script>
-SlideKit.render(${JSON.stringify(cfg, null, 2)});
+SlideKit.render(${JSON.stringify(cfg, null, 2).replace(/</g, '\\u003c')});
 </script>
 </body>
 </html>`;
@@ -567,7 +600,7 @@ SlideKit.render(${JSON.stringify(cfg, null, 2)});
 <body>
 <script src="${location.href.replace(/\/[^\/]*$/, '/') + '../js/slidekit.js'}"></script>
 <script>
-SlideKit.render(${JSON.stringify(cfg, null, 2)});
+SlideKit.render(${JSON.stringify(cfg, null, 2).replace(/</g, '\\u003c')});
 document.addEventListener('DOMContentLoaded',()=>{setTimeout(()=>{try{document.documentElement.requestFullscreen()}catch(e){}},300)});
 </script>
 </body>

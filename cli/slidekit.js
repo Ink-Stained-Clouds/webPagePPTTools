@@ -100,15 +100,24 @@ function validateConfig(config) {
   if (config.theme && config.theme !== 'dark' && config.theme !== 'light') warn('theme', `未知主题 "${config.theme}"（dark/light）`);
   if (config.transition && !TRANSITIONS.includes(config.transition)) warn('transition', `未知切换动画 "${config.transition}"（${TRANSITIONS.join('/')}）`);
 
-  const common = ['kicker', 'title', 'grad', 'source', 'transition'];
+  function validateEntrance(item, at) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) { err(at, '不是对象'); return false; }
+    if (item.anim != null && !ANIMS.includes(item.anim)) warn(`${at}.anim`, '未知入场动画');
+    if (item.trigger != null && !['click', 'with', 'after'].includes(item.trigger)) err(`${at}.trigger`, '应为 click、with 或 after');
+    for (const key of ['durationMs', 'delayMs']) {
+      if (item[key] != null && (!Number.isFinite(item[key]) || item[key] < 0 || item[key] > 60000)) err(`${at}.${key}`, '应为 0–60000 之间的毫秒数');
+    }
+    return true;
+  }
   config.slides.forEach((s, i) => {
     const at = `slides[${i}]`;
     if (!s || typeof s !== 'object') { err(at, '不是对象'); return; }
     if (!LAYOUTS[s.type]) { err(at, `未知版式 "${s.type}"（可用：${Object.keys(LAYOUTS).join('/')}）`); return; }
     if (s.transition != null && !TRANSITIONS.includes(s.transition)) warn(at + '.transition', `未知切换动画 "${s.transition}"`);
+    if (s.transitionMs != null && (!Number.isFinite(s.transitionMs) || s.transitionMs < 0 || s.transitionMs > 60000)) err(`${at}.transitionMs`, '应为 0–60000 之间的毫秒数');
 
     const hasTitleish = s.title || s.grad || s.cn || s.en || s.html || (s.items && s.items.length) || s.paragraphs || s.pro;
-    if (!hasTitleish && !common.some(() => false) && s.type !== 'thankyou') warn(at, '没有任何标题/内容字段，页面上将只有空白骨架');
+    if (!hasTitleish && s.type !== 'thankyou') warn(at, '没有任何标题/内容字段，页面上将只有空白骨架');
 
     switch (s.type) {
       case 'cover':
@@ -122,20 +131,20 @@ function validateConfig(config) {
         if (!Array.isArray(s.items) || s.items.length === 0) { err(at, `${s.type} 需要非空 items 数组`); break; }
         if (s.cols != null && (s.cols < 2 || s.cols > 4)) warn(at + '.cols', 'cols 建议为 2–4');
         s.items.forEach((it, j) => {
-          if (!it || typeof it !== 'object') { err(`${at}.items[${j}]`, '不是对象'); return; }
+          if (!validateEntrance(it, `${at}.items[${j}]`)) return;
           if (s.type === 'gallery' && !it.src) err(`${at}.items[${j}]`, '缺少 src（图片/视频地址）');
           if ((s.type === 'cards' || s.type === 'steps') && !it.text && !it.title) warn(`${at}.items[${j}]`, '缺 title/text，条目会是空的');
-          if (it.anim && !ANIMS.includes(it.anim)) warn(`${at}.items[${j}].anim`, `未知入场动画 "${it.anim}"（${ANIMS.join('/')}）`);
           if (it.detail && typeof it.detail !== 'object') err(`${at}.items[${j}].detail`, 'detail 应为对象');
         });
         break;
       }
       case 'split':
-        if (!s.pro) err(at, '缺少 pro（正方）');
-        if (!s.con) err(at, '缺少 con（反方）');
+        validateEntrance(s.pro, `${at}.pro`);
+        validateEntrance(s.con, `${at}.con`);
         break;
       case 'quote':
         if (!Array.isArray(s.paragraphs) || s.paragraphs.length === 0) err(at, 'quote 需要非空 paragraphs 数组');
+        else s.paragraphs.forEach((item, j) => validateEntrance(item, `${at}.paragraphs[${j}]`));
         break;
       case 'table': {
         if (!Array.isArray(s.columns) || s.columns.length === 0) { err(at, 'table 需要非空 columns 数组'); break; }
@@ -162,8 +171,10 @@ function schemaText() {
 全局配置:
   { brand, theme:"dark"|"light", transition:"${TRANSITIONS.join('"|"')}", background:"fluid"(可选,需--fluid), slides:[...] }
 
-每页通用字段: kicker(眉题), title 或 grad:{before,text,after}(渐变标题), source(底部来源行), transition(本页覆盖全局)
-条目通用字段: anim:"${ANIMS.join('"|"')}"(入场动画), detail:{label,title,more:"段1||段2",note,srcUrl,srcLabel}(悬浮放大阅读)
+每页通用字段: kicker(眉题), title 或 grad:{before,text,after}(渐变标题), source(底部来源行), transition(本页覆盖全局), transitionMs(切换时长，0–60000 毫秒)
+条目字段: anim:"${ANIMS.join('"|"')}"(入场动画), detail:{label,title,more:"段1||段2",note,srcUrl,srcLabel}(悬浮放大阅读)
+  trigger:"click"|"with"|"after"（单击 / 与上一效果同时 / 在上一效果之后），durationMs、delayMs（0–60000 毫秒；默认 500、0）。
+  应用于 cards/angles/steps/gallery 的 items、quote 的 paragraphs、split 的 pro/con。anim:"none" 不参与计时。
 
 版式 type 与专属字段:
 ${Object.values(LAYOUTS).map(l => '  ' + l).join('\n')}

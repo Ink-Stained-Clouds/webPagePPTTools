@@ -168,8 +168,9 @@ body.ed-body { margin: 0; background: var(--ed-bg); color: var(--ed-fg); font: 1
 .global-panel { border-top: 1px solid var(--ed-line); padding-bottom: 10px; flex-shrink: 0; max-height: 42%; overflow-y: auto }
 
 /* 中栏 */
-.ed-center { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--ed-bg) }
-.ed-preview-host { flex: 1; min-height: 0; position: relative }
+.ed-center { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--ed-bg) }
+.ed-preview-host { flex: 1; min-height: 0; position: relative; color: var(--sk-fg) }
+.ed-preview-host .sk-deck.is-scrolling .sk-wrap { filter: none; opacity: 1; transform: none }
 .preview-hint {
   position: absolute;
   bottom: 10px;

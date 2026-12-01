@@ -1322,6 +1322,13 @@ html[data-slidekit-theme="light"] .sk-tool-btn { background: rgba(255, 255, 255,
 .sk-slide .sk-reveal[data-anim="right"] { transform: translateX(-46px) }
 .sk-slide .sk-reveal[data-anim="zoom"] { transform: scale(.86) }
 .sk-slide.is-active .sk-reveal[data-anim] { transform: none }
+.sk-slide.is-active .sk-reveal[data-anim="none"],
+.sk-slide .sk-reveal.sk-entrance { transition: none }
+.sk-entrance-pending { visibility: hidden }
+
+@media print {
+  .sk-entrance-pending { visibility: visible }
+}
 
 /* ============================================================
    v1.1 · 嵌入模式（编辑器内嵌预览）
