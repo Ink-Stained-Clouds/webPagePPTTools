@@ -190,6 +190,12 @@ html[data-slidekit-theme="light"] .preview-hint { background: rgba(255, 255, 255
 /* 嵌入预览时隐藏原版的顶栏/工具条，避免与编辑器顶栏重复 */
 .ed-preview-host .sk-topbar { top: 10px }
 .ed-preview-host .sk-toolbar { display: none }
+.ed-preview-host .sk-canvas { box-shadow: 0 0 0 1px var(--ed-line), 0 12px 36px #0004; }
+.ed-preview-host .sk-object { cursor: move; touch-action: none; }
+.ed-preview-host .sk-object.is-selected { outline: 2px solid #4b92ff; outline-offset: -2px; }
+.object-resize { position: absolute; right: 0; bottom: 0; width: 15px; height: 15px; background: #4b92ff; border: 2px solid white; cursor: nwse-resize; }
+.canvas-buttons, .canvas-geometry { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-block: 8px; }
+.canvas-help { color: var(--ed-muted); font-size: 12px; }
 
 /* 右栏 */
 .ed-right {

@@ -340,6 +340,53 @@
       return { element: sec, config: cfg };
     },
 
+    canvas(cfg) {
+      const sec = el('section', 'sk-slide sk-canvas-slide');
+      const frame = el('div', 'sk-canvas');
+      frame.setAttribute('role', 'group');
+      frame.setAttribute('aria-label', cfg.title || '自由画布');
+      if (cfg.fill) frame.style.backgroundColor = cfg.fill;
+      (Array.isArray(cfg.objects) ? cfg.objects : []).forEach((obj, i) => {
+        if (!obj || !['text', 'image', 'rect', 'ellipse'].includes(obj.type)) return;
+        const box = el('div', 'sk-object sk-object-' + obj.type);
+        box.dataset.object = i;
+        const size = (val, fallback, min, max) => clamp(Number.isFinite(val) ? val : fallback, min, max);
+        const w = size(obj.w, 30, 1, 100);
+        const h = size(obj.h, 20, 1, 100);
+        Object.assign(box.style, {
+          left: `${size(obj.x, 10, 0, 100 - w)}%`, top: `${size(obj.y, 10, 0, 100 - h)}%`,
+          width: `${w}%`, height: `${h}%`,
+        });
+        if (obj.type === 'text') {
+          box.textContent = obj.text ?? '';
+          box.style.color = obj.color || 'inherit';
+          box.style.fontSize = `${size(obj.fontSize, 36, 8, 180) / 10}cqw`;
+          if (['left', 'center', 'right'].includes(obj.align)) box.style.textAlign = obj.align;
+          if (obj.bold) box.style.fontWeight = '700';
+        } else if (obj.type === 'image') {
+          const img = el('img');
+          img.alt = obj.alt || '';
+          img.draggable = false;
+          const src = typeof obj.src === 'string' ? obj.src.trim() : '';
+          if (src) {
+            try {
+              const url = new URL(src, document.baseURI);
+              if (['http:', 'https:', 'file:'].includes(url.protocol) || /^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(src)) img.src = src;
+            } catch (_) { /* Invalid source: leave the image empty. */ }
+          }
+          box.append(img);
+        } else {
+          const shape = el('div', 'sk-object-shape');
+          shape.style.backgroundColor = obj.fill || 'var(--sk-cyan)';
+          box.append(shape);
+          box.setAttribute('aria-hidden', 'true');
+        }
+        frame.append(box);
+      });
+      sec.append(frame);
+      return { element: sec, config: cfg };
+    },
+
     custom(cfg) {
       const sec = el('section', 'sk-slide');
       const wrap = el('div', 'sk-wrap');
@@ -705,6 +752,7 @@
     deck.addEventListener('click', event => {
       if (!clickAdvance) return;
       if (!(event.target instanceof Element)) return;
+      if (options.embedded && !previewing && event.target.closest('.sk-canvas-slide')) return;
       if (event.target.closest('a,button,input,textarea,select,.sk-expand-card,.sk-thumb,.sk-table-scroll,.sk-preview,.sk-preview-backdrop,.sk-toolbar,.sk-dots')) return;
       if (document.body.classList.contains('sk-has-preview')) return;
       advance();

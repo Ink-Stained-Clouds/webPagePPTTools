@@ -37,6 +37,7 @@
     gallery:  { name: '图库',   icon: '▦',  desc: '图片/视频' },
     table:    { name: '表格',   icon: '▦',  desc: '数据表' },
     thankyou: { name: '谢幕',   icon: '✓',  desc: '结束页' },
+    canvas:   { name: '自由画布', icon: '◇', desc: '自由摆放对象' },
     custom:   { name: '自定义', icon: '</>', desc: 'HTML 片段' },
   };
 
@@ -290,6 +291,13 @@
     return item.detail;
   }
 
+  const canvasEditor = createCanvasEditor({
+    host: $('#skEditorPreview'),
+    activeSlide: () => state.config.slides[state.selected],
+    refresh: refreshPreviewOnly,
+    rebuildPanel: buildPanel,
+  });
+
   function buildPanel() {
     const spec = state.config.slides[state.selected];
     panelEl.replaceChildren();
@@ -299,7 +307,7 @@
     /* 版式切换 */
     panelEl.append(fieldRow('版式', selectInput(spec.type, Object.keys(LAYOUT_META), null, v => {
       const old = state.config.slides[state.selected];
-      const fresh = { type: v };
+      const fresh = blankSlide(v);
       if (old.kicker) fresh.kicker = old.kicker;
       state.config.slides[state.selected] = fresh;
       refreshAll();
@@ -318,6 +326,13 @@
     stepMotion.addEventListener('click', () => deck.stepPreview());
     endMotion.addEventListener('click', () => deck.stopPreview());
     panelEl.append(tryMotion, stepMotion, endMotion, el('div', 'field-sep'));
+
+    if (spec.type === 'canvas') {
+      panelEl.append(fieldRow('页面名称', textInput(spec.title, '自由画布', v => { spec.title = v; refreshAll(); })));
+      panelEl.append(canvasEditor.panel({ el, fieldRow, textInput, textArea, selectInput }));
+      canvasEditor.mark();
+      return; // The page itself can be removed from the slide list.
+    }
 
     /* kicker */
     panelEl.append(fieldRow('眉题 (kicker)', textInput(spec.kicker, '如：第一章 · 简介', v => { spec.kicker = v; refreshAll(); })));
@@ -432,6 +447,7 @@
     editorSyncing = true;
     deck.rebuild(deepClone(state.config.slides), state.selected);
     deck.setOption('transition', state.config.transition);
+    canvasEditor.mark();
     editorSyncing = false;
   }
   function refreshAll() {
@@ -467,6 +483,7 @@
       case 'gallery': return { type, kicker: '', title: '', items: [{ src: '', cap: '' }] };
       case 'table': return { type, kicker: '', title: '', columns: ['A', 'B'], rows: [['1', '2']] };
       case 'thankyou': return { type, cn: '感谢观看', en: 'THANKS' };
+      case 'canvas': return { type, title: '自由画布', objects: [] };
       case 'custom': return { type, kicker: '', title: '', html: '<p style="color:#8fa1b8">自定义 HTML 内容</p>' };
       default: return { type };
     }
@@ -629,6 +646,6 @@ document.addEventListener('DOMContentLoaded',()=>{setTimeout(()=>{try{document.d
   /* 键盘：Delete 删除选中页 */
   document.addEventListener('keydown', e => {
     if ((e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
-    if (e.key === 'Delete') removeSlide(state.selected);
+    if (e.key === 'Delete' && !canvasEditor.removeSelection()) removeSlide(state.selected);
   });
 })();

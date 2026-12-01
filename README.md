@@ -90,7 +90,24 @@ items: [
 
 每个 `click` 开启新的一组；`with` / `after` 相对于上一项的开始 / 结束。首组若不是 `click`，进入本页即开始。时长和延迟单位为毫秒，默认 `500` / `0`。仅设置 `anim` 保留旧版随页入场行为；`anim: 'none'` 不参与计时。放映时前进键先播放下一组，再翻页；导航圆点直接跳页。`advance()` / `retreat()` 按播放步骤走，`next()` / `prev()` 直接翻页。
 
-目前是模板化 HTML 编辑器，不是 WPS 替代品：暂不支持自由拖放对象、母版管理、退出/强调动画、动作路径或 `.pptx` 导入导出。
+## 自由画布
+
+打开编辑器，选择「新建页面 → 自由画布」。可以插入文本框、图片、矩形和椭圆，直接拖动对象，或拖动选框右下角调整大小。右侧面板支持精确输入坐标、相对画布水平/垂直居中、设置置顶/置底。图片可通过地址引用，也可选择不超过 5 MB 的本地图片，将其嵌入工程及导出文件。
+
+CLI 和浏览器 API 都接受同一份画布配置：
+
+```json
+{
+  "type": "canvas",
+  "title": "自由排版示例",
+  "objects": [
+    { "type": "rect", "x": 8, "y": 10, "w": 84, "h": 28, "fill": "#2447a8" },
+    { "type": "text", "x": 12, "y": 16, "w": 76, "h": 18, "text": "自定义布局", "fontSize": 42, "color": "#ffffff", "align": "center" }
+  ]
+}
+```
+
+画布固定为 16:9，坐标和宽高均为画布百分比；数组中的对象从底到顶绘制。画布对象目前只支持单选；暂未实现多选分组、画布对象动画、母版管理或 `.pptx` 导入导出。
 
 ## 放映操作
 
@@ -116,6 +133,7 @@ items: [
 | `gallery` | 图片/视频图库 | `items[{src,cap,type,poster}]` |
 | `table` | 数据表（滚动+吸顶表头） | `columns[]` `rows[[]]` |
 | `thankyou` | 谢幕 | `cn` `en` `tagline` |
+| `canvas` | 16:9 自由画布 | `title` `fill` `objects[]` |
 | `custom` | 自定义 | `html` 或 `node` |
 
 所有版式通用字段：`kicker`（顶部小标题）、`title`、`grad`（渐变高亮）、`source`（底部来源行）。
@@ -174,7 +192,7 @@ deck.setClickAdvance(false);            // 关闭"点击空白下一页"
 ```
 webPagePPTTools/
 ├── css/slidekit.css           # 全部样式 + 深浅两套主题 + 切换动画
-├── js/slidekit.js             # 核心引擎 + 11 种版式（零依赖）
+├── js/slidekit.js             # 核心引擎 + 12 种版式（零依赖）
 ├── js/slidekit-background.js  # 可选 WebGL 背景插件
 ├── js/vendor/fluid-ink.js     # 流体求解器（MIT）
 ├── cli/slidekit.js            # CLI：build / validate / schema / init（零依赖）

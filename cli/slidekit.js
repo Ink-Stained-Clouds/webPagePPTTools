@@ -31,6 +31,7 @@ const LAYOUTS = {
   gallery: '图片/视频：{items:[{src,cap,type,poster}]}',
   table: '数据表：{columns:[..], rows:[[..],..]}',
   thankyou: '谢幕：{cn,en,tagline}',
+  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶。text: text/fontSize/color/align/bold；image: src/alt；rect/ellipse: fill',
   custom: '自定义 HTML：{html:"<div>..</div>"}',
 };
 
@@ -116,7 +117,7 @@ function validateConfig(config) {
     if (s.transition != null && !TRANSITIONS.includes(s.transition)) warn(at + '.transition', `未知切换动画 "${s.transition}"`);
     if (s.transitionMs != null && (!Number.isFinite(s.transitionMs) || s.transitionMs < 0 || s.transitionMs > 60000)) err(`${at}.transitionMs`, '应为 0–60000 之间的毫秒数');
 
-    const hasTitleish = s.title || s.grad || s.cn || s.en || s.html || (s.items && s.items.length) || s.paragraphs || s.pro;
+    const hasTitleish = s.title || s.grad || s.cn || s.en || s.html || (s.items && s.items.length) || s.paragraphs || s.pro || s.type === 'canvas';
     if (!hasTitleish && s.type !== 'thankyou') warn(at, '没有任何标题/内容字段，页面上将只有空白骨架');
 
     switch (s.type) {
@@ -152,6 +153,19 @@ function validateConfig(config) {
         s.rows.forEach((r, j) => {
           if (!Array.isArray(r)) { err(`${at}.rows[${j}]`, '应为数组'); return; }
           if (r.length !== s.columns.length) warn(`${at}.rows[${j}]`, `列数 ${r.length} 与 columns ${s.columns.length} 不一致（缺失显示 —）`);
+        });
+        break;
+      }
+      case 'canvas': {
+        if (!Array.isArray(s.objects)) { err(`${at}.objects`, '应为对象数组（可为空）'); break; }
+        s.objects.forEach((obj, index) => {
+          const loc = `${at}.objects[${index}]`;
+          if (!obj || !['text', 'image', 'rect', 'ellipse'].includes(obj.type)) { err(loc, '对象类型应为 text、image、rect 或 ellipse'); return; }
+          for (const [key, min, max] of [['x', 0, 99], ['y', 0, 99], ['w', 1, 100], ['h', 1, 100], ['fontSize', 8, 180]]) {
+            if (obj[key] != null && (!Number.isFinite(obj[key]) || obj[key] < min || obj[key] > max)) err(`${loc}.${key}`, `应为 ${min}–${max} 之间的数值`);
+          }
+          if ((obj.x ?? 10) + (obj.w ?? 30) > 100 || (obj.y ?? 10) + (obj.h ?? 20) > 100) warn(loc, '对象超出画布，将移回画布内');
+          if (obj.type === 'image' && (typeof obj.src !== 'string' || !obj.src.trim())) warn(`${loc}.src`, '未填写图片地址');
         });
         break;
       }
