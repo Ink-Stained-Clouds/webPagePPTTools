@@ -504,7 +504,15 @@
   const history = [];
   let historyIndex = -1;
   let restoring = false;
-  const HISTORY_LIMIT = 25;
+  const HISTORY_LIMIT = 200;
+  const HISTORY_CHAR_BUDGET = 32 * 1024 * 1024; // At most ~64 MiB of UTF-16 snapshot text.
+  function trimHistory() {
+    let chars = history.reduce((sum, entry) => sum + entry.json.length, 0);
+    while (history.length > 2 && (history.length > HISTORY_LIMIT + 1 || chars > HISTORY_CHAR_BUDGET)) {
+      chars -= history.shift().json.length;
+    }
+    historyIndex = history.length - 1;
+  }
   function updateHistoryButtons() {
     $('#btnUndo').disabled = historyIndex <= 0;
     $('#btnRedo').disabled = historyIndex >= history.length - 1;
@@ -520,9 +528,8 @@
       history[historyIndex] = { json, selected: state.selected, field };
     } else {
       history.push({ json, selected: state.selected, field });
-      if (history.length > HISTORY_LIMIT + 1) history.shift();
-      historyIndex = history.length - 1;
     }
+    trimHistory();
     updateHistoryButtons();
   }
   document.addEventListener('focusout', e => {
@@ -647,32 +654,14 @@
   }
 
   function exportHTML() {
-    const cfg = deepClone(state.config);
-    const html = `<!DOCTYPE html>
-<html lang="zh-CN" data-slidekit-theme="${cfg.theme === 'light' ? 'light' : 'dark'}">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${escapeHTML(cfg.brand)}</title>
-<link rel="stylesheet" href="css/slidekit.css">
-</head>
-<body>
-<script src="js/slidekit.js"></script>
-<script>
-SlideKit.render(${JSON.stringify(cfg, null, 2).replace(/</g, '\\u003c')});
-</script>
-</body>
-</html>`;
-    download((cfg.brand || 'deck') + '.html', html, 'text/html');
+    download((state.config.brand || 'deck') + '.html', SlideKitPortable.build(state.config, SlideKitAssets), 'text/html');
   }
 
-  function escapeHTML(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
-
-  function importJSON(file) {
+  function importProject(file) {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const data = JSON.parse(reader.result);
+        const data = /\.html?$/i.test(file.name) ? SlideKitPortable.readHTML(reader.result) : JSON.parse(reader.result);
         if (!Array.isArray(data?.slides) || !data.slides.length) throw new Error('缺少非空 slides 数组');
         if (data.masters != null && (!Array.isArray(data.masters) || data.masters.some(m => !m || typeof m.id !== 'string' || !Array.isArray(m.objects)))) {
           throw new Error('母版必须包含 ID 和对象数组');
@@ -681,6 +670,8 @@ SlideKit.render(${JSON.stringify(cfg, null, 2).replace(/</g, '\\u003c')});
           (s.type === 'canvas' && (!Array.isArray(s.objects) || s.objects.some(o => !o || typeof o !== 'object'))))) {
           throw new Error('存在未知版式或无效的画布对象');
         }
+        if (data.slides.some(s => s.type === 'custom' && s.html) &&
+          !confirm('此工程包含自定义 HTML，可能执行网页代码。仅在信任来源时继续打开。')) return;
         state.config = data;
         state.selected = 0;
         applyGlobalSettings();
@@ -711,40 +702,24 @@ SlideKit.render(${JSON.stringify(cfg, null, 2).replace(/</g, '\\u003c')});
   $('#btnExportHTML').addEventListener('click', exportHTML);
   $('#btnExportJSON').addEventListener('click', exportJSON);
   $('#importFile').addEventListener('change', e => {
-    if (e.target.files && e.target.files[0]) importJSON(e.target.files[0]);
+    if (e.target.files && e.target.files[0]) importProject(e.target.files[0]);
     e.target.value = '';
   });
 
   /* 放映：全屏新窗口（自包含导出 HTML 的方式太重，直接用 blob） */
   function openPresent() {
-    const cfg = deepClone(state.config);
-    const html = presentHTML(cfg);
+    const html = SlideKitPortable.build(state.config, SlideKitAssets, { start: state.selected });
     const w = window.open('', '_blank');
     if (!w) { alert('浏览器拦截了弹出窗口，请允许弹出窗口后重试。'); return; }
     w.document.write(html);
     w.document.close();
     try { w.document.documentElement.requestFullscreen().catch(() => { }); } catch (_) { }
   }
-  function presentHTML(cfg) {
-    return `<!DOCTYPE html>
-<html lang="zh-CN" data-slidekit-theme="${cfg.theme === 'light' ? 'light' : 'dark'}">
-<head><meta charset="UTF-8"><title>${escapeHTML(cfg.brand)} · 放映</title>
-<style>html,body{margin:0;height:100%;background:#060b14}</style>
-<link rel="stylesheet" href="${location.href.replace(/\/[^\/]*$/, '/') + '../css/slidekit.css'}">
-</head>
-<body>
-<script src="${location.href.replace(/\/[^\/]*$/, '/') + '../js/slidekit.js'}"></script>
-<script>
-SlideKit.render(${JSON.stringify(cfg, null, 2).replace(/</g, '\\u003c')});
-document.addEventListener('DOMContentLoaded',()=>{setTimeout(()=>{try{document.documentElement.requestFullscreen()}catch(e){}},300)});
-</script>
-</body>
-</html>`;
-  }
 
   /* ---------------- 启动：加载示例或上次内容 ---------------- */
   function boot() {
-    buildGlobalPanel();
+    if ($('#slidekit-project-v1')) state.config = SlideKitPortable.getProject(document);
+    applyGlobalSettings();
     if (state.config.slides.length === 0) {
       state.config.slides = [
         blankSlide('cover'),

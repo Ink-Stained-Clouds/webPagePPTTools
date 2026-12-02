@@ -11,7 +11,15 @@
 - 左栏：幻灯片缩略图，新建 / 复制 / 删除 / 拖拽排序
 - 中栏：实时预览，滚轮 / 方向键翻页，所见即所得
 - 右栏：属性面板，改文案、增删条目、逐条目入场动画、放大阅读（detail）、每页切换动画
-- 顶栏：▶ 放映（全屏新窗口）、导出 HTML（可直接分享的演示文件）、导出/导入 JSON（工程文件）
+- 顶栏：▶ 放映、导出可编辑 HTML、导出 JSON，以及「打开工程」（支持 SlideKit HTML / JSON）。
+
+### 用同一个 HTML 放映和编辑
+
+1. 点击「导出 HTML」。导出的文件内含播放器、编辑器和完整的工程数据，不需要一起复制 `css/` 或 `js/`。
+2. 双击 HTML 默认放映。点击右下角「编辑工程」，即可在同一标签页进入可视化编辑器，不需要安装 SlideKit 或联网。
+3. 编辑后再次「导出 HTML」保存新文件。浏览器不会直接覆盖原文件；也可以从编辑器使用「打开工程」读取此 HTML。
+
+画布、母版、动画和已嵌入的图片都保留。外链或相对路径素材不会自动嵌入；要离线分发，请在画布中选择「嵌入本地图片」。撤销历史只在当前编辑会话保留，不写入文件。旧版演示 HTML 没有工程数据；请用原 JSON 重新导出。自定义 HTML 可包含活动内容，只应打开可信来源的文件。
 
 **② 代码调用** — 把 `css/` 与 `js/` 复制进项目：
 
@@ -58,7 +66,7 @@ node cli/slidekit.js build deck.slidekit.json --fluid       # 内联 WebGL 流�
 cat config.json | node cli/slidekit.js build --stdout > deck.html  # stdin/stdout 管道
 ```
 
-`build` 把 CSS/JS 全部内联进一个 HTML 文件，直接发给别人就能放映。也可 `require('./cli/slidekit.js')` 拿到 `buildStandaloneHTML(config)` / `validateConfig(config)` 作为库用。
+`build` 生成与编辑器相同的可放映、可编辑单文件 HTML。`validate` / `build` 也能读取新版 SlideKit HTML 中的工程数据。也可 `require('./cli/slidekit.js')` 拿到 `buildStandaloneHTML(config)` / `validateConfig(config)` 作为库用。
 
 **AI 工作流**：`schema` → 生成 config JSON → `validate`（退出码判断）→ `build`。
 
@@ -109,7 +117,7 @@ CLI 和浏览器 API 都接受同一份画布配置：
 
 画布固定为 16:9，坐标和宽高均为画布百分比；数组中的对象从底到顶绘制。
 
-- **撤销／重做**：顶栏按钮，或在输入框外使用 `Ctrl/Cmd+Z`、`Ctrl/Cmd+Shift+Z`（也可用 `Ctrl+Y`）。最多回退 25 次编辑，拖动和缩放按一次操作记录。输入框内保留浏览器原生撤销。
+- **撤销／重做**：顶栏按钮，或在输入框外使用 `Ctrl/Cmd+Z`、`Ctrl/Cmd+Shift+Z`（也可用 `Ctrl+Y`）。最多回退 200 次编辑。内嵌大图较多时，会按历史体积提前清理最旧记录，并至少保留最近一次回退。拖动和缩放各按一次操作记录；输入框内保留浏览器原生撤销。
 - **多选、组合、对齐**：按住 `Shift` 或 `Ctrl/Cmd` 单击对象；拖动其中一个可一起移动。右栏可组合／取消组合、按选区边界对齐。等距分布需要至少 3 个对象或组，保持选区外沿不变，空间不足时提示。工程中同页共享 `group` 字符串的对象视为一组。
 - **画布对象动画**：单选一个未组合的对象后，在「入场动画与计时」设置效果和触发方式；与模板条目共用放映顺序。画布中有计时的对象按 `objects` 数组顺序编排。组合成员保留各自已有的动画，没有独立的整组动画。
 - **画布母版**：在「画布母版」中从当前页对象新建一份母版，再在其他自由画布页选择应用。可将母版打开成工作页，编辑后点「保存母版并关闭工作页」，所有引用页随之更新。母版是静态底层，页面自己的背景色可覆盖母版背景。工程结构为 `masters: [{ id, name, fill, objects }]`，画布页以 `masterId` 引用；CLI 能校验并渲染。
@@ -216,7 +224,10 @@ node test/smoke.js   # 需要本机装有 Chrome
 node test/animation.js
 node test/canvas.js
 node test/canvas-workflow.js
+node test/portable.js
 ```
+
+修改播放器或编辑器源码后，运行 `node cli/pack-editor.js` 更新浏览器用的 `editor/assets.generated.js`。`node cli/pack-editor.js --check` 可检查生成文件是否同步。
 
 ## License
 

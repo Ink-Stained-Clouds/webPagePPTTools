@@ -46,48 +46,22 @@ function readConfig(input) {
   return read(path.resolve(input));
 }
 
-function escapeHTML(s) {
-  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const { build, readHTML } = require('../editor/portable');
+const parseProject = raw => /^\s*</.test(raw) ? readHTML(raw) : JSON.parse(raw.replace(/^﻿/, ''));
+
+function projectAssets() {
+  const asset = name => read(path.join(ROOT, name)).replace(/\r\n/g, '\n');
+  const editorBody = asset('editor/editor.html').split('<body class="ed-body">')[1].split('<!-- portable scripts -->')[0];
+  return {
+    css: asset('css/slidekit.css'), core: asset('js/slidekit.js'),
+    editorCss: asset('editor/editor.css'), editorBody,
+    canvas: asset('editor/canvas.js'), editor: asset('editor/editor.js'),
+    ink: asset('js/vendor/fluid-ink.js'), fluid: asset('js/slidekit-background.js'),
+  };
 }
 
-/* JSON 嵌入 <script> 前的安全处理 */
-function safeJSON(config) {
-  return JSON.stringify(config, null, 2).replace(/<\/script/gi, '<\\/script');
-}
-
-/* ---------------- 构建自包含 HTML ---------------- */
 function buildStandaloneHTML(config, opts) {
-  opts = opts || {};
-  const theme = config.theme === 'light' ? 'light' : 'dark';
-  const title = escapeHTML(config.brand || 'SlideKit 演示');
-  const css = read(path.join(ROOT, 'css', 'slidekit.css'));
-  const core = read(path.join(ROOT, 'js', 'slidekit.js'));
-  let extraScripts = '';
-  if (opts.fluid || config.background === 'fluid') {
-    const ink = read(path.join(ROOT, 'js', 'vendor', 'fluid-ink.js'));
-    const bg = read(path.join(ROOT, 'js', 'slidekit-background.js'));
-    extraScripts = '<script>\n' + ink + '\n</script>\n<script>\n' + bg + '\n</script>\n';
-  }
-  return `<!DOCTYPE html>
-<html lang="zh-CN" data-slidekit-theme="${theme}">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${title}</title>
-<style>
-${css}
-</style>
-</head>
-<body>
-${extraScripts}<script>
-${core}
-</script>
-<script>
-SlideKit.render(${safeJSON(config)});
-</script>
-</body>
-</html>
-`;
+  return build(opts?.fluid ? { ...config, background: 'fluid' } : config, projectAssets());
 }
 
 /* ---------------- 校验 ---------------- */
@@ -219,8 +193,8 @@ ${Object.values(LAYOUTS).map(l => '  ' + l).join('\n')}
     {"type":"thankyou","cn":"感谢观看"}]}
 
 命令:
-  build <config.json> [-o out.html] [--fluid] [--stdout]   生成自包含单文件 HTML
-  validate <config.json|->                                 校验配置（错误退出码 1）
+  build <config.json|project.html|-> [-o out.html] [--fluid] [--stdout]   生成可放映、可编辑的单文件 HTML
+  validate <config.json|project.html|->                                 校验配置（错误退出码 1）
   schema                                                   本参考
   init [out.json]                                          写入起始配置`;
 }
@@ -260,14 +234,14 @@ function main(argv) {
         try { raw = readConfig(input); }
         catch (e) { console.error('[build] 读不到配置：' + e.message); process.exit(2); }
         let config;
-        try { config = JSON.parse(raw); }
-        catch (e) { console.error('[build] JSON 解析失败：' + e.message); process.exit(1); }
+        try { config = parseProject(raw); }
+        catch (e) { console.error('[build] 工程解析失败：' + e.message); process.exit(1); }
         const issues = validateConfig(config);
         issues.filter(i => i.level === 'error').forEach(i => console.error(`[validate] ${i.at}: ${i.msg}`));
         if (issues.some(i => i.level === 'error')) process.exit(1);
         issues.filter(i => i.level === 'warn').forEach(i => console.warn(`[warn] ${i.at}: ${i.msg}`));
         const html = buildStandaloneHTML(config, { fluid: flag('--fluid') || config.background === 'fluid' });
-        const defaultOut = (input && input !== '-' ? input.replace(/\.(json|slidekit\.json)$/i, '') : 'deck') + '.html';
+        const defaultOut = (input && input !== '-' ? input.replace(/\.(slidekit\.json|json|html?)$/i, '') + (/\.html?$/i.test(input) ? '.rebuilt' : '') : 'deck') + '.html';
         const out = optValue('-o') || defaultOut;
         if (flag('--stdout')) { process.stdout.write(html); }
         else {
@@ -279,8 +253,8 @@ function main(argv) {
       case 'validate': {
         const input = args.find(a => !a.startsWith('-'));
         let config;
-        try { config = JSON.parse(readConfig(input)); }
-        catch (e) { console.error('[validate] JSON 解析失败：' + e.message); process.exit(1); }
+        try { config = parseProject(readConfig(input)); }
+        catch (e) { console.error('[validate] 工程解析失败：' + e.message); process.exit(1); }
         const issues = validateConfig(config);
         issues.forEach(i => (i.level === 'error' ? console.error : console.warn)(`[${i.level}] ${i.at}: ${i.msg}`));
         if (!issues.length) console.log(`OK · ${config.slides.length} slides, 0 errors, 0 warnings`);
@@ -322,4 +296,4 @@ function main(argv) {
 if (require.main === module) main(process.argv.slice(2));
 
 /* 供 Node 脚本 require：const { buildStandaloneHTML, validateConfig } = require('./cli/slidekit.js') */
-module.exports = { buildStandaloneHTML, validateConfig, schemaText, VERSION };
+module.exports = { buildStandaloneHTML, validateConfig, schemaText, projectAssets, VERSION };

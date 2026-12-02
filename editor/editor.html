@@ -40,7 +40,7 @@
         <span class="ed-sep"></span>
         <button id="btnExportHTML" class="ed-btn" type="button">导出 HTML</button>
         <button id="btnExportJSON" class="ed-btn" type="button">导出 JSON</button>
-        <label class="ed-btn" for="importFile">导入 JSON<input id="importFile" type="file" accept=".json,application/json" hidden></label>
+        <label class="ed-btn" for="importFile">打开工程<input id="importFile" type="file" accept=".json,.html,.htm,application/json,text/html" hidden></label>
         <span id="slideCount" class="ed-count">0 页</span>
       </div>
     </header>
@@ -71,7 +71,10 @@
     </div>
   </div>
 
+  <!-- portable scripts -->
   <script src="../js/slidekit.js"></script>
+  <script src="portable.js"></script>
+  <script src="assets.generated.js"></script>
   <script src="canvas.js"></script>
   <script src="editor.js"></script>
 </body>
