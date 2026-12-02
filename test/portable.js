@@ -42,6 +42,7 @@ async function download(page, target) {
     assert.equal(await page.locator('.is-active .sk-entrance-pending').count(), 0);
     await page.locator('#sk-edit-project').click();
     await page.locator('#thumbs .thumb-item').first().waitFor();
+    await page.locator('.global-panel summary').click();
     const brand = page.getByLabel('演示名称');
     for (let i = 1; i <= 40; i++) {
       await brand.fill('版本 ' + i);
@@ -58,7 +59,7 @@ async function download(page, target) {
     await page.locator('.is-active .sk-object-inherit').waitFor();
     assert.equal(await page.title(), '版本 6');
     await page.locator('#sk-edit-project').click();
-    await brand.waitFor();
+    await brand.waitFor({ state: 'attached' });
     assert.equal(await brand.inputValue(), '版本 6');
     await page.goto(pathToFileURL(path.resolve(__dirname, '../editor/editor.html')).href);
     await page.locator('#importFile').setInputFiles(output);

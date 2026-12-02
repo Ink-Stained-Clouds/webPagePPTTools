@@ -31,12 +31,12 @@ const LAYOUTS = {
   gallery: '图片/视频：{items:[{src,cap,type,poster}]}',
   table: '数据表：{columns:[..], rows:[[..],..]}',
   thankyou: '谢幕：{cn,en,tagline}',
-  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶。text: text/fontSize/color/align/bold；image: src/alt；rect/ellipse: fill',
+  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶。text: text/fontSize/color/align/bold；image: src/alt；rect/ellipse: fill',
   custom: '自定义 HTML：{html:"<div>..</div>"}',
 };
 
 const TRANSITIONS = ['fade', 'rise', 'slideLeft', 'slideRight', 'zoom', 'flip', 'wipe', 'none'];
-const ANIMS = ['up', 'fade', 'left', 'right', 'zoom', 'none'];
+const ANIMS = ['up', 'fade', 'left', 'right', 'zoom', 'appear', 'fromTop', 'wipeIn', 'pulse', 'spin', 'shake', 'fadeOut', 'flyOut', 'zoomOut', 'wipeOut', 'path', 'none'];
 
 /* ---------------- 工具 ---------------- */
 function read(p) { return fs.readFileSync(p, 'utf8'); }
@@ -57,6 +57,8 @@ function projectAssets() {
     editorCss: asset('editor/editor.css'), editorBody,
     canvas: asset('editor/canvas.js'), editor: asset('editor/editor.js'),
     ink: asset('js/vendor/fluid-ink.js'), fluid: asset('js/slidekit-background.js'),
+    three: asset('js/vendor/three-0.160.1.min.js') + '\n/*\n' + asset('js/vendor/THREE-LICENSE') + '\n*/',
+    scene: asset('js/slidekit-3d.js'),
   };
 }
 
@@ -82,6 +84,9 @@ function validateConfig(config) {
     for (const key of ['durationMs', 'delayMs']) {
       if (item[key] != null && (!Number.isFinite(item[key]) || item[key] < 0 || item[key] > 60000)) err(`${at}.${key}`, '应为 0–60000 之间的毫秒数');
     }
+    for (const key of ['pathX', 'pathY']) {
+      if (item[key] != null && (!Number.isFinite(item[key]) || Math.abs(item[key]) > 2000)) err(`${at}.${key}`, '应为 -2000–2000 之间的像素值');
+    }
     return true;
   }
   const masterIds = new Set();
@@ -89,13 +94,19 @@ function validateConfig(config) {
     if (!Array.isArray(objects)) { err(at, '应为对象数组（可为空）'); return; }
     objects.forEach((obj, index) => {
       const loc = `${at}[${index}]`;
-      if (!obj || !['text', 'image', 'rect', 'ellipse'].includes(obj.type)) { err(loc, '对象类型应为 text、image、rect 或 ellipse'); return; }
+      if (!obj || !['text', 'image', 'rect', 'ellipse', 'scene3d'].includes(obj.type)) { err(loc, '对象类型应为 text、image、rect、ellipse 或 scene3d'); return; }
       for (const [key, min, max] of [['x', 0, 99], ['y', 0, 99], ['w', 1, 100], ['h', 1, 100], ['fontSize', 8, 180]]) {
         if (obj[key] != null && (!Number.isFinite(obj[key]) || obj[key] < min || obj[key] > max)) err(`${loc}.${key}`, `应为 ${min}–${max} 之间的数值`);
       }
       if ((obj.x ?? 10) + (obj.w ?? 30) > 100 || (obj.y ?? 10) + (obj.h ?? 20) > 100) warn(loc, '对象超出画布，将移回画布内');
       if (obj.type === 'image' && (typeof obj.src !== 'string' || !obj.src.trim())) warn(`${loc}.src`, '未填写图片地址');
       if (obj.group != null && (typeof obj.group !== 'string' || !obj.group.trim())) err(`${loc}.group`, '分组 ID 应为非空字符串');
+      if (obj.type === 'scene3d') {
+        if (obj.shape != null && !['box', 'sphere', 'cone', 'torus'].includes(obj.shape)) err(`${loc}.shape`, '未知 3D 模型形状');
+        for (const [key, min, max] of [['rx', -360, 360], ['ry', -360, 360], ['camera', 3.5, 14]]) {
+          if (obj[key] != null && (!Number.isFinite(obj[key]) || obj[key] < min || obj[key] > max)) err(`${loc}.${key}`, `应为 ${min}–${max} 之间的数值`);
+        }
+      }
       if (!inherited) validateEntrance(obj, loc);
     });
   }
@@ -177,6 +188,7 @@ function schemaText() {
 条目字段: anim:"${ANIMS.join('"|"')}"(入场动画), detail:{label,title,more:"段1||段2",note,srcUrl,srcLabel}(悬浮放大阅读)
   trigger:"click"|"with"|"after"（单击 / 与上一效果同时 / 在上一效果之后），durationMs、delayMs（0–60000 毫秒；默认 500、0）。
   应用于 cards/angles/steps/gallery 的 items、quote 的 paragraphs、split 的 pro/con、canvas 的 objects。anim:"none" 不参与计时。
+直线路径 anim:"path" 使用 pathX/pathY（像素，-2000 到 2000）。画布 scene3d 支持 shape:"box"|"sphere"|"cone"|"torus"、color、rx、ry、camera、wireframe。
 画布的 group 为页内分组 ID。全局 masters:[{id,name,fill,objects}] 定义静态底层，画布页通过 masterId 引用。
 
 版式 type 与专属字段:

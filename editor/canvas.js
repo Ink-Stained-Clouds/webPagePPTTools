@@ -1,6 +1,6 @@
 /* Freeform object editing. The runtime renders the same object data without these controls. */
 window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel }) {
-  const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆' };
+  const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', scene3d: '3D 场景' };
   let selectedSlide, selected = -1, gesture;
   let selectedIndices = new Set();
   function choose(slide, index, toggle = false) {
@@ -233,6 +233,16 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
         reader.readAsDataURL(file);
       });
       section.append(fieldRow('嵌入本地图片', upload), message);
+    } else if (obj.type === 'scene3d') {
+      section.append(fieldRow('模型形状', selectInput(obj.shape || 'box', ['box', 'sphere', 'cone', 'torus'], { box: '立方体', sphere: '球体', cone: '圆锥', torus: '圆环' }, v => { obj.shape = v; refresh(); })));
+      section.append(fieldRow('模型颜色', textInput(obj.color, '#4b92ff', v => { obj.color = v; refresh(); })));
+      for (const [key, label, fallback, min, max] of [['rx', '旋转 X（度）', 25, -360, 360], ['ry', '旋转 Y（度）', 35, -360, 360], ['camera', '相机距离', 5.5, 3.5, 14]]) {
+        const input = el('input', 'sk-input');
+        Object.assign(input, { type: 'number', value: obj[key] ?? fallback, min, max, step: 'any' });
+        input.addEventListener('change', () => { if (input.value && input.validity.valid) { obj[key] = input.valueAsNumber; refresh(); } });
+        section.append(fieldRow(label, input));
+      }
+      section.append(fieldRow('材质', selectInput(obj.wireframe ? 'wire' : 'solid', ['solid', 'wire'], { solid: '实体', wire: '线框' }, v => { obj.wireframe = v === 'wire'; refresh(); })));
     } else {
       section.append(fieldRow('填充色', textInput(obj.fill, '如 #4f73e8', v => { obj.fill = v; refresh(); })));
     }

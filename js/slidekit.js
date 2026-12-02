@@ -55,12 +55,26 @@
     ['right', 'translateX(-46px)'], ['zoom', 'scale(.86)'], ['fade', 'none'],
   ]);
 
+  const motionEffects = new Map([
+    ['appear', ['in', [{ opacity: 1 }, { opacity: 1 }]]],
+    ['fromTop', ['in', [{ opacity: 0, transform: 'translateY(-45px)' }, { opacity: 1, transform: 'none' }]]],
+    ['wipeIn', ['in', [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0)' }]]],
+    ['pulse', ['emphasis', [{ transform: 'none' }, { transform: 'scale(1.12)' }, { transform: 'none' }]]],
+    ['spin', ['emphasis', [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }]]],
+    ['shake', ['emphasis', [0, -12, 12, -8, 8, 0].map(x => ({ transform: `translateX(${x}px)` }))]],
+    ['fadeOut', ['out', [{ opacity: 1 }, { opacity: 0 }]]],
+    ['flyOut', ['out', [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(70px)' }]]],
+    ['zoomOut', ['out', [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.25)' }]]],
+    ['wipeOut', ['out', [{ clipPath: 'inset(0)' }, { clipPath: 'inset(0 0 0 100%)' }]]],
+    ['path', ['path', null]],
+  ]);
+
   function bindEntrance(node, item) {
     if (item.anim) {
       node.classList.add('sk-reveal');
       node.dataset.anim = item.anim;
     }
-    if (item.anim !== 'none' && (item.trigger || item.durationMs != null || item.delayMs != null)) {
+    if (item.anim !== 'none' && (motionEffects.has(item.anim) || item.trigger || item.durationMs != null || item.delayMs != null)) {
       node.classList.add('sk-entrance');
       animationSpecs.set(node, item);
     }
@@ -350,7 +364,7 @@
       const upper = Array.isArray(cfg.objects) ? cfg.objects : [];
       [...lower, ...upper].forEach((obj, index) => {
         const inherited = index < lower.length;
-        if (!obj || !['text', 'image', 'rect', 'ellipse'].includes(obj.type)) return;
+        if (!obj || !['text', 'image', 'rect', 'ellipse', 'scene3d'].includes(obj.type)) return;
         const layer = inherited ? ' sk-object-inherit' : '';
         const box = el('div', 'sk-object sk-object-' + obj.type + layer);
         if (!inherited) {
@@ -382,6 +396,9 @@
             } catch (_) { /* Invalid source: leave the image empty. */ }
           }
           box.append(img);
+        } else if (obj.type === 'scene3d') {
+          if (global.SlideKitScene) global.SlideKitScene(box, obj);
+          else box.append(el('span', 'sk-3d-fallback', obj.label || '3D 场景'));
         } else {
           const shape = el('div', 'sk-object-shape');
           shape.style.backgroundColor = obj.fill || 'var(--sk-cyan)';
@@ -506,8 +523,12 @@
         const effects = groups.at(-1).effects;
         const previous = effects.at(-1);
         const start = (previous ? previous.start + (trigger === 'after' ? previous.duration : 0) : 0) + motionMs(spec.delayMs, 0);
-        effects.push({ node, start, duration, transform: entranceTransforms.get(spec.anim) || entranceTransforms.get('up') });
-        setPending(node, !complete && (!options.embedded || previewing));
+        const transform = entranceTransforms.get(spec.anim) || entranceTransforms.get('up');
+        const [kind, frames] = motionEffects.get(spec.anim) || ['in', [{ opacity: 0, transform }, { opacity: 1, transform: 'none' }]];
+        const endpoint = `translate(${clamp(Number(spec.pathX) || 0, -2000, 2000)}px, ${clamp(Number(spec.pathY) || 0, -2000, 2000)}px)`;
+        effects.push({ node, start, duration, kind, frames: frames || [{ transform: 'none' }, { transform: endpoint }], endpoint });
+        node.style.transform = kind === 'path' && complete && !options.embedded ? endpoint : '';
+        setPending(node, complete && !options.embedded ? kind === 'out' : kind === 'in' && !complete && (!options.embedded || previewing));
       }
       if (complete || (options.embedded && !previewing)) played = groups.length;
       else if (groups[0] && !groups[0].click) playGroup();
@@ -515,14 +536,23 @@
 
     function playGroup() {
       const group = groups[played++];
-      for (const { node, start, duration, transform } of group.effects) {
-        if (reducedMotion) { setPending(node, false); continue; }
+      for (const { node, start, duration, kind, frames, endpoint } of group.effects) {
+        const finish = () => {
+          setPending(node, kind === 'out');
+          if (kind === 'path') node.style.transform = endpoint;
+        };
+        if (reducedMotion) { finish(); continue; }
+        let effect;
         const timer = setTimeout(() => {
           setPending(node, false);
-          effect = node.animate([{ opacity: 0, transform }, { opacity: 1, transform: 'none' }], { duration, easing: 'ease-out' });
+          if (duration === 0) { finish(); return; }
+          effect = node.animate(frames, { duration, easing: 'ease-out' });
+          effect.onfinish = finish;
         }, start);
-        let effect;
-        runs.push({ cancel() { clearTimeout(timer); effect?.cancel(); } });
+        runs.push({ cancel() {
+          clearTimeout(timer);
+          if (effect) { effect.onfinish = null; effect.cancel(); }
+        } });
       }
     }
 
@@ -538,7 +568,11 @@
         for (const run of runs) run.cancel();
         runs = [];
         played--;
-        groups.forEach(({ effects }, i) => effects.forEach(({ node }) => setPending(node, i >= played)));
+        groups.forEach(({ effects }, i) => effects.forEach(({ node, kind, endpoint }) => {
+          const completed = i < played;
+          setPending(node, kind === 'in' ? !completed : kind === 'out' && completed);
+          node.style.transform = kind === 'path' && completed ? endpoint : '';
+        }));
       } else if (options.embedded && previewing) stopPreview();
       else if (current > 0) goTo(current - 1, true);
     }
@@ -753,7 +787,7 @@
       if (!clickAdvance) return;
       if (!(event.target instanceof Element)) return;
       if (options.embedded && !previewing && event.target.closest('.sk-canvas-slide')) return;
-      if (event.target.closest('a,button,input,textarea,select,.sk-expand-card,.sk-thumb,.sk-table-scroll,.sk-preview,.sk-preview-backdrop,.sk-toolbar,.sk-dots')) return;
+      if (event.target.closest('a,button,input,textarea,select,.sk-expand-card,.sk-thumb,.sk-object-scene3d,.sk-table-scroll,.sk-preview,.sk-preview-backdrop,.sk-toolbar,.sk-dots')) return;
       if (document.body.classList.contains('sk-has-preview')) return;
       advance();
     });
@@ -790,8 +824,35 @@
     let previewInteractiveTimer = 0;
     let previewWasEntered = false;
 
+    function previewArea() {
+      const parent = cardPreview.offsetParent;
+      if (!parent) return { x: 0, y: 0, width: document.documentElement.clientWidth, height: document.documentElement.clientHeight, sx: 1, sy: 1 };
+      const rect = parent.getBoundingClientRect();
+      const sx = rect.width / parent.offsetWidth || 1;
+      const sy = rect.height / parent.offsetHeight || 1;
+      return { x: rect.left + (parent.clientLeft - parent.scrollLeft) * sx,
+        y: rect.top + (parent.clientTop - parent.scrollTop) * sy,
+        width: parent.clientWidth, height: parent.clientHeight, sx, sy };
+    }
+
+    function sizePreview() {
+      const area = previewArea();
+      const width = Math.max(1, area.width - 32);
+      const height = Math.max(1, area.height - 32);
+      if (cardPreview.classList.contains('is-image')) {
+        cardPreview.style.width = `${Math.min(width, area.width * .86)}px`;
+        cardPreview.style.height = `${Math.min(height, area.height * .82)}px`;
+      }
+      cardPreview.style.maxWidth = `${width}px`;
+      cardPreview.style.maxHeight = `${height}px`;
+      cardPreview.style.setProperty('--pv-target-x', `${(area.width - cardPreview.offsetWidth) / 2}px`);
+      cardPreview.style.setProperty('--pv-target-y', `${(area.height - cardPreview.offsetHeight) / 2}px`);
+      return area;
+    }
+
     function showCardPreview(card) {
-      if (innerWidth <= 720) return;
+      const area = previewArea();
+      if (area.width < 250 || area.height < 160 || getComputedStyle(cardPreview).display === 'none') return;
       const hostSlide = card.closest('.sk-slide');
       if (hostSlide && !hostSlide.classList.contains('is-active')) return;
       if (previewSource === card && document.body.classList.contains('sk-has-preview')) return;
@@ -805,6 +866,7 @@
 
       const isThumb = card.classList.contains('sk-thumb');
       if (isThumb) {
+        cardPreview.classList.remove('is-article');
         cardPreview.classList.add('is-image');
         const isVideo = card.dataset.type === 'video';
         const media = el(isVideo ? 'video' : 'img');
@@ -818,10 +880,7 @@
         cardPreview.replaceChildren(media, cap);
         const place = () => {
           if (previewSource !== card) return;
-          const w = innerWidth * .72, h = innerHeight * .78;
-          cardPreview.style.width = w + 'px';
-          cardPreview.style.height = h + 'px';
-          finishPreviewLayout(card, { x: (innerWidth - w) / 2, y: (innerHeight - h) / 2 });
+          finishPreviewLayout(card);
         };
         if (isVideo) {
           media.addEventListener('loadedmetadata', place, { once: true });
@@ -849,31 +908,26 @@
           nodes.push(a);
         }
         cardPreview.replaceChildren(...nodes);
-        finishPreviewLayout(card, null);
+        finishPreviewLayout(card);
       } else {
         cardPreview.classList.remove('is-image', 'is-article');
         const icon = card.querySelector('.sk-ico');
         const heading = card.querySelector('h3');
         const detail = card.querySelector('p');
         cardPreview.replaceChildren(...[icon, heading, detail].filter(Boolean).map(n => n.cloneNode(true)));
-        finishPreviewLayout(card, null);
+        finishPreviewLayout(card);
       }
     }
 
-    function finishPreviewLayout(card, target) {
+    function finishPreviewLayout(card) {
       if (previewSource !== card) return;
       const sourceRect = card.getBoundingClientRect();
-      const previewWidth = cardPreview.offsetWidth;
-      const previewHeight = cardPreview.offsetHeight;
-      const targetX = target ? target.x : (innerWidth - previewWidth) / 2;
-      const targetY = target ? target.y : (innerHeight - previewHeight) / 2;
       cardPreview.classList.add('is-resetting');
-      cardPreview.style.setProperty('--pv-from-x', sourceRect.left.toFixed(1) + 'px');
-      cardPreview.style.setProperty('--pv-from-y', sourceRect.top.toFixed(1) + 'px');
-      cardPreview.style.setProperty('--pv-target-x', targetX.toFixed(1) + 'px');
-      cardPreview.style.setProperty('--pv-target-y', targetY.toFixed(1) + 'px');
-      cardPreview.style.setProperty('--pv-scale-x', (sourceRect.width / Math.max(1, previewWidth)).toFixed(4));
-      cardPreview.style.setProperty('--pv-scale-y', (sourceRect.height / Math.max(1, previewHeight)).toFixed(4));
+      const area = sizePreview();
+      cardPreview.style.setProperty('--pv-from-x', `${(sourceRect.left - area.x) / area.sx}px`);
+      cardPreview.style.setProperty('--pv-from-y', `${(sourceRect.top - area.y) / area.sy}px`);
+      cardPreview.style.setProperty('--pv-scale-x', (sourceRect.width / area.sx / Math.max(1, cardPreview.offsetWidth)).toFixed(4));
+      cardPreview.style.setProperty('--pv-scale-y', (sourceRect.height / area.sy / Math.max(1, cardPreview.offsetHeight)).toFixed(4));
       card.classList.add('is-preview-source');
       void cardPreview.offsetWidth;
       cardPreview.classList.remove('is-resetting');
@@ -905,6 +959,7 @@
       document.body.classList.remove('sk-preview-active', 'sk-has-preview');
     }
 
+    cardPreview.addEventListener('pointerenter', () => { previewWasEntered = true; });
     cardPreview.addEventListener('pointerleave', () => {
       if (!previewWasEntered || !previewSource) return;
       hideCardPreview(previewSource);
@@ -942,13 +997,20 @@
     }
 
     /* ---- resize ---- */
+    if (options.embedded) new ResizeObserver(() => {
+      if (slides[current]) deck.scrollTo({ top: slides[current].element.offsetTop, behavior: 'instant' });
+      if (previewSource) sizePreview();
+    }).observe(host);
     let resizeTimer = 0;
     function handleResize() {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         if (backgroundApi && backgroundApi.resize) backgroundApi.resize();
         if (slides[current]) deck.scrollTo({ top: slides[current].element.offsetTop, behavior: 'auto' });
-        if (innerWidth <= 720) dismissPreview();
+        if (previewSource) {
+          if (previewArea().width < 250) dismissPreview();
+          else sizePreview();
+        }
       }, 100);
     }
     global.addEventListener('resize', handleResize);

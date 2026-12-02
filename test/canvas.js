@@ -41,6 +41,7 @@ const { validateConfig, buildStandaloneHTML } = require('../cli/slidekit');
     await page.getByLabel('嵌入本地图片').setInputFiles({ name: 'pixel.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/N2kAAAAASUVORK5CYII=', 'base64') });
     await page.waitForFunction(() => document.querySelector('.is-active .sk-object-image img')?.naturalWidth === 1);
     const downloaded = page.waitForEvent('download');
+    await page.locator('.ed-file-menu summary').click();
     await page.locator('#btnExportJSON').click();
     const stream = await (await downloaded).createReadStream();
     const chunks = [];

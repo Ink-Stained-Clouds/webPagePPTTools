@@ -43,8 +43,8 @@
 
   const TRANSITIONS = ['fade', 'rise', 'slideLeft', 'slideRight', 'zoom', 'flip', 'wipe', 'none'];
   const TRANS_NAMES = { fade: '淡入', rise: '升起', slideLeft: '左滑入', slideRight: '右滑入', zoom: '缩放', flip: '翻转', wipe: '擦除', none: '无' };
-  const ANIMS = ['', 'up', 'fade', 'left', 'right', 'zoom', 'none'];
-  const ANIM_NAMES = { '': '跟随版式', up: '上浮', fade: '淡入', left: '右进', right: '左进', zoom: '缩放', none: '无' };
+  const ANIM_NAMES = { '': '跟随版式', up: '入场 · 上浮', fade: '入场 · 淡入', left: '入场 · 右进', right: '入场 · 左进', zoom: '入场 · 缩放', appear: '入场 · 出现', fromTop: '入场 · 从上进入', wipeIn: '入场 · 擦入', pulse: '强调 · 脉冲', spin: '强调 · 旋转', shake: '强调 · 摇动', fadeOut: '退出 · 淡出', flyOut: '退出 · 飞出', zoomOut: '退出 · 缩小', wipeOut: '退出 · 擦除', path: '路径 · 直线移动', none: '无' };
+  const ANIMS = Object.keys(ANIM_NAMES);
 
   const TYPE_FIELDS = {
     cover:    ['cn', 'en', 'ghost', 'tagline', 'meta[]'],
@@ -214,10 +214,22 @@
     details.append(el('summary', null, '入场动画与计时'));
     const names = { '': '默认', click: '单击时', with: '与上一动画同时', after: '在上一动画之后' };
     const choices = ['', 'click', 'with', 'after'];
+    const pathFields = el('div');
+    pathFields.hidden = item.anim !== 'path';
+    for (const [key, label] of [['pathX', '横向位移（px）'], ['pathY', '纵向位移（px）']]) {
+      const input = el('input', 'sk-input');
+      Object.assign(input, { type: 'number', min: '-2000', max: '2000', step: 'any', value: item[key] ?? 0 });
+      input.addEventListener('input', () => {
+        if (!input.validity.valid) return;
+        item[key] = input.valueAsNumber || 0;
+        onchange();
+      });
+      pathFields.append(fieldRow(label, input));
+    }
     details.append(
-      fieldRow('入场动画', selectInput(item.anim || '', ANIMS, ANIM_NAMES, v => { if (!v) delete item.anim; else item.anim = v; onchange(); })),
+      fieldRow('动画效果', selectInput(item.anim || '', ANIMS, ANIM_NAMES, v => { if (!v) delete item.anim; else item.anim = v; pathFields.hidden = v !== 'path'; onchange(); })),
       fieldRow('开始方式', selectInput(item.trigger ?? '', choices, names, v => { if (v) item.trigger = v; else delete item.trigger; onchange(); })),
-      timing(item, 'durationMs', '时长（毫秒）', '500', onchange), timing(item, 'delayMs', '延迟（毫秒）', '0', onchange),
+      timing(item, 'durationMs', '时长（毫秒）', '500', onchange), timing(item, 'delayMs', '延迟（毫秒）', '0', onchange), pathFields,
     );
     return details;
   }
@@ -700,7 +712,24 @@
   $('#btnDup').addEventListener('click', duplicateSlide);
   $('#btnPresent').addEventListener('click', () => openPresent());
   $('#btnExportHTML').addEventListener('click', exportHTML);
-  $('#btnExportJSON').addEventListener('click', exportJSON);
+  const fileMenu = $('.ed-file-menu');
+  $('#btnOpenProject').addEventListener('click', () => { fileMenu.open = false; $('#importFile').click(); });
+  $('#btnExportJSON').addEventListener('click', () => { fileMenu.open = false; exportJSON(); });
+  document.addEventListener('click', e => { if (!fileMenu.contains(e.target)) fileMenu.open = false; });
+  const narrow = matchMedia('(max-width: 760px)');
+  const paneButtons = { slides: $('#btnToggleSlides'), properties: $('#btnToggleProperties') };
+  function togglePane(name, open) {
+    $('.ed-main').classList.toggle('hide-' + name, !open);
+    paneButtons[name].setAttribute('aria-expanded', String(open));
+  }
+  function resetPanes() { Object.keys(paneButtons).forEach(name => togglePane(name, !narrow.matches)); }
+  for (const [name, button] of Object.entries(paneButtons)) button.addEventListener('click', () => {
+    const open = button.getAttribute('aria-expanded') !== 'true';
+    if (open && narrow.matches) Object.keys(paneButtons).forEach(other => { if (other !== name) togglePane(other, false); });
+    togglePane(name, open);
+  });
+  narrow.addEventListener('change', resetPanes);
+  resetPanes();
   $('#importFile').addEventListener('change', e => {
     if (e.target.files && e.target.files[0]) importProject(e.target.files[0]);
     e.target.value = '';

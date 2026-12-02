@@ -39,22 +39,29 @@
         <button id="btnPresent" class="ed-btn" type="button">▶ 放映</button>
         <span class="ed-sep"></span>
         <button id="btnExportHTML" class="ed-btn" type="button">导出 HTML</button>
-        <button id="btnExportJSON" class="ed-btn" type="button">导出 JSON</button>
-        <label class="ed-btn" for="importFile">打开工程<input id="importFile" type="file" accept=".json,.html,.htm,application/json,text/html" hidden></label>
-        <span id="slideCount" class="ed-count">0 页</span>
+        <details class="ed-file-menu">
+          <summary class="ed-btn">工程 ▾</summary>
+          <div class="ed-file-actions">
+            <button id="btnOpenProject" class="ed-btn" type="button">打开工程</button>
+            <input id="importFile" type="file" accept=".json,.html,.htm,application/json,text/html" hidden>
+            <button id="btnExportJSON" class="ed-btn" type="button">导出 JSON</button>
+          </div>
+        </details>
+        <button id="btnToggleSlides" class="ed-btn ed-pane-toggle" type="button" aria-controls="slidesPane" aria-expanded="true">页面</button>
+        <button id="btnToggleProperties" class="ed-btn ed-pane-toggle" type="button" aria-controls="propertiesPane" aria-expanded="true">属性</button>
       </div>
     </header>
 
     <div class="ed-main">
       <!-- 左：缩略图 -->
-      <aside class="ed-left">
-        <div class="pane-title">幻灯片 <span class="hint">拖拽排序</span></div>
+      <aside id="slidesPane" class="ed-left" aria-label="幻灯片">
+        <div class="pane-title">幻灯片 <span id="slideCount" class="ed-count">0 页</span></div>
         <div id="thumbs" class="thumbs"></div>
         <!-- 全局设置 -->
-        <div class="global-panel">
-          <div class="pane-title">全局设置</div>
+        <details class="global-panel">
+          <summary class="pane-title">全局设置</summary>
           <div id="globalPanel"></div>
-        </div>
+        </details>
       </aside>
 
       <!-- 中：预览 -->
@@ -64,7 +71,7 @@
       </main>
 
       <!-- 右：属性 -->
-      <aside class="ed-right">
+      <aside id="propertiesPane" class="ed-right" aria-label="页面属性">
         <div id="panelTitle" class="pane-title">属性</div>
         <div id="panel" class="panel"></div>
       </aside>
@@ -72,6 +79,8 @@
   </div>
 
   <!-- portable scripts -->
+  <script src="../js/vendor/three-0.160.1.min.js"></script>
+  <script src="../js/slidekit-3d.js"></script>
   <script src="../js/slidekit.js"></script>
   <script src="portable.js"></script>
   <script src="assets.generated.js"></script>
