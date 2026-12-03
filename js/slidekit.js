@@ -74,9 +74,11 @@
       node.classList.add('sk-reveal');
       node.dataset.anim = item.anim;
     }
-    if (item.anim !== 'none' && (motionEffects.has(item.anim) || item.trigger || item.durationMs != null || item.delayMs != null)) {
+    const specs = Array.isArray(item.effects) ? item.effects.filter(effect => effect?.anim && effect.anim !== 'none')
+      : item.anim !== 'none' && (motionEffects.has(item.anim) || item.trigger || item.durationMs != null || item.delayMs != null) ? [item] : [];
+    if (specs.length) {
       node.classList.add('sk-entrance');
-      animationSpecs.set(node, item);
+      animationSpecs.set(node, specs);
     }
   }
 
@@ -514,41 +516,76 @@
       played = 0;
       if (!slide) return;
       const nodes = $$('.sk-entrance', slide.element);
-      for (const node of nodes) {
-        const spec = animationSpecs.get(node);
-        if (!spec) continue;
+      const queue = nodes.flatMap(node => (animationSpecs.get(node) || []).map(spec => ({ node, spec })));
+      const order = spec => Number.isFinite(spec.order) ? spec.order : Infinity;
+      queue.sort((a, b) => (order(a.spec) === order(b.spec) ? 0 : order(a.spec) < order(b.spec) ? -1 : 1));
+      for (const { node, spec } of queue) {
         const trigger = spec.trigger || 'with';
         const duration = motionMs(spec.durationMs, 500);
         if (!groups.length || trigger === 'click') groups.push({ click: trigger === 'click', effects: [] });
         const effects = groups.at(-1).effects;
         const previous = effects.at(-1);
-        const start = (previous ? previous.start + (trigger === 'after' ? previous.duration : 0) : 0) + motionMs(spec.delayMs, 0);
+        const precedingOnNode = effects.findLast(effect => effect.node === node);
+        const relativeStart = previous ? previous.start + (trigger === 'after' ? previous.duration : 0) : 0;
+        const start = Math.max(relativeStart, precedingOnNode ? precedingOnNode.start + precedingOnNode.duration : 0) + motionMs(spec.delayMs, 0);
         const transform = entranceTransforms.get(spec.anim) || entranceTransforms.get('up');
         const [kind, frames] = motionEffects.get(spec.anim) || ['in', [{ opacity: 0, transform }, { opacity: 1, transform: 'none' }]];
         const endpoint = `translate(${clamp(Number(spec.pathX) || 0, -2000, 2000)}px, ${clamp(Number(spec.pathY) || 0, -2000, 2000)}px)`;
         effects.push({ node, start, duration, kind, frames: frames || [{ transform: 'none' }, { transform: endpoint }], endpoint });
-        node.style.transform = kind === 'path' && complete && !options.embedded ? endpoint : '';
-        setPending(node, complete && !options.embedded ? kind === 'out' : kind === 'in' && !complete && (!options.embedded || previewing));
       }
-      if (complete || (options.embedded && !previewing)) played = groups.length;
+      const editing = options.embedded && !previewing;
+      restoreTimeline(complete && !editing ? groups.length : 0, editing);
+      if (complete || editing) played = groups.length;
       else if (groups[0] && !groups[0].click) playGroup();
+    }
+
+    function restoreTimeline(count, editing = false) {
+      const initialized = new Set();
+      for (const { effects } of groups) for (const { node, kind } of effects) {
+        if (initialized.has(node)) continue;
+        initialized.add(node);
+        node.style.transform = '';
+        setPending(node, !editing && kind === 'in');
+      }
+      for (const { effects } of groups.slice(0, count)) for (const { node, kind, endpoint } of effects) {
+        if (kind === 'in' || kind === 'out') setPending(node, kind === 'out');
+        if (kind === 'path') node.style.transform = endpoint;
+      }
+    }
+
+    function settleTimeline() {
+      for (const run of runs) run.cancel();
+      runs = [];
+      restoreTimeline(played);
     }
 
     function playGroup() {
       const group = groups[played++];
+      const finishOnNode = new Map();
       for (const { node, start, duration, kind, frames, endpoint } of group.effects) {
-        const finish = () => {
-          setPending(node, kind === 'out');
-          if (kind === 'path') node.style.transform = endpoint;
-        };
-        if (reducedMotion) { finish(); continue; }
+        const timer = reducedMotion ? null : setTimeout(run, start);
         let effect;
-        const timer = setTimeout(() => {
-          setPending(node, false);
-          if (duration === 0) { finish(); return; }
-          effect = node.animate(frames, { duration, easing: 'ease-out' });
+        let finished = false;
+        function finish() {
+          if (finished) return;
+          finished = true;
+          if (effect) { effect.onfinish = null; effect.cancel(); }
+          if (kind === 'in' || kind === 'out') setPending(node, kind === 'out');
+          if (kind === 'path') node.style.transform = endpoint;
+        }
+        if (reducedMotion) { finish(); continue; }
+        const preceding = finishOnNode.get(node);
+        finishOnNode.set(node, finish);
+        function run() {
+          preceding?.();
+          if (kind === 'in') setPending(node, false);
+          if (duration === 0 || (node.inert && kind !== 'in')) { finish(); return; }
+          const base = node.style.transform;
+          const keyframes = kind === 'path' ? [{ transform: base || 'none' }, { transform: endpoint }]
+            : base ? frames.map(frame => frame.transform ? { ...frame, transform: `${base} ${frame.transform === 'none' ? '' : frame.transform}`.trim() } : frame) : frames;
+          effect = node.animate(keyframes, { duration, easing: 'ease-out' });
           effect.onfinish = finish;
-        }, start);
+        }
         runs.push({ cancel() {
           clearTimeout(timer);
           if (effect) { effect.onfinish = null; effect.cancel(); }
@@ -557,7 +594,10 @@
     }
 
     function advance() {
-      if (played < groups.length) playGroup();
+      if (played < groups.length) {
+        if (runs.length) settleTimeline();
+        playGroup();
+      }
       else if (options.embedded && previewing) stopPreview();
       else if (current < slides.length - 1) goTo(current + 1);
     }
@@ -565,14 +605,8 @@
     function retreat() {
       const firstClick = groups[0]?.click ? 0 : 1;
       if (played > firstClick) {
-        for (const run of runs) run.cancel();
-        runs = [];
         played--;
-        groups.forEach(({ effects }, i) => effects.forEach(({ node, kind, endpoint }) => {
-          const completed = i < played;
-          setPending(node, kind === 'in' ? !completed : kind === 'out' && completed);
-          node.style.transform = kind === 'path' && completed ? endpoint : '';
-        }));
+        settleTimeline();
       } else if (options.embedded && previewing) stopPreview();
       else if (current > 0) goTo(current - 1, true);
     }

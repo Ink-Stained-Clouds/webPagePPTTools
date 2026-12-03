@@ -209,9 +209,61 @@
     return fieldRow(label, input);
   }
 
+  const effectKeys = ['anim', 'trigger', 'durationMs', 'delayMs', 'pathX', 'pathY'];
+  function objectAnimations(obj, refresh) {
+    const panel = el('details', 'animation-fields');
+    panel.append(el('summary', null, '入场动画与计时'));
+    function render() {
+      panel.replaceChildren(panel.firstElementChild);
+      function action(label, run, disabled = false) {
+        const btn = el('button', 'btn-mini', label);
+        btn.type = 'button';
+        btn.disabled = disabled;
+        btn.addEventListener('click', () => { run(); refresh(); render(); });
+        return btn;
+      }
+      if (!Array.isArray(obj.effects)) panel.append(effectFields(obj, refresh));
+      else {
+        panel.append(el('p', 'canvas-help', '效果从上到下播放。同一对象的效果不会重叠。'));
+        obj.effects.forEach((effect, i) => {
+          const row = el('fieldset', 'canvas-masters');
+          row.append(el('legend', null, `效果 ${i + 1}`), effectFields(effect, refresh, true));
+          const swap = j => {
+            const other = obj.effects[j];
+            const rank = effect.order;
+            if (other.order == null) delete effect.order; else effect.order = other.order;
+            if (rank == null) delete other.order; else other.order = rank;
+            [obj.effects[i], obj.effects[j]] = [other, effect];
+          };
+          row.append(action(`上移效果 ${i + 1}`, () => swap(i - 1), i === 0),
+            action(`下移效果 ${i + 1}`, () => swap(i + 1), i === obj.effects.length - 1),
+            action(`删除效果 ${i + 1}`, () => obj.effects.splice(i, 1)));
+          panel.append(row);
+        });
+      }
+      panel.append(action('＋ 添加动画效果', () => {
+        if (!Array.isArray(obj.effects)) {
+          const legacy = Object.fromEntries(effectKeys.filter(key => obj[key] != null).map(key => [key, obj[key]]));
+          const active = legacy.anim !== 'none' && Object.keys(legacy).length > 0;
+          if (active && !legacy.anim) legacy.anim = 'up';
+          obj.effects = active ? [legacy] : [];
+          effectKeys.forEach(key => { delete obj[key]; });
+        }
+        obj.effects.push({ anim: obj.effects.length ? 'pulse' : 'fade', trigger: 'click' });
+      }));
+    }
+    render();
+    return panel;
+  }
+
   function entranceFields(item, onchange) {
     const details = el('details', 'animation-fields');
-    details.append(el('summary', null, '入场动画与计时'));
+    details.append(el('summary', null, '入场动画与计时'), effectFields(item, onchange));
+    return details;
+  }
+
+  function effectFields(item, onchange, listed = false) {
+    const details = el('div');
     const names = { '': '默认', click: '单击时', with: '与上一动画同时', after: '在上一动画之后' };
     const choices = ['', 'click', 'with', 'after'];
     const pathFields = el('div');
@@ -227,10 +279,20 @@
       pathFields.append(fieldRow(label, input));
     }
     details.append(
-      fieldRow('动画效果', selectInput(item.anim || '', ANIMS, ANIM_NAMES, v => { if (!v) delete item.anim; else item.anim = v; pathFields.hidden = v !== 'path'; onchange(); })),
+      fieldRow('动画效果', selectInput(item.anim || '', listed ? ANIMS.filter(Boolean) : ANIMS, ANIM_NAMES, v => { if (!v) delete item.anim; else item.anim = v; pathFields.hidden = v !== 'path'; onchange(); })),
       fieldRow('开始方式', selectInput(item.trigger ?? '', choices, names, v => { if (v) item.trigger = v; else delete item.trigger; onchange(); })),
       timing(item, 'durationMs', '时长（毫秒）', '500', onchange), timing(item, 'delayMs', '延迟（毫秒）', '0', onchange), pathFields,
     );
+    if (listed) {
+      const order = el('input', 'sk-input');
+      Object.assign(order, { type: 'number', min: '1', max: '9999', step: '1', value: item.order ?? '', placeholder: '默认按对象排列' });
+      order.addEventListener('input', () => {
+        if (!order.validity.valid) return;
+        if (order.value === '') delete item.order; else item.order = order.valueAsNumber;
+        onchange();
+      });
+      details.append(fieldRow('全页播放序号', order));
+    }
     return details;
   }
 
@@ -324,7 +386,7 @@
     }
     function copyLayer(target) {
       target.objects = deepClone(slide.objects || []).map(o => {
-        for (const key of ['anim', 'trigger', 'durationMs', 'delayMs', 'group']) delete o[key];
+        for (const key of [...effectKeys, 'effects', 'group']) delete o[key];
         return o;
       });
       target.fill = slide.fill || '';
@@ -399,7 +461,7 @@
 
     if (spec.type === 'canvas') {
       panelEl.append(fieldRow('页面名称', textInput(spec.title, '自由画布', v => { spec.title = v; refreshAll(); })));
-      panelEl.append(canvasEditor.panel({ el, fieldRow, textInput, textArea, selectInput, entranceFields, masterFields }));
+      panelEl.append(canvasEditor.panel({ el, fieldRow, textInput, textArea, selectInput, entranceFields: objectAnimations, masterFields }));
       canvasEditor.mark();
       return; // The page itself can be removed from the slide list.
     }
@@ -679,7 +741,8 @@
           throw new Error('母版必须包含 ID 和对象数组');
         }
         if (data.slides.some(s => !s || !Object.hasOwn(LAYOUT_META, s.type) ||
-          (s.type === 'canvas' && (!Array.isArray(s.objects) || s.objects.some(o => !o || typeof o !== 'object'))))) {
+          (s.type === 'canvas' && (!Array.isArray(s.objects) || s.objects.some(o => !o || typeof o !== 'object' ||
+            (o.effects != null && (!Array.isArray(o.effects) || o.effects.some(effect => !effect || typeof effect.anim !== 'string')))))))) {
           throw new Error('存在未知版式或无效的画布对象');
         }
         if (data.slides.some(s => s.type === 'custom' && s.html) &&

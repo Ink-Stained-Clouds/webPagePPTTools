@@ -107,7 +107,18 @@ function validateConfig(config) {
           if (obj[key] != null && (!Number.isFinite(obj[key]) || obj[key] < min || obj[key] > max)) err(`${loc}.${key}`, `应为 ${min}–${max} 之间的数值`);
         }
       }
-      if (!inherited) validateEntrance(obj, loc);
+      if (!inherited) {
+        validateEntrance(obj, loc);
+        if (obj.effects != null) {
+          if (!Array.isArray(obj.effects)) err(`${loc}.effects`, '应为动画效果数组');
+          else obj.effects.forEach((effect, i) => {
+            const at = `${loc}.effects[${i}]`;
+            if (!validateEntrance(effect, at)) return;
+            if (!ANIMS.includes(effect.anim)) err(`${at}.anim`, '应为已知动画效果');
+            if (effect.order != null && (!Number.isInteger(effect.order) || effect.order < 1 || effect.order > 9999)) err(`${at}.order`, '应为 1–9999 的整数');
+          });
+        }
+      }
     });
   }
   if (config.masters != null && !Array.isArray(config.masters)) err('masters', '应为母版数组');
@@ -189,6 +200,7 @@ function schemaText() {
   trigger:"click"|"with"|"after"（单击 / 与上一效果同时 / 在上一效果之后），durationMs、delayMs（0–60000 毫秒；默认 500、0）。
   应用于 cards/angles/steps/gallery 的 items、quote 的 paragraphs、split 的 pro/con、canvas 的 objects。anim:"none" 不参与计时。
 直线路径 anim:"path" 使用 pathX/pathY（像素，-2000 到 2000）。画布 scene3d 支持 shape:"box"|"sphere"|"cone"|"torus"、color、rx、ry、camera、wireframe。
+画布对象可用 effects:[{anim,trigger,durationMs,delayMs,pathX,pathY,order}] 覆盖旧单效果字段。可选 order 为 1–9999 的全页顺序，未编号效果排在后面。
 画布的 group 为页内分组 ID。全局 masters:[{id,name,fill,objects}] 定义静态底层，画布页通过 masterId 引用。
 
 版式 type 与专属字段:
