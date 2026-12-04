@@ -810,9 +810,16 @@
   const timeline = $('#animationTimeline');
   let timelineZoom = 120;
   let timelineDrag;
+  let timelineTime = null;
+  let updatePlayhead;
+  deck.element.addEventListener('slidekit:seek', event => {
+    timelineTime = event.detail;
+    updatePlayhead?.();
+  });
   function renderAnimationTimeline() {
     if (timeline.hidden) return;
     timelineDrag = null;
+    updatePlayhead = null;
     const offset = timeline.querySelector('.timeline-scroll')?.scrollLeft || 0;
     const rows = deck.animationSchedule();
     const slide = state.config.slides[state.selected];
@@ -827,7 +834,7 @@
     }
     controls.append(zoom);
     header.append(title, controls);
-    const help = el('p', 'canvas-help', rows.length ? '拖动色条调延迟，拖右边缘调时长。聚焦后也可用方向键，每次 50 毫秒。单击组之间不计等待时间。' : '本页还没有可编排的效果。选中画布对象后，可在右栏添加动画。');
+    const help = el('p', 'canvas-help', rows.length ? '拖动顶部刻度查看该时刻；拖动色条调延迟、右边缘调时长。单击组之间不计等待时间。' : '本页还没有可编排的效果。选中画布对象后，可在右栏添加动画。');
     timeline.replaceChildren(header, help);
     if (!rows.length) return;
     const scroller = el('div', 'timeline-scroll');
@@ -843,7 +850,45 @@
       const tick = el('span', null, `${sec}s`);
       tick.style.left = `${sec * 1000 * scale}px`; ruler.append(tick);
     }
-    grid.append(el('div', 'timeline-name', '效果 / 触发'), ruler);
+    const seeker = el('input', 'timeline-seeker');
+    Object.assign(seeker, { type: 'range', min: '0', max: String(Math.max(1, end)), step: 'any', value: '0' });
+    seeker.setAttribute('aria-label', '动画播放头');
+    seeker.style.width = `${endSeconds * 1000 * scale}px`;
+    const head = el('div', 'timeline-playhead');
+    head.setAttribute('aria-hidden', 'true');
+    const time = el('output', 'timeline-time');
+    function seek(value) { deck.seekPreview(clamp(value, 0, end)); }
+    updatePlayhead = () => {
+      const value = timelineTime ?? 0;
+      head.hidden = timelineTime === null;
+      head.style.left = `calc(var(--timeline-label-width) + ${value * scale}px)`;
+      seeker.value = String(value);
+      const label = `${(value / 1000).toFixed(2)} 秒`;
+      seeker.setAttribute('aria-valuetext', label);
+      time.textContent = timelineTime === null ? '效果 / 触发' : label;
+    };
+    seeker.addEventListener('input', () => seek(seeker.valueAsNumber));
+    seeker.addEventListener('pointerdown', event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      seeker.focus({ preventScroll: true });
+      seeker.setPointerCapture(event.pointerId);
+      seek((event.clientX - ruler.getBoundingClientRect().left) / scale);
+    });
+    seeker.addEventListener('pointermove', event => {
+      if (seeker.hasPointerCapture(event.pointerId)) seek((event.clientX - ruler.getBoundingClientRect().left) / scale);
+    });
+    seeker.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const value = timelineTime ?? 0;
+      seek(event.key === 'Home' ? 0 : event.key === 'End' ? end : value + (['ArrowLeft', 'ArrowDown'].includes(event.key) ? -50 : 50));
+    });
+    ruler.append(seeker);
+    const heading = el('div', 'timeline-name');
+    heading.append(time);
+    grid.append(heading, ruler, head);
+    updatePlayhead();
     rows.forEach((row, index) => {
       const object = row.objectIndex == null ? null : slide?.objects?.[row.objectIndex];
       const spec = row.effectIndex == null ? object : object?.effects?.[row.effectIndex];
@@ -908,6 +953,7 @@
   }
   $('#btnTimeline').addEventListener('click', event => {
     timeline.hidden = !timeline.hidden;
+    if (timeline.hidden && timelineTime !== null) deck.stopPreview();
     timelineDrag = null;
     event.currentTarget.setAttribute('aria-expanded', String(!timeline.hidden));
     renderAnimationTimeline();

@@ -520,7 +520,15 @@
       node.inert = pending;
     }
 
+    let seekTime = null;
+    function setSeekTime(time) {
+      if (seekTime === time) return;
+      seekTime = time;
+      deck.dispatchEvent(new CustomEvent('slidekit:seek', { detail: time }));
+    }
+
     function resetTimeline(slide, complete = false) {
+      setSeekTime(null);
       for (const run of runs) run.cancel();
       runs = [];
       timelineSlide = slide;
@@ -569,9 +577,49 @@
     }
 
     function settleTimeline() {
+      setSeekTime(null);
       for (const run of runs) run.cancel();
       runs = [];
       restoreTimeline(played);
+    }
+
+    function effectKeyframes(node, kind, frames, path) {
+      const base = node.style.transform;
+      if (kind === 'path') return pathFrames(base, path);
+      return base ? frames.map(frame => frame.transform ? { ...frame, transform: `${base} ${frame.transform === 'none' ? '' : frame.transform}`.trim() } : frame) : frames;
+    }
+
+    function seekPreview(ms) {
+      if (!options.embedded || timelineSlide !== slides[current] || !groups.length || !Number.isFinite(ms)) return;
+      previewing = true;
+      setSeekTime(ms);
+      slides[current].element.classList.remove(...T_CLASSES);
+      dismissPreview();
+      for (const run of runs) run.cancel();
+      runs = [];
+      restoreTimeline(0);
+      played = 0;
+      let offset = 0;
+      for (const group of groups) {
+        if (ms < offset) break;
+        played++;
+        for (const { node, start, duration, kind, frames, endpoint, path } of group.effects) {
+          const elapsed = ms - offset - start;
+          if (elapsed < 0) continue;
+          if (elapsed >= duration) {
+            if (kind === 'in' || kind === 'out') setPending(node, kind === 'out');
+            if (kind === 'path') node.style.transform = endpoint;
+            continue;
+          }
+          if (kind === 'in') setPending(node, false);
+          if (node.inert) continue;
+          const effect = node.animate(effectKeyframes(node, kind, frames, path), { duration, easing: 'ease-out' });
+          effect.pause();
+          effect.currentTime = elapsed;
+          runs.push({ cancel: () => effect.cancel() });
+        }
+        offset += group.effects.reduce((end, effect) => Math.max(end, effect.start + effect.duration), 0);
+      }
     }
 
     function playGroup() {
@@ -595,10 +643,7 @@
           preceding?.();
           if (kind === 'in') setPending(node, false);
           if (duration === 0 || (node.inert && kind !== 'in')) { finish(); return; }
-          const base = node.style.transform;
-          const keyframes = kind === 'path' ? pathFrames(base, path)
-            : base ? frames.map(frame => frame.transform ? { ...frame, transform: `${base} ${frame.transform === 'none' ? '' : frame.transform}`.trim() } : frame) : frames;
-          effect = node.animate(keyframes, { duration, easing: 'ease-out' });
+          effect = node.animate(effectKeyframes(node, kind, frames, path), { duration, easing: 'ease-out' });
           effect.onfinish = finish;
         }
         runs.push({ cancel() {
@@ -1069,7 +1114,7 @@
     const api = {
       add, addAt, removeAt, replaceAt, moveAt, rebuild,
       goTo, next: () => goTo(current + 1), prev: () => goTo(current - 1),
-      advance, retreat, replay, stopPreview,
+      advance, retreat, replay, stopPreview, seekPreview,
       stepPreview() { if (options.embedded && previewing) advance(); },
       animationSchedule() {
         let offset = 0, click = 0;
