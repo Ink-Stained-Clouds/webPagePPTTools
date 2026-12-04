@@ -679,6 +679,97 @@
     $('#btnUndo').disabled = historyIndex <= 0;
     $('#btnRedo').disabled = historyIndex >= history.length - 1;
   }
+  const draftMessage = $('#draftMessage');
+  const restoreDraft = $('#btnRestoreDraft');
+  const discardDraft = $('#btnDiscardDraft');
+  const draftKey = 'slidekit-draft-v1:' + location.pathname;
+  let draftReady = false, cleanJSON, pendingDraft, storedDraft, draftTimer, dirty = false;
+  function warnBeforeExit(event) {
+    flushDraft();
+    event.preventDefault();
+    event.returnValue = '';
+  }
+  function updateDirty(json) {
+    dirty = json !== cleanJSON;
+    window[dirty ? 'addEventListener' : 'removeEventListener']('beforeunload', warnBeforeExit);
+  }
+  function flushDraft() {
+    clearTimeout(draftTimer);
+    if (!draftReady || pendingDraft) return;
+    try {
+      // Do not silently overwrite a draft changed in another tab.
+      if (localStorage.getItem(draftKey) !== storedDraft) {
+        draftMessage.textContent = '另一标签页已更新草稿；请导出当前工程。';
+        return;
+      }
+      if (!dirty) {
+        if (storedDraft !== null) localStorage.removeItem(draftKey);
+        storedDraft = null;
+        draftMessage.textContent = '无未导出改动';
+        return;
+      }
+      const record = JSON.stringify({ project: state.config, selected: state.selected, savedAt: Date.now() });
+      localStorage.setItem(draftKey, record);
+      storedDraft = record;
+      draftMessage.textContent = '草稿已保存到此浏览器 · 尚未导出';
+    } catch (_) {
+      draftMessage.textContent = '本地草稿保存失败（空间不足或存储受限）· 请导出工程';
+    }
+  }
+  function queueDraft(json) {
+    if (!draftReady) return;
+    updateDirty(json);
+    clearTimeout(draftTimer);
+    if (pendingDraft) return;
+    draftMessage.textContent = dirty ? '正在保存草稿…' : '无未导出改动';
+    draftTimer = setTimeout(flushDraft, 650);
+  }
+  function markExported() {
+    if (dirty) flushDraft(); // A browser download may be cancelled; keep the recovery copy.
+    cleanJSON = JSON.stringify(state.config);
+    updateDirty(cleanJSON);
+    if (!pendingDraft) draftMessage.textContent = '已发起导出 · 请确认下载完成';
+  }
+  function prepareDraft() {
+    cleanJSON = JSON.stringify(state.config);
+    draftReady = true;
+    try {
+      storedDraft = localStorage.getItem(draftKey);
+      if (storedDraft) {
+        const candidate = JSON.parse(storedDraft);
+        if (!Array.isArray(candidate?.project?.slides) || !candidate.project.slides.length ||
+          candidate.project.slides.some(s => !s || !Object.hasOwn(LAYOUT_META, s.type))) throw new Error('Invalid draft');
+        pendingDraft = candidate;
+        restoreDraft.hidden = discardDraft.hidden = false;
+        draftMessage.textContent = '有上次编辑的本地草稿。恢复或丢弃前，不会覆盖它。';
+        return;
+      }
+      draftMessage.textContent = '自动保存已开启';
+    } catch (_) { draftMessage.textContent = '不能读取本地草稿 · 请使用导出保存'; }
+  }
+  function closeDraftOffer() {
+    pendingDraft = null;
+    restoreDraft.hidden = discardDraft.hidden = true;
+  }
+  restoreDraft.addEventListener('click', () => {
+    if (!pendingDraft || (dirty && !confirm('恢复草稿会替换当前编辑内容。继续？'))) return;
+    const record = pendingDraft;
+    closeDraftOffer();
+    state.config = record.project;
+    state.selected = clamp(Number.isInteger(record.selected) ? record.selected : 0, 0, state.config.slides.length - 1);
+    applyGlobalSettings();
+    refreshAll();
+    selectSlide(state.selected);
+    queueDraft(JSON.stringify(state.config));
+  });
+  discardDraft.addEventListener('click', () => {
+    if (!pendingDraft || !confirm('永久丢弃上次保存的本地草稿？')) return;
+    closeDraftOffer();
+    flushDraft();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) flushDraft(); });
+  window.addEventListener('pagehide', () => { if (dirty) flushDraft(); });
+
   function checkpoint() {
     if (restoring) return;
     const json = JSON.stringify(state.config);
@@ -693,6 +784,7 @@
     }
     trimHistory();
     updateHistoryButtons();
+    queueDraft(json);
   }
   document.addEventListener('focusout', e => {
     if (history[historyIndex]?.field === e.target) history[historyIndex].field = null;
@@ -710,7 +802,7 @@
       applyGlobalSettings();
       refreshAll();
       selectSlide(state.selected);
-    } finally { restoring = false; updateHistoryButtons(); }
+    } finally { restoring = false; updateHistoryButtons(); queueDraft(JSON.stringify(state.config)); }
   }
   $('#btnUndo').addEventListener('click', () => stepHistory(-1));
   $('#btnRedo').addEventListener('click', () => stepHistory(1));
@@ -921,10 +1013,12 @@
 
   function exportJSON() {
     download((state.config.brand || 'deck') + '.slidekit.json', JSON.stringify(state.config, null, 2), 'application/json');
+    markExported();
   }
 
   function exportHTML() {
     download((state.config.brand || 'deck') + '.html', SlideKitPortable.build(state.config, SlideKitAssets), 'text/html');
+    markExported();
   }
 
   function importProject(file) {
@@ -1021,6 +1115,7 @@
     }
     refreshAll();
     selectSlide(0);
+    prepareDraft();
   }
   boot();
 
@@ -1032,6 +1127,9 @@
       stepHistory(e.key.toLowerCase() === 'y' || e.shiftKey ? 1 : -1);
       return;
     }
+    if (!e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey &&
+      /^Arrow(Left|Right|Up|Down)$/.test(e.key) && (e.target === document.body || e.target.closest('#skEditorPreview')) &&
+      canvasEditor.nudge(e.key, e.shiftKey)) e.preventDefault();
     if (e.key === 'Delete' && !canvasEditor.removeSelection()) removeSlide(state.selected);
   });
 })();

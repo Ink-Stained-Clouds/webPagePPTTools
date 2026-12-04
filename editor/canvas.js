@@ -53,13 +53,15 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     rebuildPanel();
     if (!box || toggle || !selectedIndices.has(index)) return;
     event.preventDefault();
+    host.tabIndex = -1;
+    host.focus({ preventScroll: true });
     const bounds = frame.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
     const entries = [...selectedIndices].map(i => {
       const node = frame.querySelector(`[data-object="${i}"]`);
       return { node, obj: slide.objects[i], initial: coordinates(node) };
     });
-    gesture = { id: event.pointerId, slide, entries, resize, bounds, x: event.clientX, y: event.clientY };
+    gesture = { id: event.pointerId, slide, entries, resize, bounds, frame, x: event.clientX, y: event.clientY };
     host.setPointerCapture(event.pointerId);
   });
   host.addEventListener('pointermove', event => {
@@ -67,8 +69,36 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (!g || event.pointerId !== g.id) return;
     const dx = (event.clientX - g.x) * 100 / g.bounds.width;
     const dy = (event.clientY - g.y) * 100 / g.bounds.height;
-    const movedX = clamp(dx, -Math.min(...g.entries.map(e => e.initial.x)), 100 - Math.max(...g.entries.map(e => e.initial.x + e.initial.w)));
-    const movedY = clamp(dy, -Math.min(...g.entries.map(e => e.initial.y)), 100 - Math.max(...g.entries.map(e => e.initial.y + e.initial.h)));
+    g.frame.querySelectorAll('.object-guide').forEach(node => node.remove());
+    function moveAxis(axis, size, delta, pixels) {
+      const min = Math.min(...g.entries.map(e => e.initial[axis]));
+      const max = Math.max(...g.entries.map(e => e.initial[axis] + e.initial[size]));
+      const base = clamp(delta, -min, 100 - max);
+      if (g.resize || event.altKey) return base;
+      const anchors = [0, 50, 100];
+      for (const node of g.frame.querySelectorAll('[data-object]')) {
+        if (selectedIndices.has(Number(node.dataset.object))) continue;
+        const r = coordinates(node);
+        anchors.push(r[axis], r[axis] + r[size] / 2, r[axis] + r[size]);
+      }
+      let match;
+      let distance = 6 * 100 / pixels;
+      for (const edge of [min, (min + max) / 2, max]) for (const anchor of anchors) {
+        const correction = anchor - edge - base;
+        const candidate = base + correction;
+        if (Math.abs(correction) < distance && candidate >= -min && candidate <= 100 - max) {
+          distance = Math.abs(correction); match = { anchor, candidate };
+        }
+      }
+      if (!match) return base;
+      const guide = document.createElement('span');
+      guide.className = `object-guide object-guide-${axis}`;
+      guide.style[axis === 'x' ? 'left' : 'top'] = `${match.anchor}%`;
+      g.frame.append(guide);
+      return match.candidate;
+    }
+    const movedX = moveAxis('x', 'w', dx, g.bounds.width);
+    const movedY = moveAxis('y', 'h', dy, g.bounds.height);
     for (const entry of g.entries) {
       const { x, y, w, h } = entry.initial;
       entry.draft = g.resize
@@ -81,6 +111,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const g = gesture;
     if (!g || g.id !== event.pointerId) return;
     gesture = null;
+    g.frame.querySelectorAll('.object-guide').forEach(node => node.remove());
     if (g.slide !== activeSlide()) return;
     if (event.type !== 'pointerup') { g.entries.forEach(e => position(e.node, e.initial)); return; }
     if (!g.entries.some(e => e.draft && Object.keys(e.initial).some(key => e.initial[key] !== e.draft[key]))) return;
@@ -274,5 +305,21 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     return true;
   }
-  return { mark, panel, removeSelection };
+  function nudge(key, fast) {
+    const slide = selection();
+    const frame = host.querySelector('.is-active .sk-canvas');
+    if (!slide || !frame || !selectedIndices.size || gesture) return false;
+    const axis = key === 'ArrowLeft' || key === 'ArrowRight' ? 'x' : 'y';
+    const size = axis === 'x' ? 'w' : 'h';
+    const entries = [...selectedIndices].map(i => ({ obj: slide.objects[i], rect: coordinates(frame.querySelector(`[data-object="${i}"]`)) }));
+    const step = (fast ? 10 : 1) * 100 / (axis === 'x' ? 1600 : 900);
+    const delta = clamp(key === 'ArrowLeft' || key === 'ArrowUp' ? -step : step,
+      -Math.min(...entries.map(e => e.rect[axis])), 100 - Math.max(...entries.map(e => e.rect[axis] + e.rect[size])));
+    if (delta) {
+      entries.forEach(({ obj, rect }) => { obj[axis] = Math.round((rect[axis] + delta) * 10000) / 10000; });
+      changed();
+    }
+    return true;
+  }
+  return { mark, panel, removeSelection, nudge };
 };
