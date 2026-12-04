@@ -69,6 +69,18 @@
     ['path', ['path', null]],
   ]);
 
+  function pathFrames(start, path) {
+    const from = start ? new DOMMatrix(start) : null;
+    const x = from?.m41 || 0, y = from?.m42 || 0;
+    if (!path.controls) return [{ transform: start || 'none' }, { transform: path.endpoint }];
+    const [ax, ay, bx, by] = path.controls;
+    return Array.from({ length: 49 }, (_, i) => {
+      const t = i / 48, u = 1 - t;
+      const cubic = (p0, p1, p2, p3) => u ** 3 * p0 + 3 * u ** 2 * t * p1 + 3 * u * t ** 2 * p2 + t ** 3 * p3;
+      return { offset: t, transform: `translate(${cubic(x, ax, bx, path.x)}px, ${cubic(y, ay, by, path.y)}px)` };
+    });
+  }
+
   function bindEntrance(node, item) {
     if (item.anim) {
       node.classList.add('sk-reveal');
@@ -530,8 +542,11 @@
         const start = Math.max(relativeStart, precedingOnNode ? precedingOnNode.start + precedingOnNode.duration : 0) + motionMs(spec.delayMs, 0);
         const transform = entranceTransforms.get(spec.anim) || entranceTransforms.get('up');
         const [kind, frames] = motionEffects.get(spec.anim) || ['in', [{ opacity: 0, transform }, { opacity: 1, transform: 'none' }]];
-        const endpoint = `translate(${clamp(Number(spec.pathX) || 0, -2000, 2000)}px, ${clamp(Number(spec.pathY) || 0, -2000, 2000)}px)`;
-        effects.push({ node, start, duration, kind, frames: frames || [{ transform: 'none' }, { transform: endpoint }], endpoint });
+        const coordinate = value => Number.isFinite(value) ? clamp(value, -2000, 2000) : 0;
+        const x = coordinate(spec.pathX), y = coordinate(spec.pathY);
+        const endpoint = `translate(${x}px, ${y}px)`;
+        const controls = Array.isArray(spec.pathControls) && spec.pathControls.length === 4 ? spec.pathControls.map(coordinate) : null;
+        effects.push({ node, start, duration, kind, frames, endpoint, path: { x, y, endpoint, controls } });
       }
       const editing = options.embedded && !previewing;
       restoreTimeline(complete && !editing ? groups.length : 0, editing);
@@ -562,7 +577,7 @@
     function playGroup() {
       const group = groups[played++];
       const finishOnNode = new Map();
-      for (const { node, start, duration, kind, frames, endpoint } of group.effects) {
+      for (const { node, start, duration, kind, frames, endpoint, path } of group.effects) {
         const timer = reducedMotion ? null : setTimeout(run, start);
         let effect;
         let finished = false;
@@ -581,7 +596,7 @@
           if (kind === 'in') setPending(node, false);
           if (duration === 0 || (node.inert && kind !== 'in')) { finish(); return; }
           const base = node.style.transform;
-          const keyframes = kind === 'path' ? [{ transform: base || 'none' }, { transform: endpoint }]
+          const keyframes = kind === 'path' ? pathFrames(base, path)
             : base ? frames.map(frame => frame.transform ? { ...frame, transform: `${base} ${frame.transform === 'none' ? '' : frame.transform}`.trim() } : frame) : frames;
           effect = node.animate(keyframes, { duration, easing: 'ease-out' });
           effect.onfinish = finish;

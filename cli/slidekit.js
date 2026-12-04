@@ -87,6 +87,10 @@ function validateConfig(config) {
     for (const key of ['pathX', 'pathY']) {
       if (item[key] != null && (!Number.isFinite(item[key]) || Math.abs(item[key]) > 2000)) err(`${at}.${key}`, '应为 -2000–2000 之间的像素值');
     }
+    if (item.pathControls != null && (!Array.isArray(item.pathControls) || item.pathControls.length !== 4 ||
+      !item.pathControls.every(value => Number.isFinite(value) && Math.abs(value) <= 2000))) {
+      err(`${at}.pathControls`, '应为四个 -2000–2000 的像素坐标：[x1,y1,x2,y2]');
+    }
     return true;
   }
   const masterIds = new Set();
@@ -199,7 +203,7 @@ function schemaText() {
 条目字段: anim:"${ANIMS.join('"|"')}"(入场动画), detail:{label,title,more:"段1||段2",note,srcUrl,srcLabel}(悬浮放大阅读)
   trigger:"click"|"with"|"after"（单击 / 与上一效果同时 / 在上一效果之后），durationMs、delayMs（0–60000 毫秒；默认 500、0）。
   应用于 cards/angles/steps/gallery 的 items、quote 的 paragraphs、split 的 pro/con、canvas 的 objects。anim:"none" 不参与计时。
-直线路径 anim:"path" 使用 pathX/pathY（像素，-2000 到 2000）。画布 scene3d 支持 shape:"box"|"sphere"|"cone"|"torus"、color、rx、ry、camera、wireframe。
+路径 anim:"path" 使用 pathX/pathY（像素，-2000 到 2000）；可选 pathControls:[x1,y1,x2,y2] 启用三次贝塞尔曲线。坐标相对于对象原始位置。画布 scene3d 支持 shape:"box"|"sphere"|"cone"|"torus"、color、rx、ry、camera、wireframe。
 画布对象可用 effects:[{anim,trigger,durationMs,delayMs,pathX,pathY,order}] 覆盖旧单效果字段。可选 order 为 1–9999 的全页顺序，未编号效果排在后面。
 画布的 group 为页内分组 ID。全局 masters:[{id,name,fill,objects}] 定义静态底层，画布页通过 masterId 引用。
 

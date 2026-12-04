@@ -209,7 +209,7 @@
     return fieldRow(label, input);
   }
 
-  const effectKeys = ['anim', 'trigger', 'durationMs', 'delayMs', 'pathX', 'pathY'];
+  const effectKeys = ['anim', 'trigger', 'durationMs', 'delayMs', 'pathX', 'pathY', 'pathControls'];
   function objectAnimations(obj, refresh) {
     const panel = el('details', 'animation-fields');
     panel.append(el('summary', null, '入场动画与计时'));
@@ -268,16 +268,104 @@
     const choices = ['', 'click', 'with', 'after'];
     const pathFields = el('div');
     pathFields.hidden = item.anim !== 'path';
-    for (const [key, label] of [['pathX', '横向位移（px）'], ['pathY', '纵向位移（px）']]) {
+    const controls = el('div', 'canvas-geometry');
+    const svg = tag => document.createElementNS('http://www.w3.org/2000/svg', tag);
+    const diagram = svg('svg');
+    diagram.classList.add('motion-path-preview');
+    diagram.setAttribute('viewBox', '0 0 240 100');
+    diagram.setAttribute('role', 'img');
+    diagram.setAttribute('aria-label', '从初始位置到终点的路径示意');
+    const line = svg('path');
+    const dots = Array.from({ length: 4 }, () => svg('circle'));
+    diagram.append(line, ...dots);
+    let mapping;
+    let drag;
+    function drawPath() {
+      const end = [item.pathX ?? 0, item.pathY ?? 0];
+      const points = [[0, 0], ...(Array.isArray(item.pathControls) && item.pathControls.length === 4 ? [item.pathControls.slice(0, 2), item.pathControls.slice(2, 4)] : []), end];
+      const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+      const left = Math.min(...xs), top = Math.min(...ys);
+      const w = Math.max(...xs) - left, h = Math.max(...ys) - top;
+      const scale = Math.min(214 / Math.max(w, 1), 76 / Math.max(h, 1));
+      mapping = drag?.mapping || { scale, x: 120 - (left + w / 2) * scale, y: 50 - (top + h / 2) * scale };
+      const placed = points.map(([x, y]) => [mapping.x + x * mapping.scale, mapping.y + y * mapping.scale]);
+      line.setAttribute('d', `M ${placed[0]} ${placed.length === 4 ? 'C' : 'L'} ${placed.slice(1).join(' ')}`);
+      dots.forEach((dot, i) => {
+        dot.style.display = placed[i] ? '' : 'none';
+        if (!placed[i]) return;
+        dot.setAttribute('cx', placed[i][0]); dot.setAttribute('cy', placed[i][1]);
+        dot.setAttribute('r', i === 0 ? '3' : '5');
+        dot.dataset.point = i;
+      });
+    }
+    function coordinate(value, label, save, key) {
       const input = el('input', 'sk-input');
-      Object.assign(input, { type: 'number', min: '-2000', max: '2000', step: 'any', value: item[key] ?? 0 });
+      Object.assign(input, { type: 'number', min: '-2000', max: '2000', step: 'any', value });
+      input.dataset.pathCoordinate = key;
       input.addEventListener('input', () => {
         if (!input.validity.valid) return;
-        item[key] = input.valueAsNumber || 0;
+        save(input.valueAsNumber || 0);
+        drawPath();
         onchange();
       });
-      pathFields.append(fieldRow(label, input));
+      return fieldRow(label, input);
     }
+    function renderControls() {
+      controls.replaceChildren();
+      if (Array.isArray(item.pathControls) && item.pathControls.length === 4) ['控制点 1 X', '控制点 1 Y', '控制点 2 X', '控制点 2 Y'].forEach((label, i) => {
+        controls.append(coordinate(item.pathControls[i], label, value => { item.pathControls[i] = value; }, i));
+      });
+      drawPath();
+    }
+    pathFields.append(fieldRow('路径形状', selectInput(item.pathControls ? 'curve' : 'line', ['line', 'curve'], { line: '直线', curve: '贝塞尔曲线' }, v => {
+      if (v === 'line') delete item.pathControls;
+      else item.pathControls = [Math.round((item.pathX || 0) / 3), Math.max(-2000, (item.pathY || 0) - 80), Math.round(2 * (item.pathX || 0) / 3), Math.max(-2000, (item.pathY || 0) - 80)];
+      renderControls(); onchange();
+    })));
+    for (const [key, label] of [['pathX', '横向位移（px）'], ['pathY', '纵向位移（px）']]) {
+      pathFields.append(coordinate(item[key] ?? 0, label, value => { item[key] = value; }, key));
+    }
+    pathFields.append(controls, diagram);
+    diagram.addEventListener('pointerdown', e => {
+      const i = Number(e.target.dataset.point);
+      if (e.button !== 0 || !i || drag) return;
+      drag = { i, pointer: e.pointerId, mapping, original: effectKeys.reduce((result, key) => {
+        if (key.startsWith('path') && item[key] != null) result[key] = Array.isArray(item[key]) ? [...item[key]] : item[key];
+        return result;
+      }, {}) };
+      diagram.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    diagram.addEventListener('pointermove', e => {
+      if (drag?.pointer !== e.pointerId) return;
+      const matrix = diagram.getScreenCTM();
+      if (!matrix) return;
+      const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+      const value = n => Math.round(clamp(n, -2000, 2000));
+      const x = value((point.x - mapping.x) / mapping.scale), y = value((point.y - mapping.y) / mapping.scale);
+      if (item.pathControls && drag.i < 3) item.pathControls.splice((drag.i - 1) * 2, 2, x, y);
+      else { item.pathX = x; item.pathY = y; }
+      drag.moved = true;
+      drawPath();
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) diagram.addEventListener(type, e => {
+      if (drag?.pointer !== e.pointerId) return;
+      const { moved, original } = drag;
+      drag = null;
+      if (!moved) return;
+      if (type === 'pointerup') {
+        pathFields.querySelectorAll('[data-path-coordinate]').forEach(input => {
+          const key = input.dataset.pathCoordinate;
+          input.value = item[key] ?? item.pathControls?.[key] ?? 0;
+        });
+        drawPath(); onchange();
+      } else {
+        for (const key of ['pathX', 'pathY', 'pathControls']) delete item[key];
+        Object.assign(item, original);
+        drawPath();
+      }
+    });
+    renderControls();
     details.append(
       fieldRow('动画效果', selectInput(item.anim || '', listed ? ANIMS.filter(Boolean) : ANIMS, ANIM_NAMES, v => { if (!v) delete item.anim; else item.anim = v; pathFields.hidden = v !== 'path'; onchange(); })),
       fieldRow('开始方式', selectInput(item.trigger ?? '', choices, names, v => { if (v) item.trigger = v; else delete item.trigger; onchange(); })),

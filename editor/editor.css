@@ -218,6 +218,11 @@ html[data-slidekit-theme="light"] .preview-hint { background: rgba(255, 255, 255
 .object-resize { position: absolute; right: 0; bottom: 0; width: 15px; height: 15px; background: #4b92ff; border: 2px solid white; cursor: nwse-resize; }
 .canvas-buttons, .canvas-geometry { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-block: 8px; }
 .canvas-help { color: var(--ed-muted); font-size: 12px; }
+.motion-path-preview { display: block; width: 100%; max-height: 120px; margin-block: 8px; background: var(--ed-bg); border: 1px solid var(--ed-line); border-radius: 8px; }
+.motion-path-preview path { fill: none; stroke: var(--ed-accent); stroke-width: 2; }
+.motion-path-preview circle { fill: var(--ed-accent-2); }
+.motion-path-preview circle:not([data-point="0"]) { cursor: grab; touch-action: none; }
+.motion-path-preview circle:not([data-point="0"]):active { cursor: grabbing; }
 
 /* 右栏 */
 .ed-right {
