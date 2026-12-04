@@ -48,6 +48,7 @@
           </div>
         </details>
         <button id="btnToggleSlides" class="ed-btn ed-pane-toggle" type="button" aria-controls="slidesPane" aria-expanded="true">页面</button>
+        <button id="btnTimeline" class="ed-btn ed-pane-toggle" type="button" aria-controls="animationTimeline" aria-expanded="false">动画时间轴</button>
         <button id="btnToggleProperties" class="ed-btn ed-pane-toggle" type="button" aria-controls="propertiesPane" aria-expanded="true">属性</button>
       </div>
     </header>
@@ -67,6 +68,7 @@
       <!-- 中：预览 -->
       <main class="ed-center">
         <div id="skEditorPreview" class="ed-preview-host"></div>
+        <section id="animationTimeline" aria-label="全页动画时间轴" hidden></section>
         <div class="preview-hint">滚轮 / 方向键翻页 · 点击空白下一页 · F 全屏</div>
       </main>
 

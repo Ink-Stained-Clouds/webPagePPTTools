@@ -224,6 +224,27 @@ html[data-slidekit-theme="light"] .preview-hint { background: rgba(255, 255, 255
 .motion-path-preview circle:not([data-point="0"]) { cursor: grab; touch-action: none; }
 .motion-path-preview circle:not([data-point="0"]):active { cursor: grabbing; }
 
+/* Animation schedule: sticky effect labels and a scrollable ruler. */
+#animationTimeline { min-width: 0; flex: 0 1 auto; max-height: min(32dvh, 270px); overflow: auto; border: 1px solid var(--ed-line); border-radius: 12px; background: var(--ed-panel); padding: 9px 12px; }
+.timeline-header, .timeline-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.timeline-header { justify-content: space-between; }
+.timeline-controls select { width: auto; padding: 3px 6px; }
+.timeline-scroll { overflow-x: auto; margin-top: 8px; }
+.timeline-grid { display: grid; grid-template-columns: clamp(110px, 14vw, 175px) var(--timeline-width); width: max-content; }
+.timeline-name { position: sticky; left: 0; z-index: 1; padding: 4px 8px; background: var(--ed-panel); border-block-end: 1px solid var(--ed-line); font-size: 11px; overflow-wrap: anywhere; }
+.timeline-name small { display: block; color: var(--ed-muted); }
+.timeline-ruler, .timeline-track { position: relative; border-block-end: 1px solid var(--ed-line); }
+.timeline-ruler span { position: absolute; top: 2px; font-size: 10px; color: var(--ed-muted); border-inline-start: 1px solid var(--ed-line); padding-inline-start: 3px; }
+.timeline-bar { position: absolute; top: 50%; transform: translateY(-50%); display: flex; height: 22px; border-radius: 4px; color: #101522; background: #75e6ff; }
+.timeline-emphasis { background: #ffcd78; }
+.timeline-out { background: #ff9dab; }
+.timeline-path { background: #b8abff; }
+.timeline-move, .timeline-edge { background: none; border: 0; color: inherit; touch-action: none; }
+.timeline-move { min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: inherit; font-size: 11px; line-height: 22px; padding-inline: 3px; }
+button.timeline-move { cursor: grab; }
+.timeline-edge { flex: 0 0 9px; border-inline-start: 2px solid #10152288; cursor: ew-resize; }
+.timeline-bar button:focus-visible { outline: 2px solid var(--ed-fg); outline-offset: 2px; }
+
 /* 右栏 */
 .ed-right {
   display: flex;

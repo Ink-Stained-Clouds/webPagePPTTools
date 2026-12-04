@@ -546,7 +546,7 @@
         const x = coordinate(spec.pathX), y = coordinate(spec.pathY);
         const endpoint = `translate(${x}px, ${y}px)`;
         const controls = Array.isArray(spec.pathControls) && spec.pathControls.length === 4 ? spec.pathControls.map(coordinate) : null;
-        effects.push({ node, start, duration, kind, frames, endpoint, path: { x, y, endpoint, controls } });
+        effects.push({ node, spec, start, duration, kind, frames, endpoint, path: { x, y, endpoint, controls } });
       }
       const editing = options.embedded && !previewing;
       restoreTimeline(complete && !editing ? groups.length : 0, editing);
@@ -1071,6 +1071,26 @@
       goTo, next: () => goTo(current + 1), prev: () => goTo(current - 1),
       advance, retreat, replay, stopPreview,
       stepPreview() { if (options.embedded && previewing) advance(); },
+      animationSchedule() {
+        let offset = 0, click = 0;
+        const slide = slides[current];
+        if (slide !== timelineSlide || !slide) return [];
+        return groups.flatMap((group, index) => {
+          if (group.click) click++;
+          const rows = group.effects.map(({ node, spec, start, duration, kind }) => {
+            const objectIndex = node.dataset.object == null ? null : Number(node.dataset.object);
+            const obj = slide.config.objects?.[objectIndex];
+            return {
+              objectIndex, effectIndex: Array.isArray(obj?.effects) ? obj.effects.indexOf(spec) : null,
+              label: obj ? (obj.label || obj.text || obj.alt || '') : node.querySelector('h3')?.textContent || node.textContent,
+              anim: spec.anim || 'up', kind, group: index, click, start: offset + start, duration,
+              delay: motionMs(spec.delayMs, 0), trigger: spec.trigger || 'with',
+            };
+          });
+          offset += group.effects.reduce((end, e) => Math.max(end, e.start + e.duration), 0);
+          return rows;
+        });
+      },
       addAll: list => list.map(add),
       get current() { return current; },
       get count() { return slides.length; },

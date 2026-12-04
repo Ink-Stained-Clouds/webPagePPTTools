@@ -715,6 +715,112 @@
   $('#btnUndo').addEventListener('click', () => stepHistory(-1));
   $('#btnRedo').addEventListener('click', () => stepHistory(1));
 
+  const timeline = $('#animationTimeline');
+  let timelineZoom = 120;
+  let timelineDrag;
+  function renderAnimationTimeline() {
+    if (timeline.hidden) return;
+    timelineDrag = null;
+    const offset = timeline.querySelector('.timeline-scroll')?.scrollLeft || 0;
+    const rows = deck.animationSchedule();
+    const slide = state.config.slides[state.selected];
+    const header = el('div', 'timeline-header');
+    const title = el('strong', null, '全页动画时间轴');
+    const zoom = selectInput(String(timelineZoom), ['60', '120', '240'], { 60: '缩小', 120: '正常', 240: '放大' }, v => { timelineZoom = Number(v); renderAnimationTimeline(); });
+    zoom.setAttribute('aria-label', '时间轴缩放');
+    const controls = el('div', 'timeline-controls');
+    for (const [label, run] of [['试播', () => deck.replay()], ['下一组', () => deck.stepPreview()], ['结束', () => deck.stopPreview()]]) {
+      const btn = el('button', 'btn-mini', label);
+      btn.type = 'button'; btn.addEventListener('click', run); controls.append(btn);
+    }
+    controls.append(zoom);
+    header.append(title, controls);
+    const help = el('p', 'canvas-help', rows.length ? '拖动色条调延迟，拖右边缘调时长。聚焦后也可用方向键，每次 50 毫秒。单击组之间不计等待时间。' : '本页还没有可编排的效果。选中画布对象后，可在右栏添加动画。');
+    timeline.replaceChildren(header, help);
+    if (!rows.length) return;
+    const scroller = el('div', 'timeline-scroll');
+    const grid = el('div', 'timeline-grid');
+    const end = rows.reduce((max, row) => Math.max(max, row.start + row.duration), 0);
+    const endSeconds = Math.max(4, Math.ceil(end / 1000));
+    // Bound the scrollable width for unusually long imported presentations.
+    const scale = Math.min(timelineZoom, 100000 / endSeconds) / 1000;
+    const tickStep = Math.max(1, Math.ceil(endSeconds / 120));
+    grid.style.setProperty('--timeline-width', `${endSeconds * 1000 * scale + 28}px`);
+    const ruler = el('div', 'timeline-ruler');
+    for (let sec = 0; sec <= endSeconds; sec += tickStep) {
+      const tick = el('span', null, `${sec}s`);
+      tick.style.left = `${sec * 1000 * scale}px`; ruler.append(tick);
+    }
+    grid.append(el('div', 'timeline-name', '效果 / 触发'), ruler);
+    rows.forEach((row, index) => {
+      const object = row.objectIndex == null ? null : slide?.objects?.[row.objectIndex];
+      const spec = row.effectIndex == null ? object : object?.effects?.[row.effectIndex];
+      const name = ANIM_NAMES[row.anim] || row.anim;
+      const label = el('div', 'timeline-name', `${index + 1}. ${String(row.label || '').trim().slice(0, 20) || (object ? `对象 ${row.objectIndex + 1}` : '版式条目')} · ${name}`);
+      label.append(el('small', null, row.click ? `单击 ${row.click}` : '进入页面'));
+      const track = el('div', 'timeline-track');
+      const bar = el('div', `timeline-bar timeline-${row.kind}`);
+      bar.style.left = `${row.start * scale}px`;
+      bar.style.width = `${Math.max(22, row.duration * scale)}px`;
+      const body = el(spec ? 'button' : 'span', 'timeline-move', name.split(' · ').at(-1));
+      bar.append(body);
+      track.append(bar);
+      grid.append(label, track);
+      if (!spec) return;
+      const edge = el('button', 'timeline-edge');
+      bar.append(edge);
+      function wire(handle, key, original, action) {
+        handle.type = 'button';
+        handle.setAttribute('aria-label', `效果 ${index + 1} ${action}`);
+        handle.title = `${action}：${original} 毫秒`;
+        function commit(value, refocus = false) {
+          if (value !== original) {
+            spec[key] = value;
+            refreshPreviewOnly();
+            buildPanel();
+            if (refocus) timeline.querySelector(`[aria-label="效果 ${index + 1} ${action}"]`)?.focus({ preventScroll: true });
+          }
+        }
+        handle.addEventListener('keydown', event => {
+          if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+          event.preventDefault();
+          commit(clamp(original + (event.key === 'ArrowRight' ? 50 : -50), 0, 60000), true);
+        });
+        handle.addEventListener('pointerdown', event => {
+          if (event.button !== 0 || timelineDrag) return;
+          timelineDrag = { handle, id: event.pointerId, x: event.clientX, value: original };
+          handle.setPointerCapture(event.pointerId);
+        });
+        handle.addEventListener('pointermove', event => {
+          if (timelineDrag?.handle !== handle || timelineDrag.id !== event.pointerId) return;
+          const delta = event.clientX - timelineDrag.x;
+          timelineDrag.value = clamp(original + Math.round(delta / scale / 50) * 50, 0, 60000);
+          if (key === 'delayMs') bar.style.left = `${(row.start + timelineDrag.value - original) * scale}px`;
+          else bar.style.width = `${Math.max(22, timelineDrag.value * scale)}px`;
+          help.textContent = `${action}：${timelineDrag.value} 毫秒`;
+        });
+        for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) handle.addEventListener(type, event => {
+          if (timelineDrag?.handle !== handle || timelineDrag.id !== event.pointerId) return;
+          const { value } = timelineDrag;
+          timelineDrag = null;
+          if (type === 'pointerup' && value !== original) commit(value);
+          else renderAnimationTimeline();
+        });
+      }
+      wire(body, 'delayMs', row.delay, '延迟');
+      wire(edge, 'durationMs', row.duration, '时长');
+    });
+    scroller.append(grid);
+    timeline.append(scroller);
+    scroller.scrollLeft = offset;
+  }
+  $('#btnTimeline').addEventListener('click', event => {
+    timeline.hidden = !timeline.hidden;
+    timelineDrag = null;
+    event.currentTarget.setAttribute('aria-expanded', String(!timeline.hidden));
+    renderAnimationTimeline();
+  });
+
   function refreshPreviewOnly() {
     checkpoint();
     editorSyncing = true;
@@ -723,6 +829,7 @@
     deck.setOption('transition', state.config.transition);
     canvasEditor.mark();
     editorSyncing = false;
+    renderAnimationTimeline();
   }
   function refreshAll() {
     refreshPreviewOnly();
@@ -735,6 +842,7 @@
     if (!fromPreview) deck.show(state.selected);
     renderThumbs();
     buildPanel();
+    renderAnimationTimeline();
     $$('#thumbs .thumb-item').forEach(t => t.classList.toggle('active', Number(t.dataset.index) === state.selected));
   }
 
