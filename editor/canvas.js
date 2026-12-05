@@ -85,6 +85,14 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (event.target.closest('.canvas-inline-text')) event.stopPropagation();
   }, { capture: true, passive: true });
   host.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && gesture?.outline) {
+      event.preventDefault();
+      event.stopPropagation();
+      const { frame, id } = gesture;
+      finish({ pointerId: id, type: 'pointercancel' });
+      if (frame.hasPointerCapture(id)) frame.releasePointerCapture(id);
+      return;
+    }
     if (event.key !== 'F2' || textEdit || selectedIndices.size !== 1 || event.altKey || event.ctrlKey || event.metaKey) return;
     const box = host.querySelector(`.is-active .sk-object-text[data-object="${selected}"]`);
     if (box) { event.preventDefault(); startTextEdit(box); }
@@ -100,17 +108,35 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const slide = selection();
     if (!frame || !slide) return;
     const box = event.target.closest('.sk-object[data-object]');
+    const bounds = frame.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    if (!box) {
+      event.preventDefault();
+      host.tabIndex = -1;
+      host.focus({ preventScroll: true });
+      const outline = document.createElement('span');
+      outline.className = 'object-marquee';
+      outline.setAttribute('aria-hidden', 'true');
+      outline.hidden = true;
+      frame.append(outline);
+      const candidates = [...frame.querySelectorAll('[data-object]')].filter(node => !node.inert).map(node => {
+        const r = node.getBoundingClientRect();
+        return { index: Number(node.dataset.object), x: r.left - bounds.left, y: r.top - bounds.top, w: r.width, h: r.height };
+      });
+      gesture = { id: event.pointerId, slide, frame, bounds, x: event.clientX, y: event.clientY, outline, candidates,
+        original: new Set(selectedIndices), primary: selected, append: event.shiftKey };
+      frame.setPointerCapture(event.pointerId);
+      return;
+    }
     const resize = event.target.matches('.object-resize');
     const index = box ? Number(box.dataset.object) : -1;
     const toggle = event.shiftKey || event.ctrlKey || event.metaKey;
     if (toggle || !selectedIndices.has(index)) choose(slide, index, toggle && index >= 0);
     rebuildPanel();
-    if (!box || toggle || !selectedIndices.has(index)) return;
+    if (toggle || !selectedIndices.has(index)) return;
     event.preventDefault();
     host.tabIndex = -1;
     host.focus({ preventScroll: true });
-    const bounds = frame.getBoundingClientRect();
-    if (!bounds.width || !bounds.height) return;
     const entries = [...selectedIndices].map(i => {
       const node = frame.querySelector(`[data-object="${i}"]`);
       return { node, obj: slide.objects[i], initial: coordinates(node) };
@@ -121,6 +147,24 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   host.addEventListener('pointermove', event => {
     const g = gesture;
     if (!g || event.pointerId !== g.id) return;
+    if (g.outline) {
+      if (g.outline.hidden && Math.hypot(event.clientX - g.x, event.clientY - g.y) < 4) return;
+      const x = clamp(event.clientX - g.bounds.left, 0, g.bounds.width);
+      const y = clamp(event.clientY - g.bounds.top, 0, g.bounds.height);
+      const x0 = g.x - g.bounds.left, y0 = g.y - g.bounds.top;
+      const left = Math.min(x, x0), right = Math.max(x, x0);
+      const top = Math.min(y, y0), bottom = Math.max(y, y0);
+      Object.assign(g.outline.style, { left: `${100 * left / g.bounds.width}%`, top: `${100 * top / g.bounds.height}%`,
+        width: `${100 * (right - left) / g.bounds.width}%`, height: `${100 * (bottom - top) / g.bounds.height}%` });
+      g.outline.hidden = false;
+      const hits = new Set(g.candidates.filter(r => r.x < right && r.x + r.w > left && r.y < bottom && r.y + r.h > top).map(r => r.index));
+      const hitGroups = new Set([...hits].map(i => g.slide.objects[i]?.group).filter(Boolean));
+      selectedIndices = g.append ? new Set(g.original) : new Set();
+      g.slide.objects.forEach((obj, i) => { if (hits.has(i) || hitGroups.has(obj.group)) selectedIndices.add(i); });
+      selected = selectedIndices.has(g.primary) ? g.primary : ([...selectedIndices].at(-1) ?? -1);
+      mark();
+      return;
+    }
     const dx = (event.clientX - g.x) * 100 / g.bounds.width;
     const dy = (event.clientY - g.y) * 100 / g.bounds.height;
     g.frame.querySelectorAll('.object-guide').forEach(node => node.remove());
@@ -165,6 +209,17 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const g = gesture;
     if (!g || g.id !== event.pointerId) return;
     gesture = null;
+    if (g.outline) {
+      const moved = !g.outline.hidden;
+      g.outline.remove();
+      if (g.slide !== activeSlide()) return;
+      if (event.type !== 'pointerup') {
+        selectedIndices = g.original;
+        selected = g.primary;
+      } else if (!moved && !g.append) choose(g.slide, -1);
+      rebuildPanel();
+      return;
+    }
     g.frame.querySelectorAll('.object-guide').forEach(node => node.remove());
     if (g.slide !== activeSlide()) return;
     if (event.type !== 'pointerup') { g.entries.forEach(e => position(e.node, e.initial)); return; }
