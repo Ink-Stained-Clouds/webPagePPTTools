@@ -150,6 +150,7 @@ function validateConfig(config) {
     if (s.transition != null && !TRANSITIONS.includes(s.transition)) warn(at + '.transition', `未知切换动画 "${s.transition}"`);
     if (s.transitionMs != null && (!Number.isFinite(s.transitionMs) || s.transitionMs < 0 || s.transitionMs > 60000)) err(`${at}.transitionMs`, '应为 0–60000 之间的毫秒数');
 
+    if (s.notes != null && typeof s.notes !== 'string') err(`${at}.notes`, '演讲者备注应为文字');
     if (s.advanceMs != null && !validAutoDelay(s.advanceMs)) err(`${at}.advanceMs`, '应为 100–600000 之间的毫秒数');
     const hasTitleish = s.title || s.grad || s.cn || s.en || s.html || (s.items && s.items.length) || s.paragraphs || s.pro || s.type === 'canvas';
     if (!hasTitleish && s.type !== 'thankyou') warn(at, '没有任何标题/内容字段，页面上将只有空白骨架');
@@ -213,7 +214,7 @@ function schemaText() {
 
 自动放映（可选）: autoplay:{slideDelayMs:3500,stepDelayMs:700,loop:false}；单页可用 advanceMs 覆盖停留时长。间隔为 100–600000 毫秒；停留从最后一组动画结束后计算。
 
-每页通用字段: kicker(眉题), title 或 grad:{before,text,after}(渐变标题), source(底部来源行), transition(本页覆盖全局), transitionMs(切换时长，0–60000 毫秒)
+每页通用字段: notes(纯文本演讲者备注), kicker(眉题), title 或 grad:{before,text,after}(渐变标题), source(底部来源行), transition(本页覆盖全局), transitionMs(切换时长，0–60000 毫秒)
 条目字段: anim:"${ANIMS.join('"|"')}"(入场动画), detail:{label,title,more:"段1||段2",note,srcUrl,srcLabel}(悬浮放大阅读)
   trigger:"click"|"with"|"after"（单击 / 与上一效果同时 / 在上一效果之后），durationMs、delayMs（0–60000 毫秒；默认 500、0）。
   应用于 cards/angles/steps/gallery 的 items、quote 的 paragraphs、split 的 pro/con、canvas 的 objects。anim:"none" 不参与计时。

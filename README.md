@@ -149,6 +149,12 @@ CLI 和浏览器 API 都接受同一份画布配置：
 
 全局配置使用 `autoplay: { slideDelayMs: 3500, stepDelayMs: 700, loop: true }`，单页可设 `advanceMs`。设置会写入工程 JSON 和离线 HTML。
 
+### 演讲者视图
+
+在编辑器右侧「演讲者备注」填写提词。放映时点右下角「演讲者视图」，在独立窗口查看当前页和下一页标题、动画进度、备注与计时。用该窗口的按钮或方向键可以控制放映，计时可单独重置。将放映窗口放到观众屏幕，将演讲者窗口留在自己的屏幕；浏览器需允许弹窗。
+
+备注不会显示在放映画面，但会保存在工程 JSON 和单文件 HTML 的 `notes` 字段中。**分享文件前请移除不应公开的备注**；演讲者窗口不提供访问控制。
+
 ### 手动操作
 
 | 操作 | 方式 |
@@ -258,6 +264,7 @@ node test/timeline.js
 node test/draft-and-snap.js
 node test/playhead.js
 node test/autoplay.js
+node test/presenter.js
 ```
 
 修改播放器或编辑器源码后，运行 `node cli/pack-editor.js` 更新浏览器用的 `editor/assets.generated.js`。`node cli/pack-editor.js --check` 可检查生成文件是否同步。

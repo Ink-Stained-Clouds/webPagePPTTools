@@ -1178,6 +1178,7 @@
       add, addAt, removeAt, replaceAt, moveAt, rebuild,
       goTo, next: () => goTo(current + 1), prev: () => goTo(current - 1),
       advance, retreat, replay, stopPreview, seekPreview,
+      presentationState() { return { index: current, count: slides.length, group: played, groups: groups.length }; },
       stepPreview() { if (options.embedded && previewing) advance(); },
       animationSchedule() {
         let offset = 0, click = 0;

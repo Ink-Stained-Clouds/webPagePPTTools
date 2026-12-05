@@ -9,6 +9,85 @@
   const bootstrap = () => code(`(${installPortable.toString()})(window);`);
   const getProject = doc => JSON.parse(doc.getElementById(dataId).textContent);
 
+  let popup;
+  function closePresenter() {
+    if (popup && !popup.closed) popup.close();
+    popup = null;
+  }
+  function presenter(deck, config) {
+    root.addEventListener('pagehide', closePresenter);
+    return function openPresenter() {
+      if (popup && !popup.closed) { popup.focus(); return; }
+      popup = root.open('', '_blank', 'popup,width=920,height=680');
+      if (!popup) { root.alert('无法打开演讲者视图，请允许弹窗后重试。'); return; }
+      const view = popup;
+      const doc = view.document;
+      doc.title = 'SlideKit · 演讲者视图';
+      doc.documentElement.lang = 'zh-CN';
+      const css = doc.createElement('style');
+      css.textContent = `*{box-sizing:border-box}body{margin:0;padding:clamp(16px,4vw,36px);font:16px/1.55 system-ui,sans-serif;background:#101825;color:#edf4ff}main{max-width:960px;margin:auto}header,nav{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}h1{margin:0;font-size:1.4rem}h2{margin:0 0 8px;font-size:.85rem;color:#9fb6d2}p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.pages{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}section{padding:16px;border-radius:12px;border:1px solid #38506c;background:#19283a}.page-title{font-size:1.15rem;font-weight:700}.notes{min-height:180px;margin-bottom:16px;font-size:1.1rem}button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #53759c;background:#243a53;color:inherit;cursor:pointer}button:focus-visible{outline:2px solid #8bddff}time{font:700 1.2rem ui-monospace,monospace;color:#8bddff}@media(max-width:480px){.pages{grid-template-columns:1fr}}`;
+      doc.head.append(css);
+      function el(tag, text, className) {
+        const node = doc.createElement(tag);
+        if (text) node.textContent = text;
+        if (className) node.className = className;
+        return node;
+      }
+      const main = el('main');
+      const header = el('header');
+      const clock = el('time', '00:00:00');
+      clock.setAttribute('aria-label', '演讲用时');
+      header.append(el('h1', '演讲者视图'), clock);
+      const pages = el('div', null, 'pages');
+      const currentBox = el('section'); const nextBox = el('section');
+      const current = el('p', null, 'page-title'); const next = el('p', null, 'page-title');
+      const steps = el('p');
+      currentBox.append(el('h2', '当前页'), current, steps);
+      nextBox.append(el('h2', '下一页'), next);
+      pages.append(currentBox, nextBox);
+      const notesBox = el('section', null, 'notes');
+      const notes = el('p');
+      notesBox.append(el('h2', '演讲者备注'), notes);
+      const actions = el('nav');
+      actions.setAttribute('aria-label', '放映控制');
+      function action(text, run) {
+        const btn = el('button', text);
+        btn.type = 'button';
+        btn.addEventListener('click', () => { run(); update(); });
+        actions.append(btn);
+      }
+      let started = Date.now();
+      action('上一步', deck.retreat); action('下一步', deck.advance);
+      action('重置计时', () => { started = Date.now(); });
+      main.append(header, pages, notesBox, actions);
+      doc.body.replaceChildren(main);
+      function label(slide, index) {
+        const heading = slide.title || slide.cn || slide.en || (slide.grad && [slide.grad.before, slide.grad.text, slide.grad.after].join('')) || slide.kicker || '未命名';
+        return `${index + 1} · ${heading}`;
+      }
+      function update() {
+        const { index, count, group, groups } = deck.presentationState();
+        const slide = config.slides[index];
+        if (!slide) return;
+        current.textContent = label(slide, index);
+        next.textContent = index + 1 < count ? label(config.slides[index + 1], index + 1) : '已到末页';
+        steps.textContent = `${index + 1} / ${count} 页 · 动画 ${group} / ${groups} 组`;
+        notes.textContent = slide.notes || '本页没有备注。';
+        const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
+        clock.textContent = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
+      }
+      doc.addEventListener('keydown', event => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (['ArrowRight', 'ArrowDown', 'PageDown'].includes(event.key) || (event.key === ' ' && event.target === doc.body)) deck.advance();
+        else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key)) deck.retreat();
+        else return;
+        event.preventDefault(); update();
+      });
+      view.setInterval(update, 250);
+      update(); view.focus();
+    };
+  }
+
   function build(config, assets, { edit = false, start = 0 } = {}) {
     const data = `<script type="application/json" id="${dataId}">${encode(config)}</script>`;
     const resources = `<script type="application/json" id="slidekit-assets">${encode(assets)}</script>`;
@@ -26,13 +105,15 @@
       const deck = SlideKit.render(config);
       const start = ${Number.isSafeInteger(start) ? start : 0};
       if (start > 0) deck.goTo(start);
+      document.getElementById('sk-presenter').addEventListener('click', SlideKitPortable.presenter(deck, config));
       document.getElementById('sk-edit-project').addEventListener('click', () => {
+        SlideKitPortable.closePresenter();
         const html = SlideKitPortable.build(config, SlideKitAssets, { edit: true });
         document.open(); document.write(html); document.close();
       });
     })();`;
-    const editButton = '<button type="button" id="sk-edit-project">编辑工程</button>';
-    const editStyle = '#sk-edit-project{position:fixed;right:16px;bottom:16px;z-index:115;padding:8px 12px;border:1px solid var(--sk-line);border-radius:8px;background:var(--sk-bg);color:var(--sk-fg);cursor:pointer}@media print{#sk-edit-project{display:none}}';
+    const editButton = '<div class="sk-project-actions"><button type="button" id="sk-presenter">演讲者视图</button><button type="button" id="sk-edit-project">编辑工程</button></div>';
+    const editStyle = '.sk-project-actions{position:fixed;right:16px;bottom:16px;z-index:115;display:flex;gap:6px}.sk-project-actions button{padding:8px 12px;border:1px solid var(--sk-line);border-radius:8px;background:var(--sk-bg);color:var(--sk-fg);cursor:pointer}@media(max-width:700px){.sk-project-actions{bottom:63px}}@media print{.sk-project-actions{display:none}}';
     return makeDocument(style(assets.css + '\n' + editStyle), editButton + data + resources + bootstrap() + initAssets +
       (config.background === 'fluid' && assets.ink && assets.fluid ? code(assets.ink) + code(assets.fluid) : '') + sceneRuntime + code(assets.core) + code(init));
   }
@@ -42,7 +123,7 @@
     if (!match) throw new Error('不是包含工程数据的 SlideKit HTML 文件');
     return JSON.parse(match[1]);
   }
-  const api = { build, getProject, readHTML };
+  const api = { build, getProject, readHTML, presenter, closePresenter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SlideKitPortable = api;
 })(typeof window !== 'undefined' ? window : null);

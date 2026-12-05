@@ -539,6 +539,13 @@
       v => { if (!v) delete spec.transition; else spec.transition = v; refreshPreviewOnly(); })));
     panelEl.append(timing(spec, 'transitionMs', '切换时长（毫秒）', '跟随效果默认时长', refreshPreviewOnly));
     if (state.config.autoplay) panelEl.append(timing(spec, 'advanceMs', '自动换页停留（毫秒）', '跟随全局', refreshPreviewOnly, 100, 600000));
+    const speaking = el('details', 'canvas-masters');
+    speaking.append(el('summary', null, '演讲者备注'));
+    speaking.append(fieldRow('本页备注', textArea(spec.notes, '提词、讲解重点或时间提示', value => {
+      if (value) spec.notes = value; else delete spec.notes;
+      checkpoint();
+    }, 4)));
+    panelEl.append(speaking);
     const tryMotion = el('button', 'btn-mini', '试播本页动画');
     const stepMotion = el('button', 'btn-mini', '下一步');
     const endMotion = el('button', 'btn-mini', '结束试播');
