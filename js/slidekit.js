@@ -480,7 +480,11 @@
     printBtn.type = 'button';
     printBtn.title = '打印 / 导出 PDF (Ctrl+P)';
     printBtn.addEventListener('click', () => global.print());
-    toolbar.append(fsBtn, printBtn);
+    const autoBtn = el('button', 'sk-tool-btn');
+    autoBtn.type = 'button';
+    autoBtn.hidden = options.embedded || !options.autoplay;
+    autoBtn.addEventListener('click', toggleAutoplay);
+    toolbar.append(fsBtn, printBtn, autoBtn);
     host.append(toolbar);
 
     const fsTarget = options.fullscreenTarget || document.documentElement;
@@ -653,10 +657,66 @@
       }
     }
 
+    const autoplay = options.embedded ? null : options.autoplay;
+    let autoRunning = !!autoplay, autoTimer, autoUntil = 0, autoRemaining = null;
+    const autoDelay = (value, fallback) => Number.isFinite(value) ? clamp(value, 100, 600000) : fallback;
+    const groupDuration = group => reducedMotion ? 0 : group.effects.reduce((end, e) => Math.max(end, e.start + e.duration), 0);
+    function updateAutoButton() {
+      autoBtn.textContent = autoRunning ? '暂停自动放映' : '继续自动放映';
+      autoBtn.setAttribute('aria-pressed', String(autoRunning));
+    }
+    updateAutoButton();
+    function suspendAuto() {
+      if (autoTimer != null) autoRemaining = Math.max(0, autoUntil - performance.now());
+      clearTimeout(autoTimer);
+      autoTimer = null;
+    }
+    function scheduleAuto(duration = 0, reset = true) {
+      if (!autoplay || !slides[current]) return;
+      if (reset) {
+        clearTimeout(autoTimer);
+        autoTimer = null;
+        autoRemaining = duration + (played < groups.length ? autoDelay(autoplay.stepDelayMs, 700) :
+          autoDelay(slides[current].config.advanceMs, autoDelay(autoplay.slideDelayMs, 3500)));
+      }
+      if (!autoRunning || document.hidden || autoTimer != null || autoRemaining == null) return;
+      autoUntil = performance.now() + autoRemaining;
+      autoTimer = setTimeout(() => {
+        autoTimer = null;
+        if (!autoRunning || document.hidden) {
+          autoRemaining = Math.max(0, autoUntil - performance.now());
+          return;
+        }
+        autoRemaining = null;
+        if (played < groups.length || current < slides.length - 1) advance();
+        else if (autoplay.loop === true) {
+          if (slides.length === 1) { replay(); }
+          else goTo(0);
+        } else {
+          autoRunning = false;
+          updateAutoButton();
+        }
+      }, autoRemaining);
+    }
+    function toggleAutoplay() {
+      if (!autoplay) return;
+      autoRunning = !autoRunning;
+      updateAutoButton();
+      if (!autoRunning) suspendAuto();
+      else if (autoRemaining != null) scheduleAuto(0, false);
+      else if (current === slides.length - 1 && played === groups.length) {
+        if (slides.length === 1) replay(); else goTo(0);
+      } else scheduleAuto();
+    }
+    if (autoplay) document.addEventListener('visibilitychange', () => {
+      if (document.hidden) suspendAuto(); else scheduleAuto(0, false);
+    });
+
     function advance() {
       if (played < groups.length) {
         if (runs.length) settleTimeline();
         playGroup();
+        scheduleAuto(groupDuration(groups[played - 1]));
       }
       else if (options.embedded && previewing) stopPreview();
       else if (current < slides.length - 1) goTo(current + 1);
@@ -667,6 +727,7 @@
       if (played > firstClick) {
         played--;
         settleTimeline();
+        scheduleAuto();
       } else if (options.embedded && previewing) stopPreview();
       else if (current > 0) goTo(current - 1, true);
     }
@@ -677,6 +738,7 @@
       previewing = !!options.embedded;
       playTransition(slide);
       resetTimeline(slide);
+      scheduleAuto(played ? groupDuration(groups[played - 1]) : 0);
     }
 
     function stopPreview() {
@@ -715,6 +777,7 @@
       if (timelineSlide !== slides[current]) {
         if (options.embedded) previewing = false;
         resetTimeline(slides[current], complete);
+        scheduleAuto(!complete && played ? groupDuration(groups[played - 1]) : 0);
       }
       const progress = slides.length > 1 ? current / (slides.length - 1) : 1;
       document.documentElement.style.setProperty('--sk-scroll-progress', progress.toFixed(3));

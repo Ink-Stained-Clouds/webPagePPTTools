@@ -198,9 +198,9 @@
     return box;
   }
 
-  function timing(item, key, label, placeholder, onchange) {
+  function timing(item, key, label, placeholder, onchange, min = 0, max = 60000) {
     const input = el('input', 'sk-input');
-    Object.assign(input, { type: 'number', min: '0', max: '60000', step: 'any', value: item[key] ?? '', placeholder });
+    Object.assign(input, { type: 'number', min, max, step: 'any', value: item[key] ?? '', placeholder });
     input.addEventListener('input', () => {
       if (!input.validity.valid) return;
       if (input.value === '') delete item[key]; else item[key] = input.valueAsNumber;
@@ -538,6 +538,7 @@
     panelEl.append(fieldRow('本页切换', selectInput(spec.transition ?? '', ['', ...TRANSITIONS], { ...TRANS_NAMES, '': '跟随全局' },
       v => { if (!v) delete spec.transition; else spec.transition = v; refreshPreviewOnly(); })));
     panelEl.append(timing(spec, 'transitionMs', '切换时长（毫秒）', '跟随效果默认时长', refreshPreviewOnly));
+    if (state.config.autoplay) panelEl.append(timing(spec, 'advanceMs', '自动换页停留（毫秒）', '跟随全局', refreshPreviewOnly, 100, 600000));
     const tryMotion = el('button', 'btn-mini', '试播本页动画');
     const stepMotion = el('button', 'btn-mini', '下一步');
     const endMotion = el('button', 'btn-mini', '结束试播');
@@ -1050,6 +1051,32 @@
       deck.setOption('transition', v);
       checkpoint();
     })));
+    const auto = el('details', 'ed-autoplay');
+    auto.append(el('summary', null, '自动放映'));
+    const enabled = el('input');
+    enabled.type = 'checkbox';
+    enabled.checked = !!state.config.autoplay;
+    const settings = el('div');
+    function renderAutoOptions() {
+      settings.replaceChildren();
+      const config = state.config.autoplay;
+      if (!config) return;
+      settings.append(timing(config, 'slideDelayMs', '默认每页停留（毫秒）', '3500', checkpoint, 100, 600000),
+        timing(config, 'stepDelayMs', '单击动画组间隔（毫秒）', '700', checkpoint, 100, 600000));
+      const loop = el('input');
+      loop.type = 'checkbox';
+      loop.checked = config.loop === true;
+      loop.addEventListener('change', () => { config.loop = loop.checked; checkpoint(); });
+      settings.append(fieldRow('循环放映', loop));
+    }
+    enabled.addEventListener('change', () => {
+      if (enabled.checked) state.config.autoplay = {};
+      else delete state.config.autoplay;
+      renderAutoOptions(); checkpoint(); buildPanel();
+    });
+    auto.append(fieldRow('启用自动放映', enabled), settings);
+    renderAutoOptions();
+    g.append(auto);
   }
 
   /* ---------------- 导入导出 ---------------- */

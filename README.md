@@ -143,6 +143,14 @@ CLI 和浏览器 API 都接受同一份画布配置：
 
 ## 放映操作
 
+### 自动放映
+
+在编辑器左侧「全局设置 → 自动放映」启用。默认单击动画组间隔是 700 毫秒，每页播完最后一组动画后再停留 3500 毫秒；可在右栏为单页覆盖停留时长。启用循环后，末页回到首页并重播动画；不循环时停在末页。放映工具栏可暂停或继续自动推进（正在播放的动画会播完），后台标签页暂停自动推进。编辑器画布不会自动跳页。
+
+全局配置使用 `autoplay: { slideDelayMs: 3500, stepDelayMs: 700, loop: true }`，单页可设 `advanceMs`。设置会写入工程 JSON 和离线 HTML。
+
+### 手动操作
+
 | 操作 | 方式 |
 |---|---|
 | 翻页 | 滚轮 / 方向键 / 空格 / PageUp·Down |
@@ -247,6 +255,9 @@ node test/scene-effects.js
 node test/multi-effects.js
 node test/motion-path.js
 node test/timeline.js
+node test/draft-and-snap.js
+node test/playhead.js
+node test/autoplay.js
 ```
 
 修改播放器或编辑器源码后，运行 `node cli/pack-editor.js` 更新浏览器用的 `editor/assets.generated.js`。`node cli/pack-editor.js --check` 可检查生成文件是否同步。

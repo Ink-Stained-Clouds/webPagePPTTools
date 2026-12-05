@@ -1227,6 +1227,7 @@ body.sk-is-thanks .sk-dots { opacity: 0; pointer-events: none }
 
 html[data-slidekit-theme="light"] .sk-tool-btn { background: rgba(255, 255, 255, .92); color: #40536a; border-color: rgba(14, 116, 144, .3) }
 
+.sk-tool-btn[hidden] { display: none }
 .sk-tool-btn:hover { border-color: var(--sk-cyan); color: var(--sk-cyan) }
 
 /* ---------- 幻灯片缩放（适配短内容自动放大） ---------- */

@@ -93,6 +93,17 @@ function validateConfig(config) {
     }
     return true;
   }
+  const validAutoDelay = value => Number.isFinite(value) && value >= 100 && value <= 600000;
+  if (config.autoplay != null && config.autoplay !== false) {
+    const auto = config.autoplay;
+    if (typeof auto !== 'object' || Array.isArray(auto)) err('autoplay', '应为设置对象或 false');
+    else {
+      for (const key of ['slideDelayMs', 'stepDelayMs']) {
+        if (auto[key] != null && !validAutoDelay(auto[key])) err(`autoplay.${key}`, '应为 100–600000 之间的毫秒数');
+      }
+      if (auto.loop != null && typeof auto.loop !== 'boolean') err('autoplay.loop', '应为布尔值');
+    }
+  }
   const masterIds = new Set();
   function validateObjects(objects, at, inherited = false) {
     if (!Array.isArray(objects)) { err(at, '应为对象数组（可为空）'); return; }
@@ -139,6 +150,7 @@ function validateConfig(config) {
     if (s.transition != null && !TRANSITIONS.includes(s.transition)) warn(at + '.transition', `未知切换动画 "${s.transition}"`);
     if (s.transitionMs != null && (!Number.isFinite(s.transitionMs) || s.transitionMs < 0 || s.transitionMs > 60000)) err(`${at}.transitionMs`, '应为 0–60000 之间的毫秒数');
 
+    if (s.advanceMs != null && !validAutoDelay(s.advanceMs)) err(`${at}.advanceMs`, '应为 100–600000 之间的毫秒数');
     const hasTitleish = s.title || s.grad || s.cn || s.en || s.html || (s.items && s.items.length) || s.paragraphs || s.pro || s.type === 'canvas';
     if (!hasTitleish && s.type !== 'thankyou') warn(at, '没有任何标题/内容字段，页面上将只有空白骨架');
 
@@ -198,6 +210,8 @@ function schemaText() {
 
 全局配置:
   { brand, theme:"dark"|"light", transition:"${TRANSITIONS.join('"|"')}", background:"fluid"(可选,需--fluid), slides:[...] }
+
+自动放映（可选）: autoplay:{slideDelayMs:3500,stepDelayMs:700,loop:false}；单页可用 advanceMs 覆盖停留时长。间隔为 100–600000 毫秒；停留从最后一组动画结束后计算。
 
 每页通用字段: kicker(眉题), title 或 grad:{before,text,after}(渐变标题), source(底部来源行), transition(本页覆盖全局), transitionMs(切换时长，0–60000 毫秒)
 条目字段: anim:"${ANIMS.join('"|"')}"(入场动画), detail:{label,title,more:"段1||段2",note,srcUrl,srcLabel}(悬浮放大阅读)
