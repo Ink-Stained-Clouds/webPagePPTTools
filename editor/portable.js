@@ -88,7 +88,8 @@
     };
   }
 
-  function build(config, assets, { edit = false, start = 0 } = {}) {
+  function build(config, assets, { edit = false, start = 0, stripNotes = false } = {}) {
+    if (stripNotes) config = { ...config, slides: config.slides.map(({ notes, ...slide }) => slide) };
     const data = `<script type="application/json" id="${dataId}">${encode(config)}</script>`;
     const resources = `<script type="application/json" id="slidekit-assets">${encode(assets)}</script>`;
     const initAssets = code('window.SlideKitAssets = JSON.parse(document.getElementById("slidekit-assets").textContent); document.getElementById("slidekit-assets").remove();');

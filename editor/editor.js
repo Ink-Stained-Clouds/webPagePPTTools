@@ -1147,6 +1147,12 @@
   $('#btnExportHTML').addEventListener('click', exportHTML);
   const fileMenu = $('.ed-file-menu');
   $('#btnOpenProject').addEventListener('click', () => { fileMenu.open = false; $('#importFile').click(); });
+  $('#btnExportAudience').addEventListener('click', () => {
+    fileMenu.open = false;
+    const html = SlideKitPortable.build(state.config, SlideKitAssets, { stripNotes: true });
+    download((state.config.brand || 'deck') + '-无备注.html', html, 'text/html');
+    // This copy cannot recover the full project, so keep its dirty state.
+  });
   $('#btnExportJSON').addEventListener('click', () => { fileMenu.open = false; exportJSON(); });
   document.addEventListener('click', e => { if (!fileMenu.contains(e.target)) fileMenu.open = false; });
   const narrow = matchMedia('(max-width: 760px)');

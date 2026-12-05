@@ -3,7 +3,7 @@
    SlideKit CLI · 面向 AI 与脚本的无界面构建工具（零依赖，Node ≥ 16）
 
    用法：
-     node cli/slidekit.js build   <config.json> [-o out.html] [--fluid] [--stdout]
+     node cli/slidekit.js build   <config.json> [-o out.html] [--fluid] [--strip-notes] [--stdout]
      node cli/slidekit.js validate <config.json | ->          # stdin 用 -
      node cli/slidekit.js schema                                            # 版式与字段参考
      node cli/slidekit.js init    [out.json]                                # 生成起始配置
@@ -63,7 +63,7 @@ function projectAssets() {
 }
 
 function buildStandaloneHTML(config, opts) {
-  return build(opts?.fluid ? { ...config, background: 'fluid' } : config, projectAssets());
+  return build(opts?.fluid ? { ...config, background: 'fluid' } : config, projectAssets(), { stripNotes: opts?.stripNotes });
 }
 
 /* ---------------- 校验 ---------------- */
@@ -236,7 +236,7 @@ ${Object.values(LAYOUTS).map(l => '  ' + l).join('\n')}
     {"type":"thankyou","cn":"感谢观看"}]}
 
 命令:
-  build <config.json|project.html|-> [-o out.html] [--fluid] [--stdout]   生成可放映、可编辑的单文件 HTML
+  build <config.json|project.html|-> [-o out.html] [--fluid] [--strip-notes] [--stdout]   生成可放映、可编辑的单文件 HTML
   validate <config.json|project.html|->                                 校验配置（错误退出码 1）
   schema                                                   本参考
   init [out.json]                                          写入起始配置`;
@@ -283,9 +283,10 @@ function main(argv) {
         issues.filter(i => i.level === 'error').forEach(i => console.error(`[validate] ${i.at}: ${i.msg}`));
         if (issues.some(i => i.level === 'error')) process.exit(1);
         issues.filter(i => i.level === 'warn').forEach(i => console.warn(`[warn] ${i.at}: ${i.msg}`));
-        const html = buildStandaloneHTML(config, { fluid: flag('--fluid') || config.background === 'fluid' });
+        const stripNotes = flag('--strip-notes');
+        const html = buildStandaloneHTML(config, { fluid: flag('--fluid'), stripNotes });
         const defaultOut = (input && input !== '-' ? input.replace(/\.(slidekit\.json|json|html?)$/i, '') + (/\.html?$/i.test(input) ? '.rebuilt' : '') : 'deck') + '.html';
-        const out = optValue('-o') || defaultOut;
+        const out = optValue('-o') || (stripNotes ? defaultOut.replace(/(?:\.rebuilt)?\.html$/, '.audience.html') : defaultOut);
         if (flag('--stdout')) { process.stdout.write(html); }
         else {
           fs.writeFileSync(out, html, 'utf8');
