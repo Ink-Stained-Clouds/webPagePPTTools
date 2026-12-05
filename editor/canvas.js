@@ -27,12 +27,25 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     for (const index of selectedIndices) frame.querySelector(`[data-object="${index}"]`)?.classList.add('is-selected');
     frame.querySelector('.selection-bounds')?.remove();
     frame.querySelector('.object-resize')?.remove();
+    frame.querySelector('.object-rotate')?.remove();
     const boxes = [...frame.querySelectorAll('.is-selected[data-object]')];
     if (!boxes.length) return;
     const handle = document.createElement('span');
     handle.className = 'object-resize';
     handle.setAttribute('aria-hidden', 'true');
-    if (boxes.length === 1) { boxes[0].append(handle); return; }
+    if (boxes.length === 1) {
+      const box = boxes[0];
+      box.append(handle);
+      const rotate = document.createElement('button');
+      rotate.type = 'button';
+      rotate.className = 'object-rotate';
+      rotate.setAttribute('aria-label', '旋转对象');
+      rotate.title = '拖动旋转；Shift 吸附到 15°；方向键微调';
+      rotate.textContent = '↻';
+      frame.append(rotate);
+      placeRotateHandle(frame, box);
+      return;
+    }
     const outline = document.createElement('div');
     outline.className = 'selection-bounds';
     position(outline, boundsOf(boxes.map(coordinates)));
@@ -43,6 +56,33 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   function coordinates(node) {
     return Object.fromEntries([['x', 'left'], ['y', 'top'], ['w', 'width'], ['h', 'height']].map(([key, prop]) => [key, parseFloat(node.style[prop])]));
   }
+  function objectCenter(frame, box) {
+    const bounds = frame.getBoundingClientRect();
+    const { x, y, w, h } = coordinates(box);
+    return { x: bounds.left + bounds.width * (x + w / 2) / 100,
+      y: bounds.top + bounds.height * (y + h / 2) / 100 };
+  }
+  function placeRotateHandle(frame, box, showAngle = false) {
+    const handle = frame.querySelector('.object-rotate');
+    if (!handle) return;
+    const bounds = frame.getBoundingClientRect();
+    const center = objectCenter(frame, box);
+    const { h } = coordinates(box);
+    const degrees = parseFloat(box.style.rotate) || 0;
+    const angle = degrees * Math.PI / 180;
+    const radius = bounds.height * h / 200 + 21;
+    handle.style.left = `${clamp(center.x - bounds.left + Math.sin(angle) * radius, 14, Math.max(14, bounds.width - 14))}px`;
+    handle.style.top = `${clamp(center.y - bounds.top - Math.cos(angle) * radius, 14, Math.max(14, bounds.height - 14))}px`;
+    handle.dataset.angle = showAngle ? `${degrees}°` : '';
+  }
+  new ResizeObserver(() => {
+    const box = host.querySelector('.is-active .sk-object.is-selected');
+    if (box) placeRotateHandle(box.parentElement, box, !!gesture?.rotation);
+  }).observe(host);
+  function normalizedAngle(value) {
+    return Math.round((((value + 180) % 360 + 360) % 360 - 180) * 10) / 10;
+  }
+  function applyAngle(box, degrees) { box.style.rotate = degrees ? `${degrees}deg` : ''; }
   function boundsOf(rects) {
     const x = Math.min(...rects.map(r => r.x));
     const y = Math.min(...rects.map(r => r.y));
@@ -104,6 +144,18 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       if (capture.hasPointerCapture(id)) capture.releasePointerCapture(id);
       return;
     }
+    if (event.target.matches('.object-rotate') && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey && !gesture) {
+      const slide = selection();
+      const obj = slide?.objects?.[selected];
+      if (!obj) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const sign = ['ArrowLeft', 'ArrowDown'].includes(event.key) ? -1 : 1;
+      obj.rotation = normalizedAngle((obj.rotation || 0) + sign * (event.shiftKey ? 15 : 1));
+      changed();
+      host.querySelector('.is-active .object-rotate')?.focus({ preventScroll: true });
+      return;
+    }
     if (event.key !== 'F2' || textEdit || selectedIndices.size !== 1 || event.altKey || event.ctrlKey || event.metaKey) return;
     const box = host.querySelector(`.is-active .sk-object-text[data-object="${selected}"]`);
     if (box) { event.preventDefault(); startTextEdit(box); }
@@ -121,6 +173,21 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const box = event.target.closest('.sk-object[data-object]');
     const bounds = frame.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
+    const rotate = event.target.closest('.object-rotate');
+    if (rotate && selectedIndices.size === 1) {
+      const node = frame.querySelector(`[data-object="${selected}"]`);
+      const obj = slide.objects[selected];
+      if (!node || node.inert || !obj) return;
+      event.preventDefault();
+      host.tabIndex = -1;
+      host.focus({ preventScroll: true });
+      const center = objectCenter(frame, node);
+      const startAngle = Math.atan2(event.clientY - center.y, event.clientX - center.x);
+      gesture = { id: event.pointerId, slide, frame, node, obj, center, startAngle,
+        rotation: true, original: parseFloat(node.style.rotate) || 0, capture: frame };
+      frame.setPointerCapture(event.pointerId);
+      return;
+    }
     const groupOutline = event.target.closest('.selection-bounds');
     if (groupOutline && event.target.matches('.object-resize')) {
       event.preventDefault();
@@ -172,6 +239,15 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   host.addEventListener('pointermove', event => {
     const g = gesture;
     if (!g || event.pointerId !== g.id) return;
+    if (g.rotation) {
+      const dx = event.clientX - g.center.x, dy = event.clientY - g.center.y;
+      if (Math.hypot(dx, dy) < 3) return;
+      const raw = g.original + (Math.atan2(dy, dx) - g.startAngle) * 180 / Math.PI;
+      g.angle = normalizedAngle(event.shiftKey ? Math.round(raw / 15) * 15 : raw);
+      applyAngle(g.node, g.angle);
+      placeRotateHandle(g.frame, g.node, true);
+      return;
+    }
     if (g.outline) {
       if (g.outline.hidden && Math.hypot(event.clientX - g.x, event.clientY - g.y) < 4) return;
       const x = clamp(event.clientX - g.bounds.left, 0, g.bounds.width);
@@ -261,11 +337,22 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     const outline = g.frame.querySelector('.selection-bounds');
     if (outline) position(outline, boundsOf(g.entries.map(e => e.draft)));
+    else if (g.entries.length === 1) placeRotateHandle(g.frame, g.entries[0].node);
   });
   function finish(event) {
     const g = gesture;
     if (!g || g.id !== event.pointerId) return;
     gesture = null;
+    if (g.rotation) {
+      if (g.slide === activeSlide() && event.type === 'pointerup' && g.angle != null && normalizedAngle(g.original) !== g.angle) {
+        g.obj.rotation = g.angle;
+        changed();
+      } else {
+        applyAngle(g.node, g.original);
+        placeRotateHandle(g.frame, g.node);
+      }
+      return;
+    }
     if (g.outline) {
       const moved = !g.outline.hidden;
       g.outline.remove();
