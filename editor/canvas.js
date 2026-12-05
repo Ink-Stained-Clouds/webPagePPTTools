@@ -1,5 +1,5 @@
 /* Freeform object editing. The runtime renders the same object data without these controls. */
-window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel }) {
+window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel, saveText }) {
   const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', scene3d: '3D 场景' };
   let selectedSlide, selected = -1, gesture;
   let selectedIndices = new Set();
@@ -40,8 +40,62 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   function position(box, obj) {
     Object.assign(box.style, { left: `${obj.x}%`, top: `${obj.y}%`, width: `${obj.w}%`, height: `${obj.h}%` });
   }
+  let textEdit;
+  function finishTextEdit(commit = true) {
+    if (!textEdit) return;
+    const { input, box, slide, index, obj } = textEdit;
+    textEdit = null;
+    const value = input.value;
+    input.remove();
+    box.classList.remove('is-editing-text');
+    if (commit && slide.objects[index] === obj && value !== (obj.text ?? '')) {
+      obj.text = value;
+      for (const child of [...box.childNodes]) if (child.nodeType === Node.TEXT_NODE) child.remove();
+      box.prepend(document.createTextNode(value));
+      saveText(slide, index, value);
+    }
+  }
+  function startTextEdit(box) {
+    const slide = selection();
+    const index = Number(box.dataset.object);
+    const obj = slide?.objects?.[index];
+    if (obj?.type !== 'text' || box.classList.contains('sk-entrance-pending') || textEdit?.box === box) return;
+    finishTextEdit();
+    choose(slide, index);
+    const input = document.createElement('textarea');
+    input.className = 'canvas-inline-text';
+    input.value = obj.text ?? '';
+    input.setAttribute('aria-label', '画布文字编辑');
+    input.setAttribute('aria-description', 'Enter 换行，Ctrl 或 Command 加 Enter 保存，Escape 取消');
+    box.classList.add('is-editing-text');
+    box.append(input);
+    textEdit = { input, box, slide, index, obj };
+    input.addEventListener('blur', () => finishTextEdit());
+    input.addEventListener('keydown', event => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key !== 'Escape' && !(event.key === 'Enter' && (event.ctrlKey || event.metaKey))) return;
+      event.preventDefault(); event.stopPropagation();
+      finishTextEdit(event.key !== 'Escape');
+      host.tabIndex = -1; host.focus({ preventScroll: true });
+    });
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+  host.addEventListener('wheel', event => {
+    if (event.target.closest('.canvas-inline-text')) event.stopPropagation();
+  }, { capture: true, passive: true });
+  host.addEventListener('keydown', event => {
+    if (event.key !== 'F2' || textEdit || selectedIndices.size !== 1 || event.altKey || event.ctrlKey || event.metaKey) return;
+    const box = host.querySelector(`.is-active .sk-object-text[data-object="${selected}"]`);
+    if (box) { event.preventDefault(); startTextEdit(box); }
+  });
+  host.addEventListener('dblclick', event => {
+    if (event.target.closest('.canvas-inline-text,.object-resize')) return;
+    const box = event.target.closest('.is-active .sk-object-text[data-object]');
+    if (box) startTextEdit(box);
+  });
   host.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || gesture) return;
+    if (event.button !== 0 || gesture || event.target.closest('.canvas-inline-text')) return;
     const frame = event.target.closest('.is-active .sk-canvas');
     const slide = selection();
     if (!frame || !slide) return;
@@ -62,7 +116,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       return { node, obj: slide.objects[i], initial: coordinates(node) };
     });
     gesture = { id: event.pointerId, slide, entries, resize, bounds, frame, x: event.clientX, y: event.clientY };
-    host.setPointerCapture(event.pointerId);
+    box.setPointerCapture(event.pointerId);
   });
   host.addEventListener('pointermove', event => {
     const g = gesture;
@@ -321,5 +375,5 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     return true;
   }
-  return { mark, panel, removeSelection, nudge };
+  return { mark, panel, removeSelection, nudge, finishTextEdit, isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };

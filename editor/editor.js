@@ -516,6 +516,17 @@
     activeSlide: () => state.config.slides[state.selected],
     refresh: refreshPreviewOnly,
     rebuildPanel: buildPanel,
+    saveText(slide, index, value) {
+      const page = state.config.slides.indexOf(slide);
+      const preview = deck.slides[page]?.config.objects?.[index];
+      if (preview) preview.text = value;
+      checkpoint();
+      if (page === state.selected) {
+        const field = panelEl.querySelector('textarea[aria-label="文字"]');
+        if (field && canvasEditor.isSelected(slide, index)) field.value = value;
+        renderAnimationTimeline();
+      }
+    },
   });
 
   function buildPanel() {
@@ -693,6 +704,7 @@
   const draftKey = 'slidekit-draft-v1:' + location.pathname;
   let draftReady = false, cleanJSON, pendingDraft, storedDraft, draftTimer, dirty = false;
   function warnBeforeExit(event) {
+    canvasEditor.finishTextEdit();
     flushDraft();
     event.preventDefault();
     event.returnValue = '';
@@ -775,8 +787,12 @@
     closeDraftOffer();
     flushDraft();
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) flushDraft(); });
-  window.addEventListener('pagehide', () => { if (dirty) flushDraft(); });
+  function saveOnHide() {
+    canvasEditor.finishTextEdit();
+    if (dirty) flushDraft();
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveOnHide(); });
+  window.addEventListener('pagehide', saveOnHide);
 
   function checkpoint() {
     if (restoring) return;
@@ -968,6 +984,7 @@
   });
 
   function refreshPreviewOnly() {
+    canvasEditor.finishTextEdit();
     checkpoint();
     editorSyncing = true;
     deck.setOption('masters', state.config.masters);
@@ -984,6 +1001,7 @@
   }
 
   function selectSlide(i, fromPreview) {
+    canvasEditor.finishTextEdit();
     state.selected = clamp(i, 0, Math.max(0, state.config.slides.length - 1));
     if (!fromPreview) deck.show(state.selected);
     renderThumbs();
@@ -1092,11 +1110,13 @@
   }
 
   function exportJSON() {
+    canvasEditor.finishTextEdit();
     download((state.config.brand || 'deck') + '.slidekit.json', JSON.stringify(state.config, null, 2), 'application/json');
     markExported();
   }
 
   function exportHTML() {
+    canvasEditor.finishTextEdit();
     download((state.config.brand || 'deck') + '.html', SlideKitPortable.build(state.config, SlideKitAssets), 'text/html');
     markExported();
   }
@@ -1149,6 +1169,7 @@
   $('#btnOpenProject').addEventListener('click', () => { fileMenu.open = false; $('#importFile').click(); });
   $('#btnExportAudience').addEventListener('click', () => {
     fileMenu.open = false;
+    canvasEditor.finishTextEdit();
     const html = SlideKitPortable.build(state.config, SlideKitAssets, { stripNotes: true });
     download((state.config.brand || 'deck') + '-无备注.html', html, 'text/html');
     // This copy cannot recover the full project, so keep its dirty state.
@@ -1176,6 +1197,7 @@
 
   /* 放映：全屏新窗口（自包含导出 HTML 的方式太重，直接用 blob） */
   function openPresent() {
+    canvasEditor.finishTextEdit();
     const html = SlideKitPortable.build(state.config, SlideKitAssets, { start: state.selected });
     const w = window.open('', '_blank');
     if (!w) { alert('浏览器拦截了弹出窗口，请允许弹出窗口后重试。'); return; }

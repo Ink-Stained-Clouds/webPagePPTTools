@@ -1,0 +1,53 @@
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright-core');
+const { pathToFileURL } = require('node:url');
+const path = require('node:path');
+const { readHTML } = require('../editor/portable');
+
+(async () => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(pathToFileURL(path.resolve(__dirname, '../editor/editor.html')).href);
+    const project = { slides: [{ type: 'canvas', objects: [{ type: 'text', text: '原始文字' }] }, { type: 'section', title: '另一页' }] };
+    await page.locator('#importFile').setInputFiles({ name: 'text.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+    const text = page.locator('.is-active .sk-object-text');
+    const input = page.getByRole('textbox', { name: '画布文字编辑' });
+    await text.dblclick({ position: { x: 16, y: 16 } });
+    await input.fill('第一行');
+    await input.press('End');
+    await input.press('Enter');
+    await input.press('ArrowRight');
+    await page.keyboard.insertText('第二行 <b>原样保留</b>');
+    await input.press('Control+Enter');
+    const saved = '第一行\n第二行 <b>原样保留</b>';
+    assert.equal(await text.textContent(), saved);
+    assert.equal(await page.getByLabel('文字', { exact: true }).inputValue(), saved);
+    assert.equal(await text.locator('b').count(), 0);
+    await page.locator('#btnUndo').click();
+    assert.equal(await text.textContent(), '原始文字');
+    await page.locator('#btnRedo').click();
+    assert.equal(await text.textContent(), saved);
+    await text.click({ position: { x: 16, y: 16 } });
+    await page.keyboard.press('F2');
+    await input.fill('不要保存');
+    await input.press('Escape');
+    assert.equal(await text.textContent(), saved);
+    await text.dblclick({ position: { x: 16, y: 16 } });
+    await input.fill('点击后提交');
+    await page.locator('#thumbs .thumb-item').nth(1).click();
+    await page.locator('#thumbs .thumb-item').first().click();
+    assert.equal(await text.textContent(), '点击后提交');
+    await text.dblclick({ position: { x: 16, y: 16 } });
+    await input.fill('待导出文字');
+    const download = page.waitForEvent('download');
+    await page.locator('#btnExportHTML').click();
+    const chunks = [];
+    for await (const chunk of await (await download).createReadStream()) chunks.push(chunk);
+    assert.equal(readHTML(Buffer.concat(chunks).toString()).slides[0].objects[0].text, '待导出文字');
+    assert.deepEqual(errors, []);
+    console.log('Inline canvas text editing, cancellation, undo, page change and export passed');
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });
