@@ -1,0 +1,53 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { chromium } = require('playwright-core');
+const { buildStandaloneHTML, validateConfig } = require('../cli/slidekit');
+const { readHTML } = require('../editor/portable');
+
+(async () => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, offline: true, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    const project = { slides: [{ type: 'canvas', objects: [{ type: 'rect', x: 20, y: 20, w: 20, h: 20, rotation: 90, effects: [{ anim: 'path', trigger: 'click', pathX: 100, pathY: 30 }] }] }] };
+    assert.deepEqual(validateConfig(project), []);
+    const box = page.locator('.is-active .sk-object-rect');
+    await page.setContent(buildStandaloneHTML(project));
+    await box.waitFor();
+    const before = await box.boundingBox();
+    await page.keyboard.press('ArrowRight');
+    const after = await box.boundingBox();
+    assert.ok(Math.abs(after.x - before.x - 100) < 1 && Math.abs(after.y - before.y - 30) < 1);
+    assert.equal(await box.evaluate(node => node.style.rotate), '90deg');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await box.evaluate(node => node.style.rotate), '90deg');
+    assert.equal(await box.evaluate(node => node.style.transform), '');
+    await page.goto(pathToFileURL(path.resolve(__dirname, '../editor/editor.html')).href);
+    await page.locator('#importFile').setInputFiles({ name: 'rotation.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+    await box.click();
+    await page.getByRole('button', { name: '左转 90°' }).click();
+    assert.equal(await box.evaluate(node => node.style.rotate), '');
+    await page.locator('#btnUndo').click();
+    assert.equal(await box.evaluate(node => node.style.rotate), '90deg');
+    await box.click();
+    const handle = await box.locator('.object-resize').boundingBox();
+    const frame = await page.locator('.is-active .sk-canvas').boundingBox();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2 + frame.width * .05, { steps: 4 });
+    await page.mouse.up();
+    assert.ok(Math.abs(await box.evaluate(node => parseFloat(node.style.width)) - 25) < .2);
+    assert.equal(await box.evaluate(node => node.style.height), '20%');
+    await page.getByLabel('画布旋转（度）').fill('37.5');
+    assert.equal(await box.evaluate(node => node.style.rotate), '37.5deg');
+    const pending = page.waitForEvent('download');
+    await page.locator('#btnExportHTML').click();
+    const chunks = [];
+    for await (const chunk of await (await pending).createReadStream()) chunks.push(chunk);
+    assert.equal(readHTML(Buffer.concat(chunks).toString()).slides[0].objects[0].rotation, 37.5);
+    assert.deepEqual(errors, []);
+    console.log('Canvas rotation, world-space motion, rewind, undo and offline export passed');
+  } finally { await browser.close(); }
+})().catch(e => { console.error(e); process.exitCode = 1; });

@@ -165,7 +165,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const node = frame.querySelector(`[data-object="${i}"]`);
       return { node, obj: slide.objects[i], initial: coordinates(node) };
     });
-    gesture = { id: event.pointerId, slide, entries, resize, bounds, frame, x: event.clientX, y: event.clientY, capture: box };
+    const initialRotation = resize ? (parseFloat(box.style.rotate) || 0) : 0;
+    gesture = { id: event.pointerId, slide, entries, resize, initialRotation, bounds, frame, x: event.clientX, y: event.clientY, capture: box };
     box.setPointerCapture(event.pointerId);
   });
   host.addEventListener('pointermove', event => {
@@ -242,7 +243,18 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const movedY = moveAxis('y', 'h', dy, g.bounds.height);
     for (const entry of g.entries) {
       const { x, y, w, h } = entry.initial;
-      entry.draft = g.resize
+      if (g.resize && g.initialRotation) {
+        const a = g.initialRotation * Math.PI / 180;
+        const c = Math.cos(a), s = Math.sin(a);
+        const localX = (c * dx * g.bounds.width + s * dy * g.bounds.height) / g.bounds.width;
+        const localY = (-s * dx * g.bounds.width + c * dy * g.bounds.height) / g.bounds.height;
+        const width = clamp(w + localX, 1, 100), height = clamp(h + localY, 1, 100);
+        const dw = width - w, dh = height - h;
+        entry.draft = { w: width, h: height,
+          x: clamp(x + ((c - 1) * dw - s * dh * g.bounds.height / g.bounds.width) / 2, 0, 100 - width),
+          y: clamp(y + (s * dw * g.bounds.width / g.bounds.height + (c - 1) * dh) / 2, 0, 100 - height),
+        };
+      } else entry.draft = g.resize
         ? { x, y, w: clamp(w + dx, 1, 100 - x), h: clamp(h + dy, 1, 100 - y) }
         : { x: x + movedX, y: y + movedY, w, h };
       position(entry.node, entry.draft);
@@ -388,6 +400,20 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       geometry.append(fieldRow(label, input));
     }
     section.append(geometry);
+    const angle = el('input', 'sk-input');
+    Object.assign(angle, { type: 'number', min: -360, max: 360, step: 'any', value: obj.rotation ?? 0 });
+    angle.addEventListener('input', () => {
+      if (!angle.validity.valid || angle.value === '') return;
+      obj.rotation = angle.valueAsNumber;
+      refresh();
+    });
+    const rotation = el('div', 'canvas-buttons');
+    function turn(delta) {
+      obj.rotation = ((obj.rotation || 0) + delta) % 360;
+      changed();
+    }
+    rotation.append(button('左转 90°', () => turn(-90)), button('右转 90°', () => turn(90)));
+    section.append(fieldRow('画布旋转（度）', angle), rotation);
     if (obj.type === 'text') {
       section.append(fieldRow('文字', textArea(obj.text, '', v => { obj.text = v; refresh(); })));
       section.append(fieldRow('文字颜色', textInput(obj.color, '跟随主题', v => { obj.color = v; refresh(); })));

@@ -391,6 +391,8 @@
         Object.assign(box.style, {
           left: `${size(obj.x, 10, 0, 100 - w)}%`, top: `${size(obj.y, 10, 0, 100 - h)}%`,
           width: `${w}%`, height: `${h}%`,
+          // Separate the authored angle from the timeline's animated transform.
+          rotate: Number.isFinite(obj.rotation) && obj.rotation % 360 !== 0 ? `${obj.rotation % 360}deg` : '',
         });
         if (obj.type === 'text') {
           box.textContent = obj.text ?? '';
@@ -555,9 +557,16 @@
         const transform = entranceTransforms.get(spec.anim) || entranceTransforms.get('up');
         const [kind, frames] = motionEffects.get(spec.anim) || ['in', [{ opacity: 0, transform }, { opacity: 1, transform: 'none' }]];
         const coordinate = value => Number.isFinite(value) ? clamp(value, -2000, 2000) : 0;
-        const x = coordinate(spec.pathX), y = coordinate(spec.pathY);
+        // CSS applies rotate before transform. Express canvas-space motion in the rotated object's local axes.
+        const angle = -(parseFloat(node.style.rotate) || 0) * Math.PI / 180;
+        const local = (x, y) => {
+          x = coordinate(x); y = coordinate(y);
+          return angle ? [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)].map(v => Math.round(v * 1e6) / 1e6) : [x, y];
+        };
+        const [x, y] = local(spec.pathX, spec.pathY);
         const endpoint = `translate(${x}px, ${y}px)`;
-        const controls = Array.isArray(spec.pathControls) && spec.pathControls.length === 4 ? spec.pathControls.map(coordinate) : null;
+        const c = spec.pathControls;
+        const controls = Array.isArray(c) && c.length === 4 ? [...local(c[0], c[1]), ...local(c[2], c[3])] : null;
         effects.push({ node, spec, start, duration, kind, frames, endpoint, path: { x, y, endpoint, controls } });
       }
       const editing = options.embedded && !previewing;

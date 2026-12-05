@@ -110,7 +110,7 @@ function validateConfig(config) {
     objects.forEach((obj, index) => {
       const loc = `${at}[${index}]`;
       if (!obj || !['text', 'image', 'rect', 'ellipse', 'scene3d'].includes(obj.type)) { err(loc, '对象类型应为 text、image、rect、ellipse 或 scene3d'); return; }
-      for (const [key, min, max] of [['x', 0, 99], ['y', 0, 99], ['w', 1, 100], ['h', 1, 100], ['fontSize', 8, 180]]) {
+      for (const [key, min, max] of [['x', 0, 99], ['y', 0, 99], ['w', 1, 100], ['h', 1, 100], ['fontSize', 8, 180], ['rotation', -360, 360]]) {
         if (obj[key] != null && (!Number.isFinite(obj[key]) || obj[key] < min || obj[key] > max)) err(`${loc}.${key}`, `应为 ${min}–${max} 之间的数值`);
       }
       if ((obj.x ?? 10) + (obj.w ?? 30) > 100 || (obj.y ?? 10) + (obj.h ?? 20) > 100) warn(loc, '对象超出画布，将移回画布内');
@@ -220,7 +220,7 @@ function schemaText() {
   应用于 cards/angles/steps/gallery 的 items、quote 的 paragraphs、split 的 pro/con、canvas 的 objects。anim:"none" 不参与计时。
 路径 anim:"path" 使用 pathX/pathY（像素，-2000 到 2000）；可选 pathControls:[x1,y1,x2,y2] 启用三次贝塞尔曲线。坐标相对于对象原始位置。画布 scene3d 支持 shape:"box"|"sphere"|"cone"|"torus"、color、rx、ry、camera、wireframe。
 画布对象可用 effects:[{anim,trigger,durationMs,delayMs,pathX,pathY,order}] 覆盖旧单效果字段。可选 order 为 1–9999 的全页顺序，未编号效果排在后面。
-画布的 group 为页内分组 ID。全局 masters:[{id,name,fill,objects}] 定义静态底层，画布页通过 masterId 引用。
+画布对象的 rotation 为绕中心旋转的角度（-360 到 360，正值顺时针）；路径仍按画布坐标移动。画布的 group 为页内分组 ID。全局 masters:[{id,name,fill,objects}] 定义静态底层，画布页通过 masterId 引用。
 
 版式 type 与专属字段:
 ${Object.values(LAYOUTS).map(l => '  ' + l).join('\n')}
