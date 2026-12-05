@@ -25,17 +25,28 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (!frame) return;
     frame.querySelectorAll('.is-selected').forEach(box => box.classList.remove('is-selected'));
     for (const index of selectedIndices) frame.querySelector(`[data-object="${index}"]`)?.classList.add('is-selected');
+    frame.querySelector('.selection-bounds')?.remove();
     frame.querySelector('.object-resize')?.remove();
-    const box = frame.querySelector(`[data-object="${selected}"]`);
-    if (!box || selectedIndices.size !== 1) return;
+    const boxes = [...frame.querySelectorAll('.is-selected[data-object]')];
+    if (!boxes.length) return;
     const handle = document.createElement('span');
     handle.className = 'object-resize';
     handle.setAttribute('aria-hidden', 'true');
-    box.append(handle);
+    if (boxes.length === 1) { boxes[0].append(handle); return; }
+    const outline = document.createElement('div');
+    outline.className = 'selection-bounds';
+    position(outline, boundsOf(boxes.map(coordinates)));
+    outline.append(handle);
+    frame.append(outline);
   }
   function changed() { refresh(); rebuildPanel(); }
   function coordinates(node) {
     return Object.fromEntries([['x', 'left'], ['y', 'top'], ['w', 'width'], ['h', 'height']].map(([key, prop]) => [key, parseFloat(node.style[prop])]));
+  }
+  function boundsOf(rects) {
+    const x = Math.min(...rects.map(r => r.x));
+    const y = Math.min(...rects.map(r => r.y));
+    return { x, y, w: Math.max(...rects.map(r => r.x + r.w)) - x, h: Math.max(...rects.map(r => r.y + r.h)) - y };
   }
   function position(box, obj) {
     Object.assign(box.style, { left: `${obj.x}%`, top: `${obj.y}%`, width: `${obj.w}%`, height: `${obj.h}%` });
@@ -85,12 +96,12 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (event.target.closest('.canvas-inline-text')) event.stopPropagation();
   }, { capture: true, passive: true });
   host.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && gesture?.outline) {
+    if (event.key === 'Escape' && gesture) {
       event.preventDefault();
       event.stopPropagation();
-      const { frame, id } = gesture;
+      const { capture, id } = gesture;
       finish({ pointerId: id, type: 'pointercancel' });
-      if (frame.hasPointerCapture(id)) frame.releasePointerCapture(id);
+      if (capture.hasPointerCapture(id)) capture.releasePointerCapture(id);
       return;
     }
     if (event.key !== 'F2' || textEdit || selectedIndices.size !== 1 || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -110,6 +121,19 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const box = event.target.closest('.sk-object[data-object]');
     const bounds = frame.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
+    const groupOutline = event.target.closest('.selection-bounds');
+    if (groupOutline && event.target.matches('.object-resize')) {
+      event.preventDefault();
+      host.tabIndex = -1;
+      host.focus({ preventScroll: true });
+      const entries = [...frame.querySelectorAll('.is-selected[data-object]')].map(node => ({
+        node, obj: slide.objects[Number(node.dataset.object)], initial: coordinates(node),
+      }));
+      gesture = { id: event.pointerId, slide, frame, bounds, entries, groupOutline, resize: true,
+        selectionBounds: boundsOf(entries.map(e => e.initial)), x: event.clientX, y: event.clientY, capture: frame };
+      frame.setPointerCapture(event.pointerId);
+      return;
+    }
     if (!box) {
       event.preventDefault();
       host.tabIndex = -1;
@@ -124,7 +148,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
         return { index: Number(node.dataset.object), x: r.left - bounds.left, y: r.top - bounds.top, w: r.width, h: r.height };
       });
       gesture = { id: event.pointerId, slide, frame, bounds, x: event.clientX, y: event.clientY, outline, candidates,
-        original: new Set(selectedIndices), primary: selected, append: event.shiftKey };
+        original: new Set(selectedIndices), primary: selected, append: event.shiftKey, capture: frame };
       frame.setPointerCapture(event.pointerId);
       return;
     }
@@ -141,7 +165,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const node = frame.querySelector(`[data-object="${i}"]`);
       return { node, obj: slide.objects[i], initial: coordinates(node) };
     });
-    gesture = { id: event.pointerId, slide, entries, resize, bounds, frame, x: event.clientX, y: event.clientY };
+    gesture = { id: event.pointerId, slide, entries, resize, bounds, frame, x: event.clientX, y: event.clientY, capture: box };
     box.setPointerCapture(event.pointerId);
   });
   host.addEventListener('pointermove', event => {
@@ -167,6 +191,25 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     const dx = (event.clientX - g.x) * 100 / g.bounds.width;
     const dy = (event.clientY - g.y) * 100 / g.bounds.height;
+    if (g.groupOutline) {
+      const { x, y, w, h } = g.selectionBounds;
+      const minX = Math.max(...g.entries.map(e => 1 / e.initial.w));
+      const minY = Math.max(...g.entries.map(e => 1 / e.initial.h));
+      const maxX = (100 - x) / w, maxY = (100 - y) / h;
+      let sx = clamp(1 + dx / w, minX, maxX), sy = clamp(1 + dy / h, minY, maxY);
+      if (event.shiftKey) {
+        const diagonalX = g.bounds.width * w / 100, diagonalY = g.bounds.height * h / 100;
+        const projection = ((event.clientX - g.x) * diagonalX + (event.clientY - g.y) * diagonalY) / (diagonalX ** 2 + diagonalY ** 2);
+        sx = sy = clamp(1 + projection, Math.max(minX, minY), Math.min(maxX, maxY));
+      }
+      for (const entry of g.entries) {
+        const r = entry.initial;
+        entry.draft = { x: x + (r.x - x) * sx, y: y + (r.y - y) * sy, w: r.w * sx, h: r.h * sy };
+        position(entry.node, entry.draft);
+      }
+      position(g.groupOutline, { x, y, w: w * sx, h: h * sy });
+      return;
+    }
     g.frame.querySelectorAll('.object-guide').forEach(node => node.remove());
     function moveAxis(axis, size, delta, pixels) {
       const min = Math.min(...g.entries.map(e => e.initial[axis]));
@@ -204,6 +247,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
         : { x: x + movedX, y: y + movedY, w, h };
       position(entry.node, entry.draft);
     }
+    const outline = g.frame.querySelector('.selection-bounds');
+    if (outline) position(outline, boundsOf(g.entries.map(e => e.draft)));
   });
   function finish(event) {
     const g = gesture;
@@ -222,7 +267,11 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     g.frame.querySelectorAll('.object-guide').forEach(node => node.remove());
     if (g.slide !== activeSlide()) return;
-    if (event.type !== 'pointerup') { g.entries.forEach(e => position(e.node, e.initial)); return; }
+    if (event.type !== 'pointerup') {
+      g.entries.forEach(e => position(e.node, e.initial));
+      mark();
+      return;
+    }
     if (!g.entries.some(e => e.draft && Object.keys(e.initial).some(key => e.initial[key] !== e.draft[key]))) return;
     for (const { obj, draft } of g.entries) {
       for (const key of ['x', 'y', 'w', 'h']) obj[key] = Math.round(draft[key] * 1000) / 1000;

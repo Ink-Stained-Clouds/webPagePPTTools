@@ -218,6 +218,8 @@ html[data-slidekit-theme="light"] .preview-hint { background: rgba(255, 255, 255
 .ed-preview-host .sk-object.is-editing-text { z-index: 6; color: transparent !important; }
 .is-editing-text .object-resize { display: none; }
 .canvas-inline-text { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; font: inherit; text-align: inherit; color: var(--ed-fg); background: var(--ed-panel); border: 2px solid var(--ed-accent); border-radius: 0; padding: 0; outline: none; user-select: text; cursor: text; }
+.selection-bounds { position: absolute; z-index: 7; outline: 1px solid #4b92ff; pointer-events: none; }
+.selection-bounds .object-resize { pointer-events: auto; touch-action: none; }
 .object-resize { position: absolute; right: 0; bottom: 0; width: 15px; height: 15px; background: #4b92ff; border: 2px solid white; cursor: nwse-resize; }
 .canvas-buttons, .canvas-geometry { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-block: 8px; }
 .canvas-help { color: var(--ed-muted); font-size: 12px; }
