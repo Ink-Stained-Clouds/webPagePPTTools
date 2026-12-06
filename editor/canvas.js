@@ -148,8 +148,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     box.classList.remove('is-editing-text');
     if (commit && slide.objects[index] === obj && value !== (obj.text ?? '')) {
       obj.text = value;
-      for (const child of [...box.childNodes]) if (child.nodeType === Node.TEXT_NODE) child.remove();
-      box.prepend(document.createTextNode(value));
+      SlideKit.renderObjectText(box, obj);
       saveText(slide, index, value);
     }
   }
@@ -538,6 +537,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     } else if (key === 'color' && (value === '' || /^#[0-9a-f]{6}$/i.test(value))) {
       if ((obj.color || '') === value) return;
       if (value) obj.color = value; else delete obj.color;
+    } else if (key === 'listStyle' && ['', 'bullet', 'number'].includes(value)) {
+      if ((obj.listStyle || '') === value) return;
+      if (value) obj.listStyle = value; else delete obj.listStyle;
     } else if (key === 'lineHeight' && Number.isFinite(value) && value >= 1 && value <= 3) {
       if ((obj.lineHeight ?? 1.2) === value) return;
       obj.lineHeight = value;

@@ -31,6 +31,21 @@
   const reducedMotion = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ---------------- 小工具 ---------------- */
+  function renderObjectText(box, obj) {
+    // Only replace authored text, not the editor's handles or input overlay.
+    for (const child of [...box.childNodes]) {
+      if (child.nodeType === 3 || child.classList?.contains('sk-text-list')) child.remove();
+    }
+    const text = String(obj.text ?? '');
+    if (!['bullet', 'number'].includes(obj.listStyle)) {
+      box.prepend(document.createTextNode(text));
+      return;
+    }
+    const list = el(obj.listStyle === 'bullet' ? 'ul' : 'ol', 'sk-text-list');
+    for (const line of text.split(/\r\n?|\n/)) if (line.trim()) list.append(el('li', null, line));
+    box.prepend(list);
+  }
+
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -395,7 +410,7 @@
           rotate: Number.isFinite(obj.rotation) && obj.rotation % 360 !== 0 ? `${obj.rotation % 360}deg` : '',
         });
         if (obj.type === 'text') {
-          box.textContent = obj.text ?? '';
+          renderObjectText(box, obj);
           box.style.color = obj.color || 'inherit';
           box.style.fontSize = `${size(obj.fontSize, 36, 8, 180) / 10}cqw`;
           if (['left', 'center', 'right'].includes(obj.align)) box.style.textAlign = obj.align;
@@ -1262,5 +1277,5 @@
     return deck;
   }
 
-  global.SlideKit = { create, render, layouts, version: '1.1.0' };
+  global.SlideKit = { create, render, layouts, renderObjectText, version: '1.1.0' };
 })(window);
