@@ -138,6 +138,11 @@
             <button class="ed-btn ribbon-format" type="button" data-text-list="bullet" aria-pressed="false">项目符号</button>
             <button class="ed-btn ribbon-format" type="button" data-text-list="number" aria-pressed="false">编号</button>
           </div>
+          <div class="ribbon-group" role="group" aria-label="填充与内边距">
+            <input type="color" class="sk-input ribbon-text-color" id="ribbonTextFill" aria-label="文本框填充色" title="文本框填充色">
+            <button class="ed-btn" type="button" id="ribbonToggleTextFill" title="应用当前色块作为填充色">应用填充</button>
+            <input type="number" class="sk-input ribbon-font-size" id="ribbonTextPadding" aria-label="文本框内边距" title="四边内边距（设计像素，0–80）" min="0" max="80" step="any">
+          </div>
           <span id="ribbonTextHint" class="ribbon-status">请选中未锁定的文本框</span>
         </div>
         <div class="ribbon-panel" id="ribbonAnimation" role="tabpanel" aria-labelledby="tabAnimation" hidden>

@@ -412,6 +412,11 @@
         if (obj.type === 'text') {
           renderObjectText(box, obj);
           box.style.color = obj.color || 'inherit';
+          if (typeof obj.fill === 'string') box.style.backgroundColor = obj.fill;
+          if (Number.isFinite(obj.padding) && obj.padding > 0) {
+            // Keep the authored box size and leave content space even on small boxes.
+            box.style.setProperty('--sk-text-padding', `min(${size(obj.padding, 0, 0, 80) / 10}cqw, calc(${w}cqw * .4), calc(${h}cqh * .4))`);
+          }
           box.style.fontSize = `${size(obj.fontSize, 36, 8, 180) / 10}cqw`;
           if (['left', 'center', 'right'].includes(obj.align)) box.style.textAlign = obj.align;
           if (obj.verticalAlign === 'middle') box.style.alignContent = 'safe center';

@@ -1248,13 +1248,26 @@
     const line = $('#ribbonLineHeight');
     line.disabled = !text;
     line.value = text ? (text.lineHeight ?? 1.2) : '';
-    const color = $('#ribbonTextColor');
-    color.disabled = !text;
+    const padding = $('#ribbonTextPadding');
+    padding.disabled = !text;
+    padding.value = text ? (text.padding ?? 0) : '';
     const index = text ? state.config.slides[state.selected].objects.indexOf(text) : -1;
     const node = index >= 0 && $(`#skEditorPreview .is-active .sk-object-text[data-object="${index}"]`);
-    const rgb = node && /^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(node).color);
-    color.value = rgb ? '#' + rgb.slice(1, 4).map(channel => Number(channel).toString(16).padStart(2, '0')).join('') : '#000000';
+    const style = node && getComputedStyle(node);
+    for (const [id, value, fallback] of [
+      ['ribbonTextColor', style?.color, '#000000'],
+      ['ribbonTextFill', text?.fill && style?.backgroundColor, '#ffffff'],
+    ]) {
+      const picker = document.getElementById(id);
+      const rgb = value && /^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/.exec(value);
+      picker.value = rgb ? '#' + rgb.slice(1, 4).map(channel => Number(channel).toString(16).padStart(2, '0')).join('') : fallback;
+      picker.disabled = !text;
+    }
     $('#ribbonResetTextColor').disabled = !text?.color;
+    const fillToggle = $('#ribbonToggleTextFill');
+    fillToggle.disabled = !text;
+    fillToggle.textContent = text?.fill ? '无填充' : '应用填充';
+    fillToggle.title = text?.fill ? '移除文本框填充色' : '应用当前色块作为填充色';
     $('#ribbonTextHint').hidden = !!text;
     $$('[data-text-style], [data-text-align], [data-text-list], [data-text-vertical]').forEach(button => {
       button.disabled = !text;
@@ -1311,7 +1324,7 @@
     const mode = button.dataset.textList;
     canvasEditor.formatText('listStyle', canvasEditor.selectedText()?.listStyle === mode ? '' : mode);
   }));
-  for (const [id, key] of [['ribbonFontSize', 'fontSize'], ['ribbonLineHeight', 'lineHeight']]) {
+  for (const [id, key] of [['ribbonFontSize', 'fontSize'], ['ribbonLineHeight', 'lineHeight'], ['ribbonTextPadding', 'padding']]) {
     const input = document.getElementById(id);
     input.addEventListener('change', () => {
       if (input.validity.valid && input.value) canvasEditor.formatText(key, input.valueAsNumber);
@@ -1324,6 +1337,8 @@
   $('#ribbonFontFamily').addEventListener('change', e => canvasEditor.formatText('fontFamily', e.currentTarget.value));
   $('#ribbonTextColor').addEventListener('change', e => canvasEditor.formatText('color', e.currentTarget.value));
   $('#ribbonResetTextColor').addEventListener('click', () => canvasEditor.formatText('color', ''));
+  $('#ribbonTextFill').addEventListener('change', e => canvasEditor.formatText('fill', e.currentTarget.value));
+  $('#ribbonToggleTextFill').addEventListener('click', () => canvasEditor.formatText('fill', canvasEditor.selectedText()?.fill ? '' : $('#ribbonTextFill').value));
   $('#ribbonTimeline').addEventListener('click', () => $('#btnTimeline').click());
   $('#ribbonAnimationSettings').addEventListener('click', () => revealPanel('properties', $('.canvas-tools .animation-fields', panelEl)));
   $('#ribbonReplay').addEventListener('click', () => { if (timeline.hidden) $('#btnTimeline').click(); deck.replay(); });

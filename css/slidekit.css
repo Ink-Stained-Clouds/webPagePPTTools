@@ -1369,7 +1369,7 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-slide.sk-canvas-slide { container-type: size; align-items: center; padding: 48px 32px; }
 .sk-canvas {
   position: relative;
-  container-type: inline-size;
+  container-type: size;
   width: min(100cqw, calc(100cqh * 16 / 9));
   aspect-ratio: 16 / 9;
   overflow: hidden;
@@ -1379,7 +1379,7 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-canvas.sk-template-objects { position: absolute; inset: 0; width: 100%; aspect-ratio: auto; border-radius: 0; background: transparent; z-index: 3; pointer-events: none; }
 .sk-template-objects .sk-object { pointer-events: auto; }
 .sk-object { position: absolute; overflow: hidden; }
-.sk-object-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.2; }
+.sk-object-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.2; padding: var(--sk-text-padding, 0); }
 .sk-text-list { padding-inline-start: 1.65em; }
 .sk-text-list:is(ul) { list-style-type: disc; }
 .sk-text-list:is(ol) { list-style-type: decimal; }
