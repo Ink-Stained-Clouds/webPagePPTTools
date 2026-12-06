@@ -1376,6 +1376,8 @@ body.sk-embedded { overflow: hidden; position: relative }
   background: var(--sk-bg);
   border-radius: 4px;
 }
+.sk-canvas.sk-template-objects { position: absolute; inset: 0; width: 100%; aspect-ratio: auto; border-radius: 0; background: transparent; z-index: 3; pointer-events: none; }
+.sk-template-objects .sk-object { pointer-events: auto; }
 .sk-object { position: absolute; overflow: hidden; }
 .sk-object-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.2; }
 .sk-object-image img { display: block; width: 100%; height: 100%; object-fit: contain; }

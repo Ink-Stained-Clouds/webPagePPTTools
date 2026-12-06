@@ -542,6 +542,14 @@
       played = 0;
       if (!slide) return;
       const nodes = $$('.sk-entrance', slide.element);
+      if (Array.isArray(slide.config.objects)) {
+        const rank = node => {
+          if (node.dataset.object == null) return -1;
+          const value = slide.config.objects[node.dataset.object]?.animationOrder;
+          return Number.isFinite(value) ? value : Infinity;
+        };
+        nodes.sort((a, b) => rank(a) - rank(b));
+      }
       const queue = nodes.flatMap(node => (animationSpecs.get(node) || []).map(spec => ({ node, spec })));
       const order = spec => Number.isFinite(spec.order) ? spec.order : Infinity;
       queue.sort((a, b) => (order(a.spec) === order(b.spec) ? 0 : order(a.spec) < order(b.spec) ? -1 : 1));
@@ -806,6 +814,12 @@
       const master = spec.type === 'canvas' && !spec.masterDraft && spec.masterId && Array.isArray(options.masters)
         ? options.masters.find(m => m?.id === spec.masterId) : undefined;
       const built = layout(spec, master);
+      if (spec.type !== 'canvas' && (options.embedded || spec.objects?.length)) {
+        const { element } = layouts.canvas({ objects: spec.objects });
+        const layer = element.firstElementChild;
+        layer.classList.add('sk-template-objects');
+        built.element.append(layer);
+      }
       built.element.dataset.page = pad2(slides.length + 1);
       bindExpandCards(built.element);
       return built;
@@ -952,7 +966,7 @@
     deck.addEventListener('click', event => {
       if (!clickAdvance) return;
       if (!(event.target instanceof Element)) return;
-      if (options.embedded && !previewing && event.target.closest('.sk-canvas-slide')) return;
+      if (options.embedded && !previewing && event.target.closest('.sk-canvas-slide,.sk-template-objects')) return;
       if (event.target.closest('a,button,input,textarea,select,.sk-expand-card,.sk-thumb,.sk-object-scene3d,.sk-table-scroll,.sk-preview,.sk-preview-backdrop,.sk-toolbar,.sk-dots')) return;
       if (document.body.classList.contains('sk-has-preview')) return;
       advance();

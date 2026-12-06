@@ -208,6 +208,15 @@ html[data-slidekit-theme="light"] .preview-hint { background: rgba(255, 255, 255
 /* 嵌入预览时隐藏原版的顶栏/工具条，避免与编辑器顶栏重复 */
 .ed-preview-host .sk-topbar { top: 10px }
 .ed-preview-host .sk-toolbar { display: none }
+.ed-preview-host .sk-canvas.sk-template-objects { box-shadow: none; }
+.ed-body, .ed-body * { scrollbar-color: var(--ed-scroll-thumb, #425671) transparent; scrollbar-width: thin; }
+.ed-body .sk-deck { scrollbar-width: none; }
+html[data-slidekit-theme="light"] .ed-body { --ed-scroll-thumb: #a3b5ca; }
+.ed-body input[type="checkbox"] { appearance: none; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-block: 3px; border: 1px solid var(--ed-muted); border-radius: 5px; background: var(--ed-panel-2); color: var(--ed-bg); cursor: pointer; }
+.ed-body input[type="checkbox"]:checked { background: var(--ed-accent); border-color: var(--ed-accent); }
+.ed-body input[type="checkbox"]:checked::after { content: ''; width: 8px; height: 4px; border: solid currentColor; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+.ed-body input[type="checkbox"]:focus-visible { outline: 2px solid var(--ed-accent); outline-offset: 3px; }
+@media (forced-colors: active) { .ed-body input[type="checkbox"] { appearance: auto; } .ed-body input[type="checkbox"]::after { content: none !important; } }
 .ed-preview-host .sk-canvas { box-shadow: 0 0 0 1px var(--ed-line), 0 12px 36px #0004; }
 .ed-preview-host .sk-object[data-object] { cursor: move; touch-action: none; }
 .ed-preview-host .sk-object.is-locked { pointer-events: none; }
@@ -228,6 +237,11 @@ html[data-slidekit-theme="light"] .preview-hint { background: rgba(255, 255, 255
 .selection-bounds .object-resize { pointer-events: auto; touch-action: none; }
 .object-resize { position: absolute; right: 0; bottom: 0; width: 15px; height: 15px; background: #4b92ff; border: 2px solid white; cursor: nwse-resize; }
 .canvas-buttons, .canvas-geometry { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-block: 8px; }
+.canvas-layers { margin-block: 10px; border: 1px solid var(--ed-line); border-radius: 8px; padding: 8px; }
+.canvas-layers summary { cursor: pointer; font-size: 13px; }
+.layer-list { display: grid; gap: 4px; margin-top: 8px; max-height: 220px; overflow: auto; }
+.layer-list .layer-row { min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.layer-list .layer-row[aria-pressed="true"] { border-color: var(--ed-accent); color: var(--ed-accent); }
 .canvas-help { color: var(--ed-muted); font-size: 12px; }
 .motion-path-preview { display: block; width: 100%; max-height: 120px; margin-block: 8px; background: var(--ed-bg); border: 1px solid var(--ed-line); border-radius: 8px; }
 .motion-path-preview path { fill: none; stroke: var(--ed-accent); stroke-width: 2; }

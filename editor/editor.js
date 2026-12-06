@@ -529,6 +529,7 @@
     },
   });
 
+  let overlayPanelOpen = false;
   function buildPanel() {
     const spec = state.config.slides[state.selected];
     panelEl.replaceChildren();
@@ -540,6 +541,9 @@
       const old = state.config.slides[state.selected];
       const fresh = blankSlide(v);
       if (old.kicker) fresh.kicker = old.kicker;
+      for (const key of ['objects', 'notes', 'advanceMs', 'transition', 'transitionMs']) {
+        if (old[key] != null) fresh[key] = old[key];
+      }
       state.config.slides[state.selected] = fresh;
       refreshAll();
       buildPanel();
@@ -572,6 +576,13 @@
       canvasEditor.mark();
       return; // The page itself can be removed from the slide list.
     }
+
+    const objects = el('details', 'canvas-masters');
+    objects.open = overlayPanelOpen;
+    objects.addEventListener('toggle', () => { if (objects.isConnected) overlayPanelOpen = objects.open; });
+    objects.append(el('summary', null, '页面对象'), canvasEditor.panel({ el, fieldRow, textInput, textArea, selectInput, entranceFields: objectAnimations, masterFields }));
+    panelEl.append(objects);
+    canvasEditor.mark();
 
     /* kicker */
     panelEl.append(fieldRow('眉题 (kicker)', textInput(spec.kicker, '如：第一章 · 简介', v => { spec.kicker = v; refreshAll(); })));
@@ -913,7 +924,7 @@
     heading.append(time);
     grid.append(heading, ruler, head);
     updatePlayhead();
-    const locked = slide?.type === 'canvas' ? canvasEditor.lockedIndices(slide) : new Set();
+    const locked = slide ? canvasEditor.lockedIndices(slide) : new Set();
     rows.forEach((row, index) => {
       const object = row.objectIndex == null ? null : slide?.objects?.[row.objectIndex];
       const spec = object && !locked.has(row.objectIndex)
@@ -1133,7 +1144,7 @@
           throw new Error('母版必须包含 ID 和对象数组');
         }
         if (data.slides.some(s => !s || !Object.hasOwn(LAYOUT_META, s.type) ||
-          (s.type === 'canvas' && (!Array.isArray(s.objects) || s.objects.some(o => !o || typeof o !== 'object' ||
+          ((s.type === 'canvas' || s.objects != null) && (!Array.isArray(s.objects) || s.objects.some(o => !o || typeof o !== 'object' ||
             (o.effects != null && (!Array.isArray(o.effects) || o.effects.some(effect => !effect || typeof effect.anim !== 'string')))))))) {
           throw new Error('存在未知版式或无效的画布对象');
         }

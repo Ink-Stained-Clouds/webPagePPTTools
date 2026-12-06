@@ -33,7 +33,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   function selection() {
     const slide = activeSlide();
     if (selectedSlide !== slide) { selectedSlide = slide; selected = -1; selectedIndices.clear(); }
-    return slide?.type === 'canvas' ? slide : null;
+    return slide || null;
   }
   function mark() {
     if (!selection()) return;
@@ -227,9 +227,10 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   });
   host.addEventListener('pointerdown', event => {
     if (event.button !== 0 || gesture || event.target.closest('.canvas-inline-text')) return;
-    const frame = event.target.closest('.is-active .sk-canvas');
+    const slideNode = event.target.closest('.sk-slide.is-active');
+    const frame = event.target.closest('.sk-canvas') || (slideNode === event.target ? slideNode.querySelector('.sk-template-objects') : null);
     const slide = selection();
-    if (!frame || !slide) return;
+    if (!frame || !slide || !frame.closest('.sk-slide.is-active')) return;
     const box = event.target.closest('.sk-object[data-object]');
     if (box && lockedIndices(slide).has(Number(box.dataset.object))) return;
     const bounds = frame.getBoundingClientRect();
@@ -479,10 +480,40 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     changed();
   }
 
+  let layersOpen = false;
+  function moveLayers(slide, direction) {
+    if (!selectedIndices.size || selectionLocked(slide) || gesture) return;
+    const original = slide.objects;
+    const picked = selectedObjects(original);
+    const active = original[selected];
+    const wanted = new Set(picked);
+    const ordered = [...original];
+    if (direction === 'top' || direction === 'bottom') {
+      const rest = ordered.filter(obj => !wanted.has(obj));
+      ordered.splice(0, ordered.length, ...(direction === 'top' ? [...rest, ...picked] : [...picked, ...rest]));
+    } else {
+      const step = direction === 'up' ? 1 : -1;
+      for (let i = step > 0 ? ordered.length - 2 : 1; i >= 0 && i < ordered.length; i -= step) {
+        const j = i + step;
+        if (wanted.has(ordered[i]) && !wanted.has(ordered[j])) [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+      }
+    }
+    if (ordered.every((obj, i) => obj === original[i])) return;
+    // Freeze the existing tie-break order before changing the paint stack.
+    const rank = obj => Number.isFinite(obj.animationOrder) ? obj.animationOrder : Infinity;
+    [...original].sort((a, b) => rank(a) - rank(b)).forEach((obj, index) => { obj.animationOrder = index; });
+    slide.objects = ordered;
+    selectedIndices = new Set(ordered.flatMap((obj, i) => wanted.has(obj) ? [i] : []));
+    selected = ordered.indexOf(active);
+    changed();
+    const control = host.ownerDocument.querySelector(`.layer-actions [data-layer-move="${direction}"]`);
+    if (control && !control.disabled) control.focus({ preventScroll: true });
+  }
+
   function panel({ el, fieldRow, textInput, textArea, selectInput, entranceFields, masterFields }) {
     const slide = selection();
     const section = el('div', 'canvas-tools');
-    const objects = slide.objects ?? (slide.objects = []);
+    const objects = slide.objects ?? [];
     function button(text, action) {
       const btn = el('button', 'btn-mini', text);
       btn.type = 'button';
@@ -496,12 +527,16 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const obj = { type, x: offset, y: offset, w: 32, h: 22 };
       if (type === 'text') Object.assign(obj, { text: '输入文字', fontSize: 36 });
       if (type === 'image') Object.assign(obj, { src: '', alt: '' });
+      if (!slide.objects) slide.objects = objects;
       objects.push(obj);
       choose(slide, objects.length - 1);
       changed();
     }));
-    section.append(inserts, masterFields(slide));
-    section.append(fieldRow('画布背景色', textInput(slide.fill, '跟随主题', value => { slide.fill = value; refresh(); })));
+    section.append(inserts);
+    if (slide.type === 'canvas') {
+      section.append(masterFields(slide));
+      section.append(fieldRow('画布背景色', textInput(slide.fill, '跟随主题', value => { slide.fill = value; refresh(); })));
+    }
     const keys = ['', ...objects.map((_, i) => String(i))];
     const locked = lockedIndices(slide);
     const names = Object.fromEntries(objects.map((o, i) => [String(i), `${i + 1} · ${types[o.type] || o.type}${locked.has(i) ? '（已锁定）' : ''}`]));
@@ -510,6 +545,44 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       choose(slide, v === '' ? -1 : Number(v));
       rebuildPanel(); mark();
     })));
+    const layers = el('details', 'canvas-layers');
+    layers.open = layersOpen;
+    layers.addEventListener('toggle', () => { if (layers.isConnected) layersOpen = layers.open; });
+    layers.append(el('summary', null, `图层 · ${objects.length} 个对象`));
+    const list = el('div', 'layer-list');
+    list.setAttribute('role', 'group');
+    list.setAttribute('aria-label', '图层列表（从上到下）');
+    for (let i = objects.length - 1; i >= 0; i--) {
+      const obj = objects[i];
+      const label = String(obj.text || obj.alt || obj.label || '').trim().replace(/\s+/g, ' ').slice(0, 28);
+      const row = button(`${types[obj.type] || obj.type}${label ? ' · ' + label : ''}${locked.has(i) ? ' · 已锁定' : ''}`, event => {
+        choose(slide, i, (event.shiftKey || event.ctrlKey || event.metaKey) && !locked.has(i) && !selectionLocked(slide));
+        rebuildPanel();
+        host.ownerDocument.querySelector(`[data-layer-index="${i}"]`)?.focus({ preventScroll: true });
+      });
+      row.classList.add('layer-row');
+      row.dataset.layerIndex = i;
+      row.setAttribute('aria-pressed', String(selectedIndices.has(i)));
+      list.append(row);
+    }
+    if (!objects.length) list.append(el('p', 'canvas-help', '本页还没有可编辑图层。'));
+    layers.append(list);
+    section.append(layers);
+    if (selectedIndices.size) {
+      const buttons = el('div', 'canvas-buttons layer-actions');
+      const first = Math.min(...selectedIndices), last = Math.max(...selectedIndices);
+      const canMove = !selectionLocked(slide);
+      const canRaise = [...selectedIndices].some(i => i < objects.length - 1 && !selectedIndices.has(i + 1));
+      const canLower = [...selectedIndices].some(i => i > 0 && !selectedIndices.has(i - 1));
+      for (const [direction, label, allowed] of [['up', '上移一层', canRaise], ['down', '下移一层', canLower],
+        ['top', '置于顶层', first < objects.length - selectedIndices.size], ['bottom', '置于底层', last >= selectedIndices.size]]) {
+        const control = button(label, () => moveLayers(slide, direction));
+        control.dataset.layerMove = direction;
+        control.disabled = !canMove || !allowed;
+        buttons.append(control);
+      }
+      section.append(buttons);
+    }
     const clipboardActions = el('div', 'canvas-buttons');
     const copy = button('复制对象', () => { if (copySelection()) rebuildPanel(); });
     const paste = button('粘贴对象', pasteSelection);
@@ -631,18 +704,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       section.append(fieldRow('填充色', textInput(obj.fill, '如 #4f73e8', v => { obj.fill = v; refresh(); })));
     }
     const actions = el('div', 'canvas-buttons');
-    function move(to) {
-      if (selected === to) return;
-      objects.splice(selected, 1);
-      objects.splice(to, 0, obj);
-      choose(slide, to);
-      changed();
-    }
     actions.append(
       button('水平居中', () => { obj.x = (100 - (obj.w ?? 30)) / 2; changed(); }),
       button('垂直居中', () => { obj.y = (100 - (obj.h ?? 20)) / 2; changed(); }),
-      button('置于顶层', () => move(objects.length - 1)),
-      button('置于底层', () => move(0)),
       button('删除对象', removeSelection),
     );
     section.append(actions);
@@ -674,6 +738,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const offset = (start, length) => 100 - start - length >= 2 ? 2 : start >= 2 ? -2 : 0;
     const dx = offset(x, w), dy = offset(y, h);
     for (const obj of copies) {
+      delete obj.animationOrder;
       obj.x = clamp(Math.round((obj.x + dx) * 10000) / 10000, 0, 100 - obj.w);
       obj.y = clamp(Math.round((obj.y + dy) * 10000) / 10000, 0, 100 - obj.h);
       if (obj.group) {
@@ -703,8 +768,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       slide.objects = slide.objects.filter((_, i) => !selectedIndices.has(i));
       choose(slide, -1);
       changed();
+      return true;
     }
-    return true;
+    return slide.type === 'canvas' || selected >= 0;
   }
   function nudge(key, fast) {
     const slide = selection();
