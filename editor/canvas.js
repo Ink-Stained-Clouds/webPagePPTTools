@@ -487,12 +487,32 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const locked = !!slide && selectionLocked(slide);
     const length = slide?.objects?.length || 0;
     const indices = [...selectedIndices];
-    return { hasSlide: !!slide, count, locked, moves: {
+    const items = selectedObjects(slide?.objects || []);
+    const units = new Set(items.map(o => o.group || o)).size;
+    return { hasSlide: !!slide, count, locked, units, grouped: items.some(o => o.group), moves: {
       up: indices.some(i => i < length - 1 && !selectedIndices.has(i + 1)),
       down: indices.some(i => i > 0 && !selectedIndices.has(i - 1)),
       top: Math.min(...indices) < length - count,
       bottom: Math.max(...indices) >= count,
     } };
+  }
+  function groupObjects(combine) {
+    const slide = selection();
+    const { units, locked, grouped } = ribbonState();
+    if (!slide || locked || gesture || (combine ? units < 2 : !grouped)) return;
+    const items = selectedObjects(slide.objects);
+    if (combine) {
+      let id = 1;
+      while (slide.objects.some(o => o.group === `group-${id}`)) id++;
+      items.forEach(o => { o.group = `group-${id}`; });
+    } else items.forEach(o => { delete o.group; });
+    changed();
+  }
+  function alignObjects(axis, mode) {
+    const slide = selection();
+    const { units, locked } = ribbonState();
+    if (!slide || locked || gesture || units < (mode === 'space' ? 3 : 2)) return;
+    return arrange(slide.objects, axis, mode);
   }
   function openLayers() { layersOpen = true; }
   function toggleLock() {
@@ -627,19 +647,14 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
         btn.disabled = !enabled;
         controls.append(btn);
       };
-      action('组合', () => {
-        let id = 1;
-        while (objects.some(o => o.group === `group-${id}`)) id++;
-        items.forEach(o => { o.group = `group-${id}`; });
-        changed();
-      }, units > 1);
-      action('取消组合', () => { items.forEach(o => { delete o.group; }); changed(); }, items.some(o => o.group));
+      action('组合', () => groupObjects(true), units > 1);
+      action('取消组合', () => groupObjects(false), items.some(o => o.group));
       for (const [axis, start, center, end, space] of [['x', '左对齐', '水平居中对齐', '右对齐', '横向等距'], ['y', '顶端对齐', '垂直居中对齐', '底端对齐', '纵向等距']]) {
-        action(start, () => arrange(objects, axis, 'start'), units >= 2);
-        action(center, () => arrange(objects, axis, 'center'), units >= 2);
-        action(end, () => arrange(objects, axis, 'end'), units >= 2);
+        action(start, () => alignObjects(axis, 'start'), units >= 2);
+        action(center, () => alignObjects(axis, 'center'), units >= 2);
+        action(end, () => alignObjects(axis, 'end'), units >= 2);
         action(space, () => {
-          if (arrange(objects, axis, 'space') === false) note.textContent = '空间不足：请拉开最外侧对象后再等距分布。';
+          if (alignObjects(axis, 'space') === false) note.textContent = '空间不足：请拉开最外侧对象后再等距分布。';
         }, units >= 3);
       }
       action('删除选中对象', removeSelection);
@@ -809,6 +824,6 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     return true;
   }
   return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices,
-    insertObject, ribbonState, openLayers, toggleLock, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
+    insertObject, ribbonState, openLayers, toggleLock, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };

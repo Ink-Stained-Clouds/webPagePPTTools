@@ -83,6 +83,24 @@
             <button class="ed-btn" type="button" id="ribbonLayers">图层列表</button>
             <button class="ed-btn" type="button" id="ribbonLock">锁定对象</button>
           </div>
+          <div class="ribbon-group" role="group" aria-label="组合">
+            <button class="ed-btn" type="button" id="ribbonGroup">组合对象</button>
+            <button class="ed-btn" type="button" id="ribbonUngroup">取消对象组合</button>
+          </div>
+          <div class="ribbon-group" role="group" aria-label="对齐与分布">
+            <select class="sk-input ribbon-align" id="ribbonAlign" aria-label="对齐与分布">
+              <option value="">选择对齐方式</option>
+              <optgroup label="水平方向">
+                <option value="x:start">左对齐</option><option value="x:center">水平居中</option>
+                <option value="x:end">右对齐</option><option value="x:space">横向等距</option>
+              </optgroup>
+              <optgroup label="垂直方向">
+                <option value="y:start">顶端对齐</option><option value="y:center">垂直居中</option>
+                <option value="y:end">底端对齐</option><option value="y:space">纵向等距</option>
+              </optgroup>
+            </select>
+            <span id="ribbonAlignStatus" class="ribbon-status" role="status"></span>
+          </div>
         </div>
         <div class="ribbon-panel" id="ribbonAnimation" role="tabpanel" aria-labelledby="tabAnimation" hidden>
           <div class="ribbon-group" role="group" aria-label="动画工具">

@@ -1229,7 +1229,13 @@
     });
   });
   function updateRibbon() {
-    const { hasSlide, count, locked, moves } = canvasEditor.ribbonState();
+    const { hasSlide, count, locked, moves, units, grouped } = canvasEditor.ribbonState();
+    $('#ribbonGroup').disabled = locked || units < 2;
+    $('#ribbonUngroup').disabled = locked || !grouped;
+    const align = $('#ribbonAlign');
+    align.disabled = locked || units < 2;
+    align.querySelectorAll('option[value$=":space"]').forEach(option => { option.disabled = units < 3; });
+    $('#ribbonAlignStatus').textContent = '';
     $$('[data-insert]').forEach(button => { button.disabled = !hasSlide; });
     $$('[data-arrange]').forEach(button => { button.disabled = locked || !count || !moves[button.dataset.arrange]; });
     $('#ribbonLayers').disabled = !hasSlide;
@@ -1262,6 +1268,15 @@
     revealPanel('properties', $('.canvas-layers', panelEl));
   });
   $('#ribbonLock').addEventListener('click', () => canvasEditor.toggleLock());
+  $('#ribbonGroup').addEventListener('click', () => canvasEditor.groupObjects(true));
+  $('#ribbonUngroup').addEventListener('click', () => canvasEditor.groupObjects(false));
+  $('#ribbonAlign').addEventListener('change', event => {
+    const input = event.currentTarget;
+    if (!input.value) return;
+    const [axis, mode] = input.value.split(':');
+    input.value = '';
+    $('#ribbonAlignStatus').textContent = canvasEditor.alignObjects(axis, mode) === false ? '空间不足，请拉开最外侧对象。' : '';
+  });
   $('#ribbonTimeline').addEventListener('click', () => $('#btnTimeline').click());
   $('#ribbonAnimationSettings').addEventListener('click', () => revealPanel('properties', $('.canvas-tools .animation-fields', panelEl)));
   $('#ribbonReplay').addEventListener('click', () => { if (timeline.hidden) $('#btnTimeline').click(); deck.replay(); });
