@@ -162,6 +162,17 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   host.addEventListener('wheel', event => {
     if (event.target.closest('.canvas-inline-text')) event.stopPropagation();
   }, { capture: true, passive: true });
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey ||
+      event.target.closest('input,textarea,select,[contenteditable]')) return;
+    const key = event.key.toLowerCase();
+    if (!host.contains(event.target) && !(key === 'v' && (event.target === document.body || event.target.closest('#thumbs')))) return;
+    const action = { c: copySelection, v: pasteSelection, d: duplicateSelection }[key];
+    if (action && action()) {
+      event.preventDefault();
+      if (key === 'c') rebuildPanel();
+    }
+  });
   host.addEventListener('keydown', event => {
     if (event.key === 'Escape' && gesture) {
       event.preventDefault();
@@ -477,7 +488,15 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       choose(slide, v === '' ? -1 : Number(v));
       rebuildPanel(); mark();
     })));
+    const clipboardActions = el('div', 'canvas-buttons');
+    const copy = button('复制对象', () => { if (copySelection()) rebuildPanel(); });
+    const paste = button('粘贴对象', pasteSelection);
+    const duplicate = button('创建副本', duplicateSelection);
     const obj = objects[selected];
+    copy.disabled = duplicate.disabled = !obj;
+    paste.disabled = !clipboard;
+    clipboardActions.append(copy, paste, duplicate);
+    section.append(clipboardActions);
     if (!obj) return section;
     if (selectedIndices.size > 1) {
       const items = selectedObjects(objects);
@@ -604,6 +623,54 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     section.append(actions);
     return section;
   }
+  let clipboard;
+  function snapshotSelection() {
+    const slide = selection();
+    const frame = host.querySelector('.is-active .sk-canvas');
+    if (!slide || !frame || !selectedIndices.size || gesture || textEdit) return null;
+    const objects = [...frame.querySelectorAll('[data-object]')].filter(node => selectedIndices.has(Number(node.dataset.object)));
+    return objects.length ? objects.map(node => ({ ...slide.objects[Number(node.dataset.object)], ...coordinates(node) })) : null;
+  }
+  function copySelection() {
+    const snapshot = snapshotSelection();
+    if (!snapshot) return false;
+    clipboard = structuredClone(snapshot);
+    return true;
+  }
+  function insertCopies(source) {
+    const slide = selection();
+    if (!slide || !source?.length || gesture || textEdit) return false;
+    const copies = structuredClone(source);
+    const objects = slide.objects || (slide.objects = []);
+    const usedGroups = new Set(objects.map(o => o.group).filter(Boolean));
+    const groups = new Map();
+    let next = 1;
+    const { x, y, w, h } = boundsOf(copies);
+    const offset = (start, length) => 100 - start - length >= 2 ? 2 : start >= 2 ? -2 : 0;
+    const dx = offset(x, w), dy = offset(y, h);
+    for (const obj of copies) {
+      obj.x = clamp(Math.round((obj.x + dx) * 10000) / 10000, 0, 100 - obj.w);
+      obj.y = clamp(Math.round((obj.y + dy) * 10000) / 10000, 0, 100 - obj.h);
+      if (obj.group) {
+        if (!groups.has(obj.group)) {
+          while (usedGroups.has(`group-${next}`)) next++;
+          const id = `group-${next++}`;
+          groups.set(obj.group, id);
+          usedGroups.add(id);
+        }
+        obj.group = groups.get(obj.group);
+      }
+    }
+    const start = objects.length;
+    objects.push(...copies);
+    selectedIndices = new Set(copies.map((_, index) => start + index));
+    selected = start;
+    changed();
+    return true;
+  }
+  function pasteSelection() { return insertCopies(clipboard); }
+  function duplicateSelection() { return insertCopies(snapshotSelection()); }
+
   function removeSelection() {
     const slide = selection();
     if (!slide) return false;
