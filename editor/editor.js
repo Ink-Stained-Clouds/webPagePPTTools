@@ -1256,11 +1256,11 @@
     color.value = rgb ? '#' + rgb.slice(1, 4).map(channel => Number(channel).toString(16).padStart(2, '0')).join('') : '#000000';
     $('#ribbonResetTextColor').disabled = !text?.color;
     $('#ribbonTextHint').hidden = !!text;
-    $$('[data-text-style], [data-text-align], [data-text-list]').forEach(button => {
+    $$('[data-text-style], [data-text-align], [data-text-list], [data-text-vertical]').forEach(button => {
       button.disabled = !text;
-      const { textStyle, textAlign, textList } = button.dataset;
+      const { textStyle, textAlign, textList, textVertical } = button.dataset;
       const pressed = !!text && (textStyle ? (textStyle === 'bold' ? !!text.bold : text[textStyle] === true)
-        : textList ? text.listStyle === textList : (text.align || 'left') === textAlign);
+        : textList ? text.listStyle === textList : textVertical ? (text.verticalAlign || 'top') === textVertical : (text.align || 'left') === textAlign);
       button.setAttribute('aria-pressed', String(pressed));
     });
     $$('[data-insert]').forEach(button => { button.disabled = !hasSlide; });
@@ -1306,6 +1306,7 @@
   });
   $$('[data-text-style]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText(button.dataset.textStyle)));
   $$('[data-text-align]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText('align', button.dataset.textAlign)));
+  $$('[data-text-vertical]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText('verticalAlign', button.dataset.textVertical)));
   $$('[data-text-list]').forEach(button => button.addEventListener('click', () => {
     const mode = button.dataset.textList;
     canvasEditor.formatText('listStyle', canvasEditor.selectedText()?.listStyle === mode ? '' : mode);

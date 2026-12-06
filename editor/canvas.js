@@ -528,6 +528,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     } else if (key === 'align' && ['left', 'center', 'right'].includes(value)) {
       if ((obj.align || 'left') === value) return;
       obj.align = value;
+    } else if (key === 'verticalAlign' && ['top', 'middle', 'bottom'].includes(value)) {
+      if ((obj.verticalAlign || 'top') === value) return;
+      if (value === 'top') delete obj.verticalAlign; else obj.verticalAlign = value;
     } else if (key === 'fontSize' && Number.isFinite(value) && value >= 8 && value <= 180) {
       if ((obj.fontSize ?? 36) === value) return;
       obj.fontSize = value;
