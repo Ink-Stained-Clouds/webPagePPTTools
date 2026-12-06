@@ -31,7 +31,7 @@ const LAYOUTS = {
   gallery: '图片/视频：{items:[{src,cap,type,poster}]}',
   table: '数据表：{columns:[..], rows:[[..],..]}',
   thankyou: '谢幕：{cn,en,tagline}',
-  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶。text: text/fontSize/color/align/bold/italic/underline；image: src/alt；rect/ellipse: fill',
+  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶。text: text/fontSize/fontFamily/lineHeight/color/align/bold/italic/underline；image: src/alt；rect/ellipse: fill',
   custom: '自定义 HTML：{html:"<div>..</div>"}',
 };
 
@@ -122,8 +122,12 @@ function validateConfig(config) {
           if (obj[key] != null && (!Number.isFinite(obj[key]) || obj[key] < min || obj[key] > max)) err(`${loc}.${key}`, `应为 ${min}–${max} 之间的数值`);
         }
       }
-      if (obj.type === 'text') for (const key of ['italic', 'underline']) {
-        if (obj[key] != null && typeof obj[key] !== 'boolean') err(`${loc}.${key}`, '应为布尔值');
+      if (obj.type === 'text') {
+        for (const key of ['italic', 'underline']) {
+          if (obj[key] != null && typeof obj[key] !== 'boolean') err(`${loc}.${key}`, '应为布尔值');
+        }
+        if (obj.fontFamily != null && !['sans', 'serif', 'kai', 'mono'].includes(obj.fontFamily)) err(`${loc}.fontFamily`, '应为 sans、serif、kai 或 mono');
+        if (obj.lineHeight != null && (!Number.isFinite(obj.lineHeight) || obj.lineHeight < 1 || obj.lineHeight > 3)) err(`${loc}.lineHeight`, '应为 1–3 的行高倍数');
       }
       if (obj.locked != null && typeof obj.locked !== 'boolean') err(`${loc}.locked`, '应为布尔值');
       if (obj.animationOrder != null && (!Number.isSafeInteger(obj.animationOrder) || obj.animationOrder < 0)) err(`${loc}.animationOrder`, '应为非负整数');

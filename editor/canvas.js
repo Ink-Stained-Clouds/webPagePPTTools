@@ -532,6 +532,15 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     } else if (key === 'fontSize' && Number.isFinite(value) && value >= 8 && value <= 180) {
       if ((obj.fontSize ?? 36) === value) return;
       obj.fontSize = value;
+    } else if (key === 'fontFamily' && ['', 'sans', 'serif', 'kai', 'mono'].includes(value)) {
+      if ((obj.fontFamily || '') === value) return;
+      if (value) obj.fontFamily = value; else delete obj.fontFamily;
+    } else if (key === 'color' && (value === '' || /^#[0-9a-f]{6}$/i.test(value))) {
+      if ((obj.color || '') === value) return;
+      if (value) obj.color = value; else delete obj.color;
+    } else if (key === 'lineHeight' && Number.isFinite(value) && value >= 1 && value <= 3) {
+      if ((obj.lineHeight ?? 1.2) === value) return;
+      obj.lineHeight = value;
     } else return;
     changed();
   }

@@ -402,6 +402,14 @@
           if (obj.bold) box.style.fontWeight = '700';
           if (obj.italic === true) box.style.fontStyle = 'italic';
           if (obj.underline === true) box.style.textDecoration = 'underline';
+          const font = {
+            sans: '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif',
+            serif: 'SimSun, "Songti SC", "Noto Serif CJK SC", serif',
+            kai: 'KaiTi, "Kaiti SC", "STKaiti", serif',
+            mono: 'Consolas, "SFMono-Regular", monospace',
+          };
+          if (Object.hasOwn(font, obj.fontFamily)) box.style.fontFamily = font[obj.fontFamily];
+          if (Number.isFinite(obj.lineHeight)) box.style.lineHeight = String(clamp(obj.lineHeight, 1, 3));
         } else if (obj.type === 'image') {
           const img = el('img');
           img.alt = obj.alt || '';

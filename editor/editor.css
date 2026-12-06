@@ -61,6 +61,8 @@ body.ed-body { margin: 0; background: var(--ed-bg); color: var(--ed-fg); font: 1
 .ribbon-group + .ribbon-group { border-inline-start: 1px solid var(--ed-line); padding-inline-start: 10px; }
 .ribbon-panel .ed-btn { white-space: nowrap; padding: 5px 10px; }
 .ribbon-panel .ribbon-font-size { width: 76px; padding: 4px 8px; }
+.ribbon-panel .ribbon-font-family { width: auto; padding: 4px 8px; }
+.ribbon-panel .ribbon-text-color { width: 42px; min-height: 30px; padding: 3px 5px; cursor: pointer; }
 .ribbon-panel .ribbon-format { min-width: 34px; justify-content: center; }
 .ribbon-panel .ribbon-format[aria-pressed="true"] { border-color: var(--ed-accent); color: var(--ed-accent); }
 .ribbon-panel .ribbon-align { width: auto; padding: 4px 8px; }

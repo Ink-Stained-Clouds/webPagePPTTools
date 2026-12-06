@@ -1084,6 +1084,7 @@
     g.append(fieldRow('主题', selectInput(state.config.theme, ['dark', 'light'], { dark: '深色', light: '浅色' }, v => {
       state.config.theme = v;
       document.documentElement.setAttribute('data-slidekit-theme', v);
+      updateRibbon();
       checkpoint();
     })));
     g.append(fieldRow('全局切换', selectInput(state.config.transition, TRANSITIONS, TRANS_NAMES, v => {
@@ -1241,6 +1242,19 @@
     const fontSize = $('#ribbonFontSize');
     fontSize.disabled = !text;
     fontSize.value = text ? (text.fontSize ?? 36) : '';
+    const family = $('#ribbonFontFamily');
+    family.disabled = !text;
+    family.value = ['sans', 'serif', 'kai', 'mono'].includes(text?.fontFamily) ? text.fontFamily : '';
+    const line = $('#ribbonLineHeight');
+    line.disabled = !text;
+    line.value = text ? (text.lineHeight ?? 1.2) : '';
+    const color = $('#ribbonTextColor');
+    color.disabled = !text;
+    const index = text ? state.config.slides[state.selected].objects.indexOf(text) : -1;
+    const node = index >= 0 && $(`#skEditorPreview .is-active .sk-object-text[data-object="${index}"]`);
+    const rgb = node && /^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(node).color);
+    color.value = rgb ? '#' + rgb.slice(1, 4).map(channel => Number(channel).toString(16).padStart(2, '0')).join('') : '#000000';
+    $('#ribbonResetTextColor').disabled = !text?.color;
     $('#ribbonTextHint').hidden = !!text;
     $$('[data-text-style], [data-text-align]').forEach(button => {
       button.disabled = !text;
@@ -1290,14 +1304,19 @@
   });
   $$('[data-text-style]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText(button.dataset.textStyle)));
   $$('[data-text-align]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText('align', button.dataset.textAlign)));
-  const ribbonFontSize = $('#ribbonFontSize');
-  ribbonFontSize.addEventListener('change', () => {
-    if (ribbonFontSize.validity.valid && ribbonFontSize.value) canvasEditor.formatText('fontSize', ribbonFontSize.valueAsNumber);
-    updateRibbon();
-  });
-  ribbonFontSize.addEventListener('keydown', event => {
-    if (event.key === 'Enter') { event.preventDefault(); ribbonFontSize.blur(); }
-  });
+  for (const [id, key] of [['ribbonFontSize', 'fontSize'], ['ribbonLineHeight', 'lineHeight']]) {
+    const input = document.getElementById(id);
+    input.addEventListener('change', () => {
+      if (input.validity.valid && input.value) canvasEditor.formatText(key, input.valueAsNumber);
+      updateRibbon();
+    });
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); input.blur(); }
+    });
+  }
+  $('#ribbonFontFamily').addEventListener('change', e => canvasEditor.formatText('fontFamily', e.currentTarget.value));
+  $('#ribbonTextColor').addEventListener('change', e => canvasEditor.formatText('color', e.currentTarget.value));
+  $('#ribbonResetTextColor').addEventListener('click', () => canvasEditor.formatText('color', ''));
   $('#ribbonTimeline').addEventListener('click', () => $('#btnTimeline').click());
   $('#ribbonAnimationSettings').addEventListener('click', () => revealPanel('properties', $('.canvas-tools .animation-fields', panelEl)));
   $('#ribbonReplay').addEventListener('click', () => { if (timeline.hidden) $('#btnTimeline').click(); deck.replay(); });
