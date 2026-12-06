@@ -3,6 +3,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', scene3d: '3D 场景' };
   let selectedSlide, selected = -1, gesture;
   let selectedIndices = new Set();
+  let textBrush;
+  const textFormatKeys = ['fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'align', 'verticalAlign',
+    'lineHeight', 'color', 'listStyle', 'fill', 'padding', 'borderStyle', 'borderWidth', 'borderColor'];
   function choose(slide, index, toggle = false) {
     const objects = slide.objects || [];
     const group = objects[index]?.group;
@@ -156,7 +159,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const slide = selection();
     const index = Number(box.dataset.object);
     const obj = slide?.objects?.[index];
-    if (obj?.type !== 'text' || lockedIndices(slide).has(index) || box.classList.contains('sk-entrance-pending') || textEdit?.box === box) return;
+    if (textBrush || obj?.type !== 'text' || lockedIndices(slide).has(index) || box.classList.contains('sk-entrance-pending') || textEdit?.box === box) return;
     finishTextEdit();
     choose(slide, index);
     const input = document.createElement('textarea');
@@ -192,6 +195,23 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       if (key === 'c') rebuildPanel();
     }
   });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !clearTextBrush()) return;
+    event.preventDefault();
+    rebuildPanel();
+  });
+  host.addEventListener('click', event => {
+    if (!textBrush || !event.target.closest('.sk-slide.is-active .sk-canvas')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const box = event.target.closest('.sk-slide.is-active .sk-object-text[data-object]');
+    const slide = selection();
+    if (box && slide) {
+      host.tabIndex = -1;
+      host.focus({ preventScroll: true });
+      applyTextBrush(slide, Number(box.dataset.object));
+    }
+  }, true);
   host.addEventListener('keydown', event => {
     if (event.key === 'Escape' && gesture) {
       event.preventDefault();
@@ -225,7 +245,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (box) startTextEdit(box);
   });
   host.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || gesture || event.target.closest('.canvas-inline-text')) return;
+    if (event.button !== 0 || gesture || textBrush || event.target.closest('.canvas-inline-text')) return;
     const slideNode = event.target.closest('.sk-slide.is-active');
     const frame = event.target.closest('.sk-canvas') || (slideNode === event.target ? slideNode.querySelector('.sk-template-objects') : null);
     const slide = selection();
@@ -519,6 +539,36 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const obj = slide.objects?.[selected];
     return obj?.type === 'text' ? obj : null;
   }
+  function clearTextBrush() {
+    if (!textBrush) return false;
+    textBrush = undefined;
+    host.classList.remove('is-format-brushing');
+    return true;
+  }
+  function toggleTextBrush() {
+    if (!clearTextBrush()) {
+      const obj = selectedText();
+      if (!obj || gesture) return;
+      finishTextEdit();
+      textBrush = Object.fromEntries(textFormatKeys.filter(key => Object.hasOwn(obj, key)).map(key => [key, obj[key]]));
+      host.classList.add('is-format-brushing');
+    }
+    rebuildPanel();
+  }
+  function applyTextBrush(slide, index) {
+    const obj = slide.objects?.[index];
+    if (!textBrush || obj?.type !== 'text' || lockedIndices(slide).has(index)) return;
+    let modified = false;
+    for (const key of textFormatKeys) {
+      const has = Object.hasOwn(textBrush, key);
+      if (has === Object.hasOwn(obj, key) && Object.is(obj[key], textBrush[key])) continue;
+      if (has) obj[key] = textBrush[key]; else delete obj[key];
+      modified = true;
+    }
+    clearTextBrush();
+    choose(slide, index);
+    if (modified) changed(); else rebuildPanel();
+  }
   function formatText(key, value) {
     const obj = selectedText();
     if (!obj || gesture) return;
@@ -643,8 +693,11 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const obj = objects[i];
       const label = String(obj.text || obj.alt || obj.label || '').trim().replace(/\s+/g, ' ').slice(0, 28);
       const row = button(`${types[obj.type] || obj.type}${label ? ' · ' + label : ''}${locked.has(i) ? ' · 已锁定' : ''}`, event => {
-        choose(slide, i, (event.shiftKey || event.ctrlKey || event.metaKey) && !locked.has(i) && !selectionLocked(slide));
-        rebuildPanel();
+        if (textBrush) applyTextBrush(slide, i);
+        else {
+          choose(slide, i, (event.shiftKey || event.ctrlKey || event.metaKey) && !locked.has(i) && !selectionLocked(slide));
+          rebuildPanel();
+        }
         host.ownerDocument.querySelector(`[data-layer-index="${i}"]`)?.focus({ preventScroll: true });
       });
       row.classList.add('layer-row');
@@ -868,6 +921,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     return true;
   }
   return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices,
+    toggleTextBrush, clearTextBrush, isTextBrushing: () => !!textBrush,
     insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };

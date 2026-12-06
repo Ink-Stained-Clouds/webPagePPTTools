@@ -787,6 +787,7 @@
     if (!pendingDraft || (dirty && !confirm('恢复草稿会替换当前编辑内容。继续？'))) return;
     const record = pendingDraft;
     closeDraftOffer();
+    canvasEditor.clearTextBrush();
     state.config = record.project;
     state.selected = clamp(Number.isInteger(record.selected) ? record.selected : 0, 0, state.config.slides.length - 1);
     applyGlobalSettings();
@@ -831,6 +832,7 @@
     historyIndex = index;
     const entry = history[index];
     entry.field = null;
+    canvasEditor.clearTextBrush();
     state.config = JSON.parse(entry.json);
     state.selected = clamp(entry.selected, 0, state.config.slides.length - 1);
     restoring = true;
@@ -1153,6 +1155,7 @@
         }
         if (data.slides.some(s => s.type === 'custom' && s.html) &&
           !confirm('此工程包含自定义 HTML，可能执行网页代码。仅在信任来源时继续打开。')) return;
+        canvasEditor.clearTextBrush();
         state.config = data;
         state.selected = 0;
         applyGlobalSettings();
@@ -1239,6 +1242,11 @@
     align.querySelectorAll('option[value$=":space"]').forEach(option => { option.disabled = units < 3; });
     $('#ribbonAlignStatus').textContent = '';
     const text = canvasEditor.selectedText();
+    const brushing = canvasEditor.isTextBrushing();
+    const brush = $('#ribbonTextBrush');
+    brush.disabled = !text && !brushing;
+    brush.setAttribute('aria-pressed', String(brushing));
+    $('#ribbonTextBrushHint').textContent = brushing ? '选目标文本框 · Esc 取消' : '';
     const fontSize = $('#ribbonFontSize');
     fontSize.disabled = !text;
     fontSize.value = text ? (text.fontSize ?? 36) : '';
@@ -1326,6 +1334,7 @@
     input.value = '';
     $('#ribbonAlignStatus').textContent = canvasEditor.alignObjects(axis, mode) === false ? '空间不足，请拉开最外侧对象。' : '';
   });
+  $('#ribbonTextBrush').addEventListener('click', canvasEditor.toggleTextBrush);
   $$('[data-text-style]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText(button.dataset.textStyle)));
   $$('[data-text-align]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText('align', button.dataset.textAlign)));
   $$('[data-text-vertical]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText('verticalAlign', button.dataset.textVertical)));

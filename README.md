@@ -110,6 +110,8 @@ items: [
 
 在「文字 → 边框」中，可选择实线、虚线或点线，调整 `1–32` 设计像素的线宽和颜色。选择「无边框」即隐藏描边，保留颜色和线宽以便再次启用。CLI 文本对象使用 `borderStyle`（`solid` / `dashed` / `dotted`，省略则不绘制）、`borderWidth`（默认 `8`）和 `borderColor`（CSS 色值，默认跟随主题）。
 
+需要统一文本框样式时，选中源文本框，点击「文字 → 格式刷」，再点击目标文本框（也可在图层列表中选择）。可跨页使用，一次应用后自动退出；再点格式刷或按 `Esc` 可取消。格式刷复制字体、列表、对齐、填充、内边距和边框，不改内容、尺寸、位置或动画，应用可一次撤销。
+
 ## 模板页上的自由对象
 
 封面、卡片、图库等模板页也可展开右栏「页面对象」，添加并自由拖放文本框、图片、矩形、椭圆和 3D 对象。自由对象覆盖在模板内容上方，支持旋转、动画、锁定和跨页复制，随 HTML、JSON 和 CLI 导出保存。模板原有标题、卡片等仍按版式排版，并在对应的属性表单中编辑，暂不能像自由对象那样直接拖动。需要从空白开始排版时，可选择自由画布。
@@ -293,6 +295,7 @@ node test/layers.js
 node test/template-objects.js
 node test/ribbon.js
 node test/ribbon-text.js
+node test/format-brush.js
 ```
 
 修改播放器或编辑器源码后，运行 `node cli/pack-editor.js` 更新浏览器用的 `editor/assets.generated.js`。`node cli/pack-editor.js --check` 可检查生成文件是否同步。
