@@ -210,6 +210,8 @@ html[data-slidekit-theme="light"] .preview-hint { background: rgba(255, 255, 255
 .ed-preview-host .sk-toolbar { display: none }
 .ed-preview-host .sk-canvas { box-shadow: 0 0 0 1px var(--ed-line), 0 12px 36px #0004; }
 .ed-preview-host .sk-object[data-object] { cursor: move; touch-action: none; }
+.ed-preview-host .sk-object.is-locked { pointer-events: none; }
+.ed-preview-host .sk-object.is-locked.is-selected { outline: 2px dashed var(--ed-danger); }
 .ed-preview-host .sk-object-inherit { pointer-events: none; }
 .canvas-masters { min-width: 0; border: 1px solid var(--ed-line); padding: 8px; margin-block: 8px; }
 .canvas-masters .btn-mini { margin: 3px; }

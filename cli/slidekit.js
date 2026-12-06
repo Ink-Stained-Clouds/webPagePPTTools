@@ -122,6 +122,7 @@ function validateConfig(config) {
           if (obj[key] != null && (!Number.isFinite(obj[key]) || obj[key] < min || obj[key] > max)) err(`${loc}.${key}`, `应为 ${min}–${max} 之间的数值`);
         }
       }
+      if (obj.locked != null && typeof obj.locked !== 'boolean') err(`${loc}.locked`, '应为布尔值');
       if (!inherited) {
         validateEntrance(obj, loc);
         if (obj.effects != null) {

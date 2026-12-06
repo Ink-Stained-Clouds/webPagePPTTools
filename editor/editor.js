@@ -913,9 +913,11 @@
     heading.append(time);
     grid.append(heading, ruler, head);
     updatePlayhead();
+    const locked = slide?.type === 'canvas' ? canvasEditor.lockedIndices(slide) : new Set();
     rows.forEach((row, index) => {
       const object = row.objectIndex == null ? null : slide?.objects?.[row.objectIndex];
-      const spec = row.effectIndex == null ? object : object?.effects?.[row.effectIndex];
+      const spec = object && !locked.has(row.objectIndex)
+        ? (row.effectIndex == null ? object : object.effects?.[row.effectIndex]) : null;
       const name = ANIM_NAMES[row.anim] || row.anim;
       const label = el('div', 'timeline-name', `${index + 1}. ${String(row.label || '').trim().slice(0, 20) || (object ? `对象 ${row.objectIndex + 1}` : '版式条目')} · ${name}`);
       label.append(el('small', null, row.click ? `单击 ${row.click}` : '进入页面'));

@@ -13,6 +13,22 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     selected = selectedIndices.has(index) ? index : ([...selectedIndices].at(-1) ?? -1);
   }
   const selectedObjects = objects => objects.filter((_, i) => selectedIndices.has(i));
+  function lockedIndices(slide) {
+    const objects = slide.objects || [];
+    const groups = new Set(objects.filter(o => o.locked === true && o.group).map(o => o.group));
+    return new Set(objects.flatMap((o, i) => o.locked === true || groups.has(o.group) ? [i] : []));
+  }
+  function selectionLocked(slide) {
+    const locked = lockedIndices(slide);
+    return [...selectedIndices].some(i => locked.has(i));
+  }
+  function lockSelection(slide, locked) {
+    for (const obj of selectedObjects(slide.objects)) {
+      if (locked) obj.locked = true;
+      else delete obj.locked;
+    }
+    changed();
+  }
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
   function selection() {
     const slide = activeSlide();
@@ -23,13 +39,17 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (!selection()) return;
     const frame = host.querySelector('.is-active .sk-canvas');
     if (!frame) return;
-    frame.querySelectorAll('.is-selected').forEach(box => box.classList.remove('is-selected'));
-    for (const index of selectedIndices) frame.querySelector(`[data-object="${index}"]`)?.classList.add('is-selected');
+    const locked = lockedIndices(selectedSlide);
+    for (const box of frame.querySelectorAll('[data-object]')) {
+      const index = Number(box.dataset.object);
+      box.classList.toggle('is-locked', locked.has(index));
+      box.classList.toggle('is-selected', selectedIndices.has(index));
+    }
     frame.querySelector('.selection-bounds')?.remove();
     frame.querySelector('.object-resize')?.remove();
     frame.querySelector('.object-rotate')?.remove();
     const boxes = [...frame.querySelectorAll('.is-selected[data-object]')];
-    if (!boxes.length) return;
+    if (!boxes.length || boxes.some(box => box.classList.contains('is-locked'))) return;
     const handle = document.createElement('span');
     handle.className = 'object-resize';
     handle.setAttribute('aria-hidden', 'true');
@@ -137,7 +157,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const slide = selection();
     const index = Number(box.dataset.object);
     const obj = slide?.objects?.[index];
-    if (obj?.type !== 'text' || box.classList.contains('sk-entrance-pending') || textEdit?.box === box) return;
+    if (obj?.type !== 'text' || lockedIndices(slide).has(index) || box.classList.contains('sk-entrance-pending') || textEdit?.box === box) return;
     finishTextEdit();
     choose(slide, index);
     const input = document.createElement('textarea');
@@ -211,6 +231,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const slide = selection();
     if (!frame || !slide) return;
     const box = event.target.closest('.sk-object[data-object]');
+    if (box && lockedIndices(slide).has(Number(box.dataset.object))) return;
     const bounds = frame.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
     const rotate = event.target.closest('.object-rotate');
@@ -251,19 +272,19 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       outline.setAttribute('aria-hidden', 'true');
       outline.hidden = true;
       frame.append(outline);
-      const candidates = [...frame.querySelectorAll('[data-object]')].filter(node => !node.inert).map(node => {
+      const candidates = [...frame.querySelectorAll('[data-object]:not(.is-locked)')].filter(node => !node.inert).map(node => {
         const r = node.getBoundingClientRect();
         return { index: Number(node.dataset.object), x: r.left - bounds.left, y: r.top - bounds.top, w: r.width, h: r.height };
       });
       gesture = { id: event.pointerId, slide, frame, bounds, x: event.clientX, y: event.clientY, outline, candidates,
-        original: new Set(selectedIndices), primary: selected, append: event.shiftKey, capture: frame };
+        original: new Set(selectedIndices), primary: selected, append: event.shiftKey && !selectionLocked(slide), capture: frame };
       frame.setPointerCapture(event.pointerId);
       return;
     }
     const resize = event.target.matches('.object-resize');
     const index = box ? Number(box.dataset.object) : -1;
-    const toggle = event.shiftKey || event.ctrlKey || event.metaKey;
-    if (toggle || !selectedIndices.has(index)) choose(slide, index, toggle && index >= 0);
+    const toggle = (event.shiftKey || event.ctrlKey || event.metaKey) && !selectionLocked(slide);
+    if (toggle || !selectedIndices.has(index)) choose(slide, index, toggle);
     rebuildPanel();
     if (toggle || !selectedIndices.has(index)) return;
     event.preventDefault();
@@ -482,7 +503,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     section.append(inserts, masterFields(slide));
     section.append(fieldRow('画布背景色', textInput(slide.fill, '跟随主题', value => { slide.fill = value; refresh(); })));
     const keys = ['', ...objects.map((_, i) => String(i))];
-    const names = Object.fromEntries(objects.map((o, i) => [String(i), `${i + 1} · ${types[o.type] || o.type}`]));
+    const locked = lockedIndices(slide);
+    const names = Object.fromEntries(objects.map((o, i) => [String(i), `${i + 1} · ${types[o.type] || o.type}${locked.has(i) ? '（已锁定）' : ''}`]));
     names[''] = '未选择';
     section.append(fieldRow('对象', selectInput(selected < 0 ? '' : String(selected), keys, names, v => {
       choose(slide, v === '' ? -1 : Number(v));
@@ -493,11 +515,14 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const paste = button('粘贴对象', pasteSelection);
     const duplicate = button('创建副本', duplicateSelection);
     const obj = objects[selected];
-    copy.disabled = duplicate.disabled = !obj;
+    const isLocked = selectionLocked(slide);
+    copy.disabled = duplicate.disabled = !obj || isLocked;
     paste.disabled = !clipboard;
     clipboardActions.append(copy, paste, duplicate);
+    if (obj) clipboardActions.append(button(isLocked ? '解锁选中对象' : '锁定选中对象', () => lockSelection(slide, !isLocked)));
     section.append(clipboardActions);
-    if (!obj) return section;
+    if (isLocked) section.append(el('p', 'canvas-help', '对象已锁定。解锁后可移动、编辑或删除。'));
+    if (!obj || isLocked) return section;
     if (selectedIndices.size > 1) {
       const items = selectedObjects(objects);
       const units = new Set(items.map(o => o.group || o)).size;
@@ -627,7 +652,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   function snapshotSelection() {
     const slide = selection();
     const frame = host.querySelector('.is-active .sk-canvas');
-    if (!slide || !frame || !selectedIndices.size || gesture || textEdit) return null;
+    if (!slide || !frame || !selectedIndices.size || gesture || textEdit || selectionLocked(slide)) return null;
     const objects = [...frame.querySelectorAll('[data-object]')].filter(node => selectedIndices.has(Number(node.dataset.object)));
     return objects.length ? objects.map(node => ({ ...slide.objects[Number(node.dataset.object)], ...coordinates(node) })) : null;
   }
@@ -674,7 +699,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   function removeSelection() {
     const slide = selection();
     if (!slide) return false;
-    if (slide.objects?.[selected]) {
+    if (slide.objects?.[selected] && !selectionLocked(slide)) {
       slide.objects = slide.objects.filter((_, i) => !selectedIndices.has(i));
       choose(slide, -1);
       changed();
@@ -685,6 +710,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const slide = selection();
     const frame = host.querySelector('.is-active .sk-canvas');
     if (!slide || !frame || !selectedIndices.size || gesture) return false;
+    if (selectionLocked(slide)) return true;
     const axis = key === 'ArrowLeft' || key === 'ArrowRight' ? 'x' : 'y';
     const size = axis === 'x' ? 'w' : 'h';
     const entries = [...selectedIndices].map(i => ({ obj: slide.objects[i], rect: coordinates(frame.querySelector(`[data-object="${i}"]`)) }));
@@ -697,5 +723,5 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     return true;
   }
-  return { mark, panel, removeSelection, nudge, finishTextEdit, isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
+  return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices, isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };
