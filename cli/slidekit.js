@@ -31,7 +31,7 @@ const LAYOUTS = {
   gallery: '图片/视频：{items:[{src,cap,type,poster}]}',
   table: '数据表：{columns:[..], rows:[[..],..]}',
   thankyou: '谢幕：{cn,en,tagline}',
-  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶。text: text/fontSize/color/align/bold；image: src/alt；rect/ellipse: fill',
+  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶。text: text/fontSize/color/align/bold/italic/underline；image: src/alt；rect/ellipse: fill',
   custom: '自定义 HTML：{html:"<div>..</div>"}',
 };
 
@@ -121,6 +121,9 @@ function validateConfig(config) {
         for (const [key, min, max] of [['rx', -360, 360], ['ry', -360, 360], ['camera', 3.5, 14]]) {
           if (obj[key] != null && (!Number.isFinite(obj[key]) || obj[key] < min || obj[key] > max)) err(`${loc}.${key}`, `应为 ${min}–${max} 之间的数值`);
         }
+      }
+      if (obj.type === 'text') for (const key of ['italic', 'underline']) {
+        if (obj[key] != null && typeof obj[key] !== 'boolean') err(`${loc}.${key}`, '应为布尔值');
       }
       if (obj.locked != null && typeof obj.locked !== 'boolean') err(`${loc}.locked`, '应为布尔值');
       if (obj.animationOrder != null && (!Number.isSafeInteger(obj.animationOrder) || obj.animationOrder < 0)) err(`${loc}.animationOrder`, '应为非负整数');

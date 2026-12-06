@@ -62,7 +62,7 @@ const { validateConfig, buildStandaloneHTML } = require('../cli/slidekit');
 
     await btn('在新页面编辑母版副本').click();
     await active.locator('.sk-object-text').click();
-    await page.getByLabel('文字', { exact: true }).fill('新页脚');
+    await page.getByRole('textbox', { name: '文字', exact: true }).fill('新页脚');
     page.once('dialog', dialog => dialog.accept());
     await btn('保存母版并关闭工作页').click();
     const footers = page.locator('.sk-object-inherit');

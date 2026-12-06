@@ -14,7 +14,7 @@ const { validateConfig, buildStandaloneHTML } = require('../cli/slidekit');
     await page.locator('#btnAdd').click();
     await page.locator('[data-layout="canvas"]').click();
     await page.getByRole('button', { name: '＋文本框' }).click();
-    await page.getByLabel('文字', { exact: true }).fill('可自由摆放');
+    await page.getByRole('textbox', { name: '文字', exact: true }).fill('可自由摆放');
     const frame = page.locator('.is-active .sk-canvas');
     const text = frame.locator('.sk-object-text');
     const bounds = await frame.boundingBox();

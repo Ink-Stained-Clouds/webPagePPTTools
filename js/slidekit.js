@@ -400,6 +400,8 @@
           box.style.fontSize = `${size(obj.fontSize, 36, 8, 180) / 10}cqw`;
           if (['left', 'center', 'right'].includes(obj.align)) box.style.textAlign = obj.align;
           if (obj.bold) box.style.fontWeight = '700';
+          if (obj.italic === true) box.style.fontStyle = 'italic';
+          if (obj.underline === true) box.style.textDecoration = 'underline';
         } else if (obj.type === 'image') {
           const img = el('img');
           img.alt = obj.alt || '';

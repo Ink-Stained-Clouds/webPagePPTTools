@@ -56,6 +56,7 @@
         <div class="ribbon-tabs" role="tablist" aria-label="工具分类">
           <button type="button" role="tab" id="tabInsert" aria-controls="ribbonInsert" aria-selected="true">插入</button>
           <button type="button" role="tab" id="tabArrange" aria-controls="ribbonArrange" aria-selected="false" tabindex="-1">排列</button>
+          <button type="button" role="tab" id="tabText" aria-controls="ribbonText" aria-selected="false" tabindex="-1">文字</button>
           <button type="button" role="tab" id="tabAnimation" aria-controls="ribbonAnimation" aria-selected="false" tabindex="-1">动画</button>
           <button type="button" role="tab" id="tabShow" aria-controls="ribbonShow" aria-selected="false" tabindex="-1">放映</button>
         </div>
@@ -101,6 +102,22 @@
             </select>
             <span id="ribbonAlignStatus" class="ribbon-status" role="status"></span>
           </div>
+        </div>
+        <div class="ribbon-panel" id="ribbonText" role="tabpanel" aria-labelledby="tabText" hidden>
+          <div class="ribbon-group" role="group" aria-label="字号">
+            <input type="number" class="sk-input ribbon-font-size" id="ribbonFontSize" aria-label="文字字号" min="8" max="180" step="any">
+          </div>
+          <div class="ribbon-group" role="group" aria-label="字形">
+            <button class="ed-btn ribbon-format" type="button" data-text-style="bold" aria-label="粗体" aria-pressed="false"><b>B</b></button>
+            <button class="ed-btn ribbon-format" type="button" data-text-style="italic" aria-label="斜体" aria-pressed="false"><i>I</i></button>
+            <button class="ed-btn ribbon-format" type="button" data-text-style="underline" aria-label="下划线" aria-pressed="false"><u>U</u></button>
+          </div>
+          <div class="ribbon-group" role="group" aria-label="文字对齐">
+            <button class="ed-btn ribbon-format" type="button" data-text-align="left" aria-pressed="false">左对齐</button>
+            <button class="ed-btn ribbon-format" type="button" data-text-align="center" aria-pressed="false">居中</button>
+            <button class="ed-btn ribbon-format" type="button" data-text-align="right" aria-pressed="false">右对齐</button>
+          </div>
+          <span id="ribbonTextHint" class="ribbon-status">请选中未锁定的文本框</span>
         </div>
         <div class="ribbon-panel" id="ribbonAnimation" role="tabpanel" aria-labelledby="tabAnimation" hidden>
           <div class="ribbon-group" role="group" aria-label="动画工具">

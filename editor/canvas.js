@@ -514,6 +514,27 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (!slide || locked || gesture || units < (mode === 'space' ? 3 : 2)) return;
     return arrange(slide.objects, axis, mode);
   }
+  function selectedText() {
+    const slide = selection();
+    if (!slide || selectedIndices.size !== 1 || selectionLocked(slide)) return null;
+    const obj = slide.objects?.[selected];
+    return obj?.type === 'text' ? obj : null;
+  }
+  function formatText(key, value) {
+    const obj = selectedText();
+    if (!obj || gesture) return;
+    finishTextEdit();
+    if (['bold', 'italic', 'underline'].includes(key)) {
+      if (obj[key]) delete obj[key]; else obj[key] = true;
+    } else if (key === 'align' && ['left', 'center', 'right'].includes(value)) {
+      if ((obj.align || 'left') === value) return;
+      obj.align = value;
+    } else if (key === 'fontSize' && Number.isFinite(value) && value >= 8 && value <= 180) {
+      if ((obj.fontSize ?? 36) === value) return;
+      obj.fontSize = value;
+    } else return;
+    changed();
+  }
   function openLayers() { layersOpen = true; }
   function toggleLock() {
     const slide = selection();
@@ -824,6 +845,6 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     return true;
   }
   return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices,
-    insertObject, ribbonState, openLayers, toggleLock, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
+    insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };

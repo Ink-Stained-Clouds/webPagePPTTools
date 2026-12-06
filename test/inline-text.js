@@ -24,7 +24,7 @@ const { readHTML } = require('../editor/portable');
     await input.press('Control+Enter');
     const saved = '第一行\n第二行 <b>原样保留</b>';
     assert.equal(await text.textContent(), saved);
-    assert.equal(await page.getByLabel('文字', { exact: true }).inputValue(), saved);
+    assert.equal(await page.getByRole('textbox', { name: '文字', exact: true }).inputValue(), saved);
     assert.equal(await text.locator('b').count(), 0);
     await page.locator('#btnUndo').click();
     assert.equal(await text.textContent(), '原始文字');

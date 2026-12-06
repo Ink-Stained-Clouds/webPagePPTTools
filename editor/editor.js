@@ -1006,6 +1006,7 @@
     deck.setOption('transition', state.config.transition);
     canvasEditor.mark();
     editorSyncing = false;
+    updateRibbon();
     renderAnimationTimeline();
   }
   function refreshAll() {
@@ -1236,6 +1237,16 @@
     align.disabled = locked || units < 2;
     align.querySelectorAll('option[value$=":space"]').forEach(option => { option.disabled = units < 3; });
     $('#ribbonAlignStatus').textContent = '';
+    const text = canvasEditor.selectedText();
+    const fontSize = $('#ribbonFontSize');
+    fontSize.disabled = !text;
+    fontSize.value = text ? (text.fontSize ?? 36) : '';
+    $('#ribbonTextHint').hidden = !!text;
+    $$('[data-text-style], [data-text-align]').forEach(button => {
+      button.disabled = !text;
+      const pressed = !!text && (button.dataset.textStyle ? (button.dataset.textStyle === 'bold' ? !!text.bold : text[button.dataset.textStyle] === true) : (text.align || 'left') === button.dataset.textAlign);
+      button.setAttribute('aria-pressed', String(pressed));
+    });
     $$('[data-insert]').forEach(button => { button.disabled = !hasSlide; });
     $$('[data-arrange]').forEach(button => { button.disabled = locked || !count || !moves[button.dataset.arrange]; });
     $('#ribbonLayers').disabled = !hasSlide;
@@ -1276,6 +1287,16 @@
     const [axis, mode] = input.value.split(':');
     input.value = '';
     $('#ribbonAlignStatus').textContent = canvasEditor.alignObjects(axis, mode) === false ? '空间不足，请拉开最外侧对象。' : '';
+  });
+  $$('[data-text-style]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText(button.dataset.textStyle)));
+  $$('[data-text-align]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText('align', button.dataset.textAlign)));
+  const ribbonFontSize = $('#ribbonFontSize');
+  ribbonFontSize.addEventListener('change', () => {
+    if (ribbonFontSize.validity.valid && ribbonFontSize.value) canvasEditor.formatText('fontSize', ribbonFontSize.valueAsNumber);
+    updateRibbon();
+  });
+  ribbonFontSize.addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); ribbonFontSize.blur(); }
   });
   $('#ribbonTimeline').addEventListener('click', () => $('#btnTimeline').click());
   $('#ribbonAnimationSettings').addEventListener('click', () => revealPanel('properties', $('.canvas-tools .animation-fields', panelEl)));
