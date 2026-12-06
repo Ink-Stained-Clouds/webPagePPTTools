@@ -143,6 +143,17 @@
             <button class="ed-btn" type="button" id="ribbonToggleTextFill" title="应用当前色块作为填充色">应用填充</button>
             <input type="number" class="sk-input ribbon-font-size" id="ribbonTextPadding" aria-label="文本框内边距" title="四边内边距（设计像素，0–80）" min="0" max="80" step="any">
           </div>
+          <div class="ribbon-group" role="group" aria-label="边框">
+            <select class="sk-input ribbon-align" id="ribbonTextBorderStyle" aria-label="文本框边框线型" title="文本框边框线型">
+              <option value="">无边框</option>
+              <option value="solid">实线</option>
+              <option value="dashed">虚线</option>
+              <option value="dotted">点线</option>
+            </select>
+            <input type="number" class="sk-input ribbon-font-size" id="ribbonTextBorderWidth" aria-label="文本框边框粗细" title="边框粗细（设计像素，1–32）" min="1" max="32" step="any">
+            <input type="color" class="sk-input ribbon-text-color" id="ribbonTextBorderColor" aria-label="文本框边框颜色" title="文本框边框颜色">
+            <button class="ed-btn" type="button" id="ribbonResetTextBorderColor" title="恢复主题边框颜色">默认边框色</button>
+          </div>
           <span id="ribbonTextHint" class="ribbon-status">请选中未锁定的文本框</span>
         </div>
         <div class="ribbon-panel" id="ribbonAnimation" role="tabpanel" aria-labelledby="tabAnimation" hidden>

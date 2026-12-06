@@ -31,7 +31,7 @@ const LAYOUTS = {
   gallery: '图片/视频：{items:[{src,cap,type,poster}]}',
   table: '数据表：{columns:[..], rows:[[..],..]}',
   thankyou: '谢幕：{cn,en,tagline}',
-  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶。text: text/fontSize/fontFamily/lineHeight/color/fill（CSS 色值）/padding（0–80 设计像素）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/listStyle（bullet|number）；image: src/alt；rect/ellipse: fill',
+  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶。text: text/fontSize/fontFamily/lineHeight/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/listStyle（bullet|number）；image: src/alt；rect/ellipse: fill',
   custom: '自定义 HTML：{html:"<div>..</div>"}',
 };
 
@@ -132,6 +132,9 @@ function validateConfig(config) {
         if (obj.lineHeight != null && (!Number.isFinite(obj.lineHeight) || obj.lineHeight < 1 || obj.lineHeight > 3)) err(`${loc}.lineHeight`, '应为 1–3 的行高倍数');
         if (obj.fill != null && (typeof obj.fill !== 'string' || !obj.fill.trim())) err(`${loc}.fill`, '应为非空的 CSS 颜色字符串');
         if (obj.padding != null && (!Number.isFinite(obj.padding) || obj.padding < 0 || obj.padding > 80)) err(`${loc}.padding`, '应为 0–80 之间的数值');
+        if (obj.borderStyle != null && !['solid', 'dashed', 'dotted'].includes(obj.borderStyle)) err(`${loc}.borderStyle`, '应为 solid、dashed 或 dotted');
+        if (obj.borderWidth != null && (!Number.isFinite(obj.borderWidth) || obj.borderWidth < 1 || obj.borderWidth > 32)) err(`${loc}.borderWidth`, '应为 1–32 之间的数值');
+        if (obj.borderColor != null && (typeof obj.borderColor !== 'string' || !obj.borderColor.trim())) err(`${loc}.borderColor`, '应为非空的 CSS 颜色字符串');
       }
       if (obj.locked != null && typeof obj.locked !== 'boolean') err(`${loc}.locked`, '应为布尔值');
       if (obj.animationOrder != null && (!Number.isSafeInteger(obj.animationOrder) || obj.animationOrder < 0)) err(`${loc}.animationOrder`, '应为非负整数');

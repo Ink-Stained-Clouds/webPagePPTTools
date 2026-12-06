@@ -417,6 +417,12 @@
             // Keep the authored box size and leave content space even on small boxes.
             box.style.setProperty('--sk-text-padding', `min(${size(obj.padding, 0, 0, 80) / 10}cqw, calc(${w}cqw * .4), calc(${h}cqh * .4))`);
           }
+          if (['solid', 'dashed', 'dotted'].includes(obj.borderStyle)) {
+            box.style.borderStyle = obj.borderStyle;
+            box.style.borderWidth = `min(${size(obj.borderWidth, 8, 1, 32) / 10}cqw, calc(${w}cqw * .08), calc(${h}cqh * .08))`;
+            box.style.borderColor = 'var(--sk-fg)';
+            if (typeof obj.borderColor === 'string') box.style.borderColor = obj.borderColor;
+          }
           box.style.fontSize = `${size(obj.fontSize, 36, 8, 180) / 10}cqw`;
           if (['left', 'center', 'right'].includes(obj.align)) box.style.textAlign = obj.align;
           if (obj.verticalAlign === 'middle') box.style.alignContent = 'safe center';

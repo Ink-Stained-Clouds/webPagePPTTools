@@ -537,9 +537,15 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     } else if (key === 'fontFamily' && ['', 'sans', 'serif', 'kai', 'mono'].includes(value)) {
       if ((obj.fontFamily || '') === value) return;
       if (value) obj.fontFamily = value; else delete obj.fontFamily;
-    } else if (['color', 'fill'].includes(key) && (value === '' || /^#[0-9a-f]{6}$/i.test(value))) {
+    } else if (['color', 'fill', 'borderColor'].includes(key) && (value === '' || /^#[0-9a-f]{6}$/i.test(value))) {
       if ((obj[key] || '') === value) return;
       if (value) obj[key] = value; else delete obj[key];
+    } else if (key === 'borderStyle' && ['', 'solid', 'dashed', 'dotted'].includes(value)) {
+      if ((obj.borderStyle || '') === value) return;
+      if (value) obj.borderStyle = value; else delete obj.borderStyle;
+    } else if (key === 'borderWidth' && Number.isFinite(value) && value >= 1 && value <= 32) {
+      if ((obj.borderWidth ?? 8) === value) return;
+      obj.borderWidth = value;
     } else if (key === 'padding' && Number.isFinite(value) && value >= 0 && value <= 80) {
       if ((obj.padding ?? 0) === value) return;
       if (value) obj.padding = value; else delete obj.padding;
