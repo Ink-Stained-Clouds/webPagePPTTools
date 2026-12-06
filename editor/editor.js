@@ -533,6 +533,7 @@
   function buildPanel() {
     const spec = state.config.slides[state.selected];
     panelEl.replaceChildren();
+    updateRibbon();
     if (!spec) { panelTitleEl.textContent = '属性'; return; }
     panelTitleEl.textContent = (LAYOUT_META[spec.type] ? LAYOUT_META[spec.type].name : spec.type) + ' · 第 ' + (state.selected + 1) + ' 页';
 
@@ -554,7 +555,7 @@
       v => { if (!v) delete spec.transition; else spec.transition = v; refreshPreviewOnly(); })));
     panelEl.append(timing(spec, 'transitionMs', '切换时长（毫秒）', '跟随效果默认时长', refreshPreviewOnly));
     if (state.config.autoplay) panelEl.append(timing(spec, 'advanceMs', '自动换页停留（毫秒）', '跟随全局', refreshPreviewOnly, 100, 600000));
-    const speaking = el('details', 'canvas-masters');
+    const speaking = el('details', 'canvas-masters speaker-notes');
     speaking.append(el('summary', null, '演讲者备注'));
     speaking.append(fieldRow('本页备注', textArea(spec.notes, '提词、讲解重点或时间提示', value => {
       if (value) spec.notes = value; else delete spec.notes;
@@ -1207,6 +1208,66 @@
     if (e.target.files && e.target.files[0]) importProject(e.target.files[0]);
     e.target.value = '';
   });
+
+  const ribbonTabs = $$('.ribbon-tabs [role="tab"]');
+  function selectRibbon(tab, focus = false) {
+    for (const button of ribbonTabs) {
+      const active = button === tab;
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+      document.getElementById(button.getAttribute('aria-controls')).hidden = !active;
+    }
+    if (focus) tab.focus();
+  }
+  ribbonTabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => selectRibbon(tab));
+    tab.addEventListener('keydown', event => {
+      const last = ribbonTabs.length - 1;
+      const next = { ArrowLeft: (index + last) % (last + 1), ArrowRight: (index + 1) % (last + 1), Home: 0, End: last }[event.key];
+      if (next == null) return;
+      event.preventDefault(); selectRibbon(ribbonTabs[next], true);
+    });
+  });
+  function updateRibbon() {
+    const { hasSlide, count, locked, moves } = canvasEditor.ribbonState();
+    $$('[data-insert]').forEach(button => { button.disabled = !hasSlide; });
+    $$('[data-arrange]').forEach(button => { button.disabled = locked || !count || !moves[button.dataset.arrange]; });
+    $('#ribbonLayers').disabled = !hasSlide;
+    $('#ribbonLock').disabled = !count;
+    $('#ribbonLock').textContent = locked ? '解锁对象' : '锁定对象';
+    $('#ribbonAnimationSettings').disabled = count !== 1 || locked;
+    for (const id of ['ribbonReplay', 'ribbonNotes', 'ribbonPresent']) document.getElementById(id).disabled = !hasSlide;
+  }
+  function revealPanel(name, target) {
+    if (narrow.matches) togglePane(name === 'slides' ? 'properties' : 'slides', false);
+    togglePane(name, true);
+    if (!target) return;
+    for (let node = target; node && !node.classList.contains('ed-main'); node = node.parentElement) {
+      if (node.tagName === 'DETAILS') node.open = true;
+    }
+    target.scrollIntoView({ block: 'nearest' });
+    (target.matches('details') ? target.querySelector('summary') : target)?.focus({ preventScroll: true });
+  }
+  $$('[data-insert]').forEach(button => button.addEventListener('click', () => {
+    const type = button.dataset.insert;
+    overlayPanelOpen = true;
+    canvasEditor.insertObject(type);
+    if (type === 'image') revealPanel('properties', panelEl.querySelector('input[type="file"]'));
+    else if (!narrow.matches) togglePane('properties', true);
+  }));
+  $$('[data-arrange]').forEach(button => button.addEventListener('click', () => canvasEditor.moveSelectedLayers(button.dataset.arrange)));
+  $('#ribbonLayers').addEventListener('click', () => {
+    overlayPanelOpen = true;
+    canvasEditor.openLayers(); buildPanel();
+    revealPanel('properties', $('.canvas-layers', panelEl));
+  });
+  $('#ribbonLock').addEventListener('click', () => canvasEditor.toggleLock());
+  $('#ribbonTimeline').addEventListener('click', () => $('#btnTimeline').click());
+  $('#ribbonAnimationSettings').addEventListener('click', () => revealPanel('properties', $('.canvas-tools .animation-fields', panelEl)));
+  $('#ribbonReplay').addEventListener('click', () => { if (timeline.hidden) $('#btnTimeline').click(); deck.replay(); });
+  $('#ribbonPresent').addEventListener('click', () => openPresent());
+  $('#ribbonAutoplay').addEventListener('click', () => revealPanel('slides', $('.ed-autoplay')));
+  $('#ribbonNotes').addEventListener('click', () => revealPanel('properties', $('#panel .speaker-notes textarea')));
 
   /* 放映：全屏新窗口（自包含导出 HTML 的方式太重，直接用 blob） */
   function openPresent() {

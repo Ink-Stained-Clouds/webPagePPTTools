@@ -102,6 +102,10 @@ items: [
 
 每个 `click` 开启新的一组；`with` / `after` 相对于上一项的开始 / 结束。首组若不是 `click`，进入本页即开始。时长和延迟单位为毫秒，默认 `500` / `0`。仅设置 `anim` 保留旧版随页入场行为；`anim: 'none'` 不参与计时。放映时前进键先播放下一组，再翻页；导航圆点直接跳页。`advance()` / `retreat()` 按播放步骤走，`next()` / `prev()` 直接翻页。
 
+## 顶部分类工具栏
+
+打开编辑器后，顶部默认是「插入」，可在「文字与媒体」「形状」「三维」分组中直接添加组件，不必展开右栏「页面对象」。切换到「排列」可调整层级、打开图层列表或锁定对象；「动画」可进入时间轴、设置选中对象或试播；「放映」可从当前页开始放映，或直达自动放映和本页备注。选中分类后可用左右方向键切换，窄屏可横向滚动工具组。右栏保留精确属性和原有编辑入口。
+
 ## 模板页上的自由对象
 
 封面、卡片、图库等模板页也可展开右栏「页面对象」，添加并自由拖放文本框、图片、矩形、椭圆和 3D 对象。自由对象覆盖在模板内容上方，支持旋转、动画、锁定和跨页复制，随 HTML、JSON 和 CLI 导出保存。模板原有标题、卡片等仍按版式排版，并在对应的属性表单中编辑，暂不能像自由对象那样直接拖动。需要从空白开始排版时，可选择自由画布。
@@ -281,6 +285,9 @@ node test/rotation.js
 node test/group-rotation.js
 node test/object-copy.js
 node test/object-lock.js
+node test/layers.js
+node test/template-objects.js
+node test/ribbon.js
 ```
 
 修改播放器或编辑器源码后，运行 `node cli/pack-editor.js` 更新浏览器用的 `editor/assets.generated.js`。`node cli/pack-editor.js --check` 可检查生成文件是否同步。

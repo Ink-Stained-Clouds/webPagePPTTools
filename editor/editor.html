@@ -52,6 +52,53 @@
         <button id="btnTimeline" class="ed-btn ed-pane-toggle" type="button" aria-controls="animationTimeline" aria-expanded="false">动画时间轴</button>
         <button id="btnToggleProperties" class="ed-btn ed-pane-toggle" type="button" aria-controls="propertiesPane" aria-expanded="true">属性</button>
       </div>
+      <section class="ed-ribbon" aria-label="分类工具栏">
+        <div class="ribbon-tabs" role="tablist" aria-label="工具分类">
+          <button type="button" role="tab" id="tabInsert" aria-controls="ribbonInsert" aria-selected="true">插入</button>
+          <button type="button" role="tab" id="tabArrange" aria-controls="ribbonArrange" aria-selected="false" tabindex="-1">排列</button>
+          <button type="button" role="tab" id="tabAnimation" aria-controls="ribbonAnimation" aria-selected="false" tabindex="-1">动画</button>
+          <button type="button" role="tab" id="tabShow" aria-controls="ribbonShow" aria-selected="false" tabindex="-1">放映</button>
+        </div>
+        <div class="ribbon-panel" id="ribbonInsert" role="tabpanel" aria-labelledby="tabInsert">
+          <div class="ribbon-group" role="group" aria-label="文字与媒体">
+            <button class="ed-btn" type="button" data-insert="text">文本框</button>
+            <button class="ed-btn" type="button" data-insert="image">图片</button>
+          </div>
+          <div class="ribbon-group" role="group" aria-label="形状">
+            <button class="ed-btn" type="button" data-insert="rect">矩形</button>
+            <button class="ed-btn" type="button" data-insert="ellipse">椭圆</button>
+          </div>
+          <div class="ribbon-group" role="group" aria-label="三维">
+            <button class="ed-btn" type="button" data-insert="scene3d">3D 场景</button>
+          </div>
+        </div>
+        <div class="ribbon-panel" id="ribbonArrange" role="tabpanel" aria-labelledby="tabArrange" hidden>
+          <div class="ribbon-group" role="group" aria-label="层级">
+            <button class="ed-btn" type="button" data-arrange="up">向上移</button>
+            <button class="ed-btn" type="button" data-arrange="down">向下移</button>
+            <button class="ed-btn" type="button" data-arrange="top">移到最前</button>
+            <button class="ed-btn" type="button" data-arrange="bottom">移到最后</button>
+          </div>
+          <div class="ribbon-group" role="group" aria-label="对象管理">
+            <button class="ed-btn" type="button" id="ribbonLayers">图层列表</button>
+            <button class="ed-btn" type="button" id="ribbonLock">锁定对象</button>
+          </div>
+        </div>
+        <div class="ribbon-panel" id="ribbonAnimation" role="tabpanel" aria-labelledby="tabAnimation" hidden>
+          <div class="ribbon-group" role="group" aria-label="动画工具">
+            <button class="ed-btn" type="button" id="ribbonTimeline">显示时间轴</button>
+            <button class="ed-btn" type="button" id="ribbonAnimationSettings">对象动画设置</button>
+            <button class="ed-btn" type="button" id="ribbonReplay">试播动画</button>
+          </div>
+        </div>
+        <div class="ribbon-panel" id="ribbonShow" role="tabpanel" aria-labelledby="tabShow" hidden>
+          <div class="ribbon-group" role="group" aria-label="放映工具">
+            <button class="ed-btn primary" type="button" id="ribbonPresent">从当前页放映</button>
+            <button class="ed-btn" type="button" id="ribbonAutoplay">自动放映设置</button>
+            <button class="ed-btn" type="button" id="ribbonNotes">编辑本页备注</button>
+          </div>
+        </div>
+      </section>
     </header>
 
     <div id="draftStatus" class="draft-status">

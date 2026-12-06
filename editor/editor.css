@@ -33,11 +33,12 @@ body.ed-body { margin: 0; background: var(--ed-bg); color: var(--ed-fg); font: 1
 
 /* ---------- 顶栏 ---------- */
 .ed-topbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding: 12px clamp(12px, 2vw, 24px);
+  gap: 6px 20px;
+  padding: 10px clamp(12px, 2vw, 24px) 8px;
   position: relative;
   z-index: 150;
   border-bottom: 1px solid var(--ed-line);
@@ -47,7 +48,19 @@ body.ed-body { margin: 0; background: var(--ed-bg); color: var(--ed-fg); font: 1
 .ed-brand { font-weight: 800; letter-spacing: .04em; white-space: nowrap }
 .ed-brand b { color: var(--ed-accent) }
 
-.ed-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0 }
+.ed-actions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0 }
+.ed-ribbon { grid-column: 1 / -1; min-width: 0; border-top: 1px solid var(--ed-line); }
+.ribbon-tabs { display: flex; gap: 5px; margin-top: 4px; }
+.ribbon-tabs button { border: 0; border-bottom: 2px solid transparent; padding: 5px 13px; color: var(--ed-muted); background: transparent; font: inherit; cursor: pointer; white-space: nowrap; }
+.ribbon-tabs button:hover { color: var(--ed-fg); }
+.ribbon-tabs button[aria-selected="true"] { color: var(--ed-accent); border-bottom-color: var(--ed-accent); font-weight: 700; }
+.ribbon-panel { display: flex; align-items: center; gap: 10px; padding-block: 6px 2px; min-height: 42px; overflow-x: auto; }
+.ribbon-panel[hidden] { display: none; }
+.ribbon-group { position: relative; display: flex; flex: 0 0 auto; gap: 5px; padding-bottom: 16px; }
+.ribbon-group::after { content: attr(aria-label); position: absolute; inset: auto 0 0; text-align: center; color: var(--ed-muted); font-size: 10px; pointer-events: none; }
+.ribbon-group + .ribbon-group { border-inline-start: 1px solid var(--ed-line); padding-inline-start: 10px; }
+.ribbon-panel .ed-btn { white-space: nowrap; padding: 5px 10px; }
+.ribbon-tabs button:focus-visible, .ribbon-panel button:focus-visible { outline: 2px solid var(--ed-accent); outline-offset: -2px; }
 .ed-file-menu { position: relative }
 .ed-file-menu summary { list-style: none }
 .ed-file-menu summary::-webkit-details-marker { display: none }
@@ -343,7 +356,8 @@ select.sk-input { cursor: pointer }
 
 /* 窄屏 */
 @media (max-width: 980px) {
-  .ed-topbar { flex-wrap: wrap; gap: 8px }
+  .ed-topbar { grid-template-columns: minmax(0, 1fr); gap: 6px }
+  .ed-actions { justify-content: flex-start; }
 }
 @media (max-width: 760px) {
   .ed-main { position: relative; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'preview' }

@@ -481,6 +481,24 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   }
 
   let layersOpen = false;
+  function ribbonState() {
+    const slide = selection();
+    const count = selectedIndices.size;
+    const locked = !!slide && selectionLocked(slide);
+    const length = slide?.objects?.length || 0;
+    const indices = [...selectedIndices];
+    return { hasSlide: !!slide, count, locked, moves: {
+      up: indices.some(i => i < length - 1 && !selectedIndices.has(i + 1)),
+      down: indices.some(i => i > 0 && !selectedIndices.has(i - 1)),
+      top: Math.min(...indices) < length - count,
+      bottom: Math.max(...indices) >= count,
+    } };
+  }
+  function openLayers() { layersOpen = true; }
+  function toggleLock() {
+    const slide = selection();
+    if (slide && selectedIndices.size && !gesture) lockSelection(slide, !selectionLocked(slide));
+  }
   function moveLayers(slide, direction) {
     if (!selectedIndices.size || selectionLocked(slide) || gesture) return;
     const original = slide.objects;
@@ -510,6 +528,20 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (control && !control.disabled) control.focus({ preventScroll: true });
   }
 
+  function insertObject(type) {
+    const slide = selection();
+    if (!slide || !Object.hasOwn(types, type) || gesture) return;
+    finishTextEdit();
+    const objects = slide.objects ?? (slide.objects = []);
+    const offset = 12 + (objects.length % 7) * 3;
+    const obj = { type, x: offset, y: offset, w: 32, h: 22 };
+    if (type === 'text') Object.assign(obj, { text: '输入文字', fontSize: 36 });
+    if (type === 'image') Object.assign(obj, { src: '', alt: '' });
+    objects.push(obj);
+    choose(slide, objects.length - 1);
+    changed();
+  }
+
   function panel({ el, fieldRow, textInput, textArea, selectInput, entranceFields, masterFields }) {
     const slide = selection();
     const section = el('div', 'canvas-tools');
@@ -522,16 +554,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     section.append(el('p', 'canvas-help', '拖动移动，拖右下角缩放。Shift 或 Ctrl 单击可多选；拖动任一选中对象可一起移动。'));
     const inserts = el('div', 'canvas-buttons');
-    for (const [type, name] of Object.entries(types)) inserts.append(button('＋' + name, () => {
-      const offset = 12 + (objects.length % 7) * 3;
-      const obj = { type, x: offset, y: offset, w: 32, h: 22 };
-      if (type === 'text') Object.assign(obj, { text: '输入文字', fontSize: 36 });
-      if (type === 'image') Object.assign(obj, { src: '', alt: '' });
-      if (!slide.objects) slide.objects = objects;
-      objects.push(obj);
-      choose(slide, objects.length - 1);
-      changed();
-    }));
+    for (const [type, name] of Object.entries(types)) inserts.append(button('＋' + name, () => insertObject(type)));
     section.append(inserts);
     if (slide.type === 'canvas') {
       section.append(masterFields(slide));
@@ -570,15 +593,11 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     section.append(layers);
     if (selectedIndices.size) {
       const buttons = el('div', 'canvas-buttons layer-actions');
-      const first = Math.min(...selectedIndices), last = Math.max(...selectedIndices);
-      const canMove = !selectionLocked(slide);
-      const canRaise = [...selectedIndices].some(i => i < objects.length - 1 && !selectedIndices.has(i + 1));
-      const canLower = [...selectedIndices].some(i => i > 0 && !selectedIndices.has(i - 1));
-      for (const [direction, label, allowed] of [['up', '上移一层', canRaise], ['down', '下移一层', canLower],
-        ['top', '置于顶层', first < objects.length - selectedIndices.size], ['bottom', '置于底层', last >= selectedIndices.size]]) {
+      const { moves, locked: lockedSelection } = ribbonState();
+      for (const [direction, label] of [['up', '上移一层'], ['down', '下移一层'], ['top', '置于顶层'], ['bottom', '置于底层']]) {
         const control = button(label, () => moveLayers(slide, direction));
         control.dataset.layerMove = direction;
-        control.disabled = !canMove || !allowed;
+        control.disabled = lockedSelection || !moves[direction];
         buttons.append(control);
       }
       section.append(buttons);
@@ -789,5 +808,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     return true;
   }
-  return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices, isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
+  return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices,
+    insertObject, ribbonState, openLayers, toggleLock, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
+    isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };
