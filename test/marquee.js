@@ -17,7 +17,7 @@ const { chromium } = require('playwright-core');
       { type: 'text', x: 85, y: 70, w: 10, h: 10, text: 'Outside' },
     ] }] };
     await page.locator('#importFile').setInputFiles({ name: 'marquee.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
-    const frame = page.locator('.is-active .sk-canvas');
+    const frame = page.locator('.sk-canvas-slide.is-active .sk-canvas');
     await frame.waitFor();
     const selected = () => frame.locator('.is-selected').evaluateAll(nodes => nodes.map(n => Number(n.dataset.object)));
     async function drag(x1, y1, x2, y2, { append = false, cancel = false } = {}) {

@@ -516,7 +516,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const indices = [...selectedIndices];
     const items = selectedObjects(slide?.objects || []);
     const units = new Set(items.map(o => o.group || o)).size;
-    return { hasSlide: !!slide, count, locked, units, grouped: items.some(o => o.group), moves: {
+    const textCount = items.filter(o => o.type === 'text').length;
+    return { hasSlide: !!slide, count, locked, units, textCount, grouped: items.some(o => o.group), moves: {
       up: indices.some(i => i < length - 1 && !selectedIndices.has(i + 1)),
       down: indices.some(i => i > 0 && !selectedIndices.has(i - 1)),
       top: Math.min(...indices) < length - count,
@@ -586,10 +587,14 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     return modified;
   }
   function applyTextStyle(style) {
-    const obj = selectedText();
-    if (!obj || gesture || textBrush || !Object.hasOwn(textStyles, style)) return;
+    const slide = selection();
+    if (!slide || gesture || textBrush || !Object.hasOwn(textStyles, style) || selectionLocked(slide)) return;
     finishTextEdit();
-    if (replaceTextFormat(obj, textAppearanceKeys, textStyles[style])) changed();
+    let modified = false;
+    for (const obj of selectedObjects(slide.objects || [])) {
+      if (obj.type === 'text' && replaceTextFormat(obj, textAppearanceKeys, textStyles[style])) modified = true;
+    }
+    if (modified) changed();
   }
   function formatText(key, value) {
     const obj = selectedText();
