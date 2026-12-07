@@ -8,7 +8,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   const textToggleOn = (obj, key) => key === 'bold' ? !!obj.bold : obj[key] === true;
   const textChoices = { align: ['left', 'center', 'right'], verticalAlign: ['top', 'middle', 'bottom'], listStyle: ['bullet', 'number'] };
   const textChoiceValue = (obj, key) => obj[key] || (key === 'listStyle' ? '' : textChoices[key][0]);
-  const isText = obj => obj.type === 'text';
+  const isText = obj => obj?.type === 'text';
   const textFields = {
     fontFamily: { fallback: '', choices: ['', 'sans', 'serif', 'kai', 'mono'] },
     fontSize: { fallback: 36, min: 8, max: 180 },
@@ -17,7 +17,12 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     padding: { fallback: 0, min: 0, max: 80 },
     cornerRadius: { fallback: 0, min: 0, max: 80 },
     boxShadow: { fallback: '', choices: ['', 'soft', 'strong'] },
+    borderStyle: { fallback: '', choices: ['', 'solid', 'dashed', 'dotted'] },
+    borderWidth: { fallback: 8, min: 1, max: 32 },
+    borderColor: { fallback: '', color: true },
   };
+  const hasTextBorder = obj => !!textFieldValue(obj, 'borderStyle');
+  const borderDetail = key => key === 'borderWidth' || key === 'borderColor';
   const textFieldValue = (obj, key) => {
     const { fallback, choices } = textFields[key];
     return choices ? (choices.includes(obj[key]) ? obj[key] : fallback) : (obj[key] ?? fallback);
@@ -544,11 +549,13 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       Object.fromEntries(choices.map(value => [value, pressedState(obj => textChoiceValue(obj, key) === value)])),
     ]));
     const textFieldValues = Object.fromEntries(Object.keys(textFields).map(key => {
-      if (!textCount) return [key, undefined];
-      const first = textFieldValue(texts[0], key);
-      return [key, texts.every(obj => textFieldValue(obj, key) === first) ? first : null];
+      const candidates = borderDetail(key) ? texts.filter(hasTextBorder) : texts;
+      if (!candidates.length) return [key, undefined];
+      const first = textFieldValue(candidates[0], key);
+      return [key, candidates.every(obj => textFieldValue(obj, key) === first) ? first : null];
     }));
-    return { hasSlide: !!slide, count, locked, units, textCount, textToggleStates, textChoiceStates, textFieldValues, grouped: items.some(o => o.group), moves: {
+    const borderedIndex = indices.find(i => isText(slide.objects[i]) && hasTextBorder(slide.objects[i]));
+    return { hasSlide: !!slide, count, locked, units, textCount, textToggleStates, textChoiceStates, textFieldValues, borderedIndex, grouped: items.some(o => o.group), moves: {
       up: indices.some(i => i < length - 1 && !selectedIndices.has(i + 1)),
       down: indices.some(i => i > 0 && !selectedIndices.has(i - 1)),
       top: Math.min(...indices) < length - count,
@@ -659,9 +666,12 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     changed();
   }
   function applyTextField(key, value) {
-    const { fallback, choices, min, max } = textFields[key];
-    if (choices ? !choices.includes(value) : !Number.isFinite(value) || value < min || value > max) return;
-    const targets = editableTextBatch().filter(obj => textFieldValue(obj, key) !== value);
+    const { fallback, choices, min, max, color } = textFields[key];
+    const valid = choices ? choices.includes(value)
+      : color ? value === '' || /^#[0-9a-f]{6}$/i.test(value)
+        : Number.isFinite(value) && value >= min && value <= max;
+    if (!valid) return;
+    const targets = editableTextBatch().filter(obj => (!borderDetail(key) || hasTextBorder(obj)) && textFieldValue(obj, key) !== value);
     if (!targets.length) return;
     finishTextEdit();
     for (const obj of targets) {
@@ -677,16 +687,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const obj = selectedText();
     if (!obj || gesture) return;
     finishTextEdit();
-    if (['color', 'fill', 'borderColor'].includes(key) && (value === '' || /^#[0-9a-f]{6}$/i.test(value))) {
-      if ((obj[key] || '') === value) return;
-      if (value) obj[key] = value; else delete obj[key];
-    } else if (key === 'borderStyle' && ['', 'solid', 'dashed', 'dotted'].includes(value)) {
-      if ((obj.borderStyle || '') === value) return;
-      if (value) obj.borderStyle = value; else delete obj.borderStyle;
-    } else if (key === 'borderWidth' && Number.isFinite(value) && value >= 1 && value <= 32) {
-      if ((obj.borderWidth ?? 8) === value) return;
-      obj.borderWidth = value;
-    } else return;
+    if (!['color', 'fill'].includes(key) || (value !== '' && !/^#[0-9a-f]{6}$/i.test(value))) return;
+    if ((obj[key] || '') === value) return;
+    if (value) obj[key] = value; else delete obj[key];
     changed();
   }
   function openLayers() { layersOpen = true; }

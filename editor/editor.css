@@ -55,7 +55,7 @@ body.ed-body { margin: 0; background: var(--ed-bg); color: var(--ed-fg); font: 1
 .ribbon-tabs button:hover { color: var(--ed-fg); }
 .ribbon-tabs button[aria-selected="true"] { color: var(--ed-accent); border-bottom-color: var(--ed-accent); font-weight: 700; }
 .ribbon-panel { display: flex; align-items: center; gap: 10px; padding-block: 6px 2px; min-height: 42px; overflow-x: auto; }
-.ribbon-panel[hidden] { display: none; }
+.ribbon-panel[hidden], .ribbon-panel .ed-btn[hidden] { display: none; }
 .ribbon-group { position: relative; display: flex; flex: 0 0 auto; gap: 5px; padding-bottom: 16px; }
 .ribbon-group::after { content: attr(aria-label); position: absolute; inset: auto 0 0; text-align: center; color: var(--ed-muted); font-size: 10px; pointer-events: none; }
 .ribbon-group + .ribbon-group { border-inline-start: 1px solid var(--ed-line); padding-inline-start: 10px; }

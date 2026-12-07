@@ -1234,7 +1234,7 @@
     });
   });
   function updateRibbon() {
-    const { hasSlide, count, locked, moves, units, grouped, textCount, textToggleStates, textChoiceStates, textFieldValues } = canvasEditor.ribbonState();
+    const { hasSlide, count, locked, moves, units, grouped, textCount, textToggleStates, textChoiceStates, textFieldValues, borderedIndex } = canvasEditor.ribbonState();
     $('#ribbonGroup').disabled = locked || units < 2;
     $('#ribbonUngroup').disabled = locked || !grouped;
     const align = $('#ribbonAlign');
@@ -1252,7 +1252,7 @@
     });
     $('#ribbonTextBrushHint').textContent = brushMode === 'continuous' ? '可选多个目标 · Esc 结束'
       : brushMode ? '选目标文本框 · Esc 取消' : '';
-    for (const [id, key] of [['ribbonFontFamily', 'fontFamily'], ['ribbonTextBoxShadow', 'boxShadow']]) {
+    for (const [id, key] of [['ribbonFontFamily', 'fontFamily'], ['ribbonTextBoxShadow', 'boxShadow'], ['ribbonTextBorderStyle', 'borderStyle']]) {
       const select = document.getElementById(id);
       const value = locked ? undefined : textFieldValues[key];
       select.disabled = quickStyle.disabled;
@@ -1260,34 +1260,37 @@
     }
     for (const [id, key] of [
       ['ribbonFontSize', 'fontSize'], ['ribbonLineHeight', 'lineHeight'], ['ribbonLetterSpacing', 'letterSpacing'],
-      ['ribbonTextPadding', 'padding'], ['ribbonTextCornerRadius', 'cornerRadius'],
+      ['ribbonTextPadding', 'padding'], ['ribbonTextCornerRadius', 'cornerRadius'], ['ribbonTextBorderWidth', 'borderWidth'],
     ]) {
       const input = document.getElementById(id);
       const value = locked ? undefined : textFieldValues[key];
-      input.disabled = quickStyle.disabled;
+      input.disabled = quickStyle.disabled || value === undefined;
       input.value = value ?? '';
       input.placeholder = value === null ? '混合' : '';
     }
-    const borderStyle = $('#ribbonTextBorderStyle');
-    const hasBorder = ['solid', 'dashed', 'dotted'].includes(text?.borderStyle);
-    borderStyle.disabled = !text;
-    borderStyle.value = hasBorder ? text.borderStyle : '';
-    const borderWidth = $('#ribbonTextBorderWidth');
-    borderWidth.disabled = !hasBorder;
-    borderWidth.value = text ? (text.borderWidth ?? 8) : '';
-    $('#ribbonResetTextBorderColor').disabled = !hasBorder || !text.borderColor;
+    const borderColor = textFieldValues.borderColor;
+    const borderColorDisabled = quickStyle.disabled || borderColor === undefined;
+    const borderPicker = $('#ribbonTextBorderColor');
+    borderPicker.disabled = borderColorDisabled;
+    $('#ribbonResetTextBorderColor').disabled = borderColorDisabled || borderColor === '';
+    $('#ribbonTextBorderColorHint').textContent = !borderColorDisabled && borderColor === null ? '颜色混合' : '';
     const index = text ? state.config.slides[state.selected].objects.indexOf(text) : -1;
     const node = index >= 0 && $(`#skEditorPreview .is-active .sk-object-text[data-object="${index}"]`);
     const style = node && getComputedStyle(node);
+    const borderedNode = !borderColorDisabled && borderColor !== null && $(`#skEditorPreview .is-active .sk-object-text[data-object="${borderedIndex}"]`);
+    const borderSwatch = borderedNode ? getComputedStyle(borderedNode).borderTopColor
+      : borderColor === null ? '#000000' : borderColor || getComputedStyle(document.documentElement).getPropertyValue('--sk-fg').trim();
+    $('#ribbonApplyTextBorderColor').hidden = borderColorDisabled || borderColor !== null;
     for (const [id, value, fallback] of [
       ['ribbonTextColor', style?.color, '#000000'],
       ['ribbonTextFill', text?.fill && style?.backgroundColor, '#ffffff'],
-      ['ribbonTextBorderColor', hasBorder && style?.borderTopColor, '#000000'],
+      ['ribbonTextBorderColor', !borderColorDisabled && borderSwatch, '#000000'],
     ]) {
       const picker = document.getElementById(id);
       const rgb = value && /^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/.exec(value);
-      picker.value = rgb ? '#' + rgb.slice(1, 4).map(channel => Number(channel).toString(16).padStart(2, '0')).join('') : fallback;
-      picker.disabled = id === 'ribbonTextBorderColor' ? !hasBorder : !text;
+      picker.value = /^#[0-9a-f]{6}$/i.test(value) ? value
+        : rgb ? '#' + rgb.slice(1, 4).map(channel => Number(channel).toString(16).padStart(2, '0')).join('') : fallback;
+      if (id !== 'ribbonTextBorderColor') picker.disabled = !text;
     }
     $('#ribbonResetTextColor').disabled = !text?.color;
     const fillToggle = $('#ribbonToggleTextFill');
@@ -1296,7 +1299,7 @@
     fillToggle.title = text?.fill ? '移除文本框填充色' : '应用当前色块作为填充色';
     const textHint = $('#ribbonTextHint');
     textHint.hidden = !!text;
-    textHint.textContent = count > 1 && !quickStyle.disabled ? '颜色、边框等需单选文本框' : '请选中未锁定的文本框';
+    textHint.textContent = count > 1 && !quickStyle.disabled ? '文字颜色与填充需单选文本框' : '请选中未锁定的文本框';
     $$('[data-text-style]').forEach(button => {
       button.disabled = quickStyle.disabled;
       button.setAttribute('aria-pressed', locked ? 'false' : textToggleStates[button.dataset.textStyle]);
@@ -1380,6 +1383,7 @@
   $('#ribbonToggleTextFill').addEventListener('click', () => canvasEditor.formatText('fill', canvasEditor.selectedText()?.fill ? '' : $('#ribbonTextFill').value));
   $('#ribbonTextBorderStyle').addEventListener('change', e => canvasEditor.formatText('borderStyle', e.currentTarget.value));
   $('#ribbonTextBorderColor').addEventListener('change', e => canvasEditor.formatText('borderColor', e.currentTarget.value));
+  $('#ribbonApplyTextBorderColor').addEventListener('click', () => canvasEditor.formatText('borderColor', $('#ribbonTextBorderColor').value));
   $('#ribbonResetTextBorderColor').addEventListener('click', () => canvasEditor.formatText('borderColor', ''));
   $('#ribbonTextBoxShadow').addEventListener('change', e => canvasEditor.formatText('boxShadow', e.currentTarget.value));
   $('#ribbonTimeline').addEventListener('click', () => $('#btnTimeline').click());
