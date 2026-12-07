@@ -1243,6 +1243,7 @@
     $('#ribbonAlignStatus').textContent = '';
     const text = canvasEditor.selectedText();
     const brushMode = canvasEditor.textBrushMode();
+    $('#ribbonTextQuickStyle').disabled = !text || !!brushMode;
     $$('[data-brush-mode]').forEach(button => {
       button.disabled = !text && !brushMode;
       button.setAttribute('aria-pressed', String(brushMode === button.dataset.brushMode));
@@ -1344,6 +1345,12 @@
     const [axis, mode] = input.value.split(':');
     input.value = '';
     $('#ribbonAlignStatus').textContent = canvasEditor.alignObjects(axis, mode) === false ? '空间不足，请拉开最外侧对象。' : '';
+  });
+  $('#ribbonTextQuickStyle').addEventListener('change', event => {
+    const input = event.currentTarget;
+    const style = input.value;
+    input.value = '';
+    canvasEditor.applyTextStyle(style);
   });
   $$('[data-brush-mode]').forEach(button => button.addEventListener('click', () => canvasEditor.toggleTextBrush(button.dataset.brushMode)));
   $$('[data-text-style]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText(button.dataset.textStyle)));

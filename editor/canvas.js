@@ -5,9 +5,15 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   let selectedIndices = new Set();
   let textBrush;
   const textToggles = ['bold', 'italic', 'underline', 'strikethrough'];
+  const textAppearanceKeys = ['color', 'fill', 'padding', 'borderStyle', 'borderWidth', 'borderColor', 'cornerRadius', 'boxShadow'];
   const textFormatKeys = ['fontSize', 'fontFamily', ...textToggles, 'align', 'verticalAlign',
-    'lineHeight', 'letterSpacing', 'color', 'listStyle', 'fill', 'padding', 'borderStyle', 'borderWidth', 'borderColor',
-    'cornerRadius', 'boxShadow'];
+    'lineHeight', 'letterSpacing', 'listStyle', ...textAppearanceKeys];
+  const textStyles = {
+    card: { color: '#12314b', fill: '#e6f3ff', padding: 24, cornerRadius: 22, boxShadow: 'soft' },
+    outline: { padding: 18, borderStyle: 'solid', borderWidth: 4, cornerRadius: 28 },
+    accent: { color: '#ffffff', fill: '#5342ad', padding: 22, cornerRadius: 18 },
+    plain: {},
+  };
   function choose(slide, index, toggle = false) {
     const objects = slide.objects || [];
     const group = objects[index]?.group;
@@ -564,16 +570,26 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const obj = slide.objects?.[index];
     if (!textBrush || obj?.type !== 'text' || lockedIndices(slide).has(index)) return;
     const { mode, format } = textBrush;
+    const modified = replaceTextFormat(obj, textFormatKeys, format);
+    if (mode === 'single') clearTextBrush();
+    choose(slide, index);
+    if (modified) changed(); else rebuildPanel();
+  }
+  function replaceTextFormat(obj, keys, format) {
     let modified = false;
-    for (const key of textFormatKeys) {
+    for (const key of keys) {
       const has = Object.hasOwn(format, key);
       if (has === Object.hasOwn(obj, key) && Object.is(obj[key], format[key])) continue;
       if (has) obj[key] = format[key]; else delete obj[key];
       modified = true;
     }
-    if (mode === 'single') clearTextBrush();
-    choose(slide, index);
-    if (modified) changed(); else rebuildPanel();
+    return modified;
+  }
+  function applyTextStyle(style) {
+    const obj = selectedText();
+    if (!obj || gesture || textBrush || !Object.hasOwn(textStyles, style)) return;
+    finishTextEdit();
+    if (replaceTextFormat(obj, textAppearanceKeys, textStyles[style])) changed();
   }
   function formatText(key, value) {
     const obj = selectedText();
@@ -933,7 +949,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     return true;
   }
   return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices,
-    toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode,
+    toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, applyTextStyle,
     insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };
