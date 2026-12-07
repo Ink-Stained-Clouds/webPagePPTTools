@@ -5,6 +5,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   let selectedIndices = new Set();
   let textBrush;
   const textToggles = ['bold', 'italic', 'underline', 'strikethrough'];
+  const textToggleOn = (obj, key) => key === 'bold' ? !!obj.bold : obj[key] === true;
+  const isText = obj => obj.type === 'text';
   const textAppearanceKeys = ['color', 'fill', 'padding', 'borderStyle', 'borderWidth', 'borderColor', 'cornerRadius', 'boxShadow'];
   const textFormatKeys = ['fontSize', 'fontFamily', ...textToggles, 'align', 'verticalAlign',
     'lineHeight', 'letterSpacing', 'listStyle', ...textAppearanceKeys];
@@ -516,8 +518,13 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const indices = [...selectedIndices];
     const items = selectedObjects(slide?.objects || []);
     const units = new Set(items.map(o => o.group || o)).size;
-    const textCount = items.filter(o => o.type === 'text').length;
-    return { hasSlide: !!slide, count, locked, units, textCount, grouped: items.some(o => o.group), moves: {
+    const texts = items.filter(isText);
+    const textCount = texts.length;
+    const textToggleStates = Object.fromEntries(textToggles.map(key => {
+      const on = texts.filter(obj => textToggleOn(obj, key)).length;
+      return [key, on === 0 ? 'false' : on === textCount ? 'true' : 'mixed'];
+    }));
+    return { hasSlide: !!slide, count, locked, units, textCount, textToggleStates, grouped: items.some(o => o.group), moves: {
       up: indices.some(i => i < length - 1 && !selectedIndices.has(i + 1)),
       down: indices.some(i => i > 0 && !selectedIndices.has(i - 1)),
       top: Math.min(...indices) < length - count,
@@ -586,23 +593,39 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     return modified;
   }
-  function applyTextStyle(style) {
+  function editableTextBatch() {
     const slide = selection();
-    if (!slide || gesture || textBrush || !Object.hasOwn(textStyles, style) || selectionLocked(slide)) return;
+    if (!slide || gesture || textBrush || selectionLocked(slide)) return [];
+    return selectedObjects(slide.objects || []).filter(isText);
+  }
+  function applyTextStyle(style) {
+    if (!Object.hasOwn(textStyles, style)) return;
+    const texts = editableTextBatch();
+    if (!texts.length) return;
     finishTextEdit();
     let modified = false;
-    for (const obj of selectedObjects(slide.objects || [])) {
-      if (obj.type === 'text' && replaceTextFormat(obj, textAppearanceKeys, textStyles[style])) modified = true;
+    for (const obj of texts) {
+      if (replaceTextFormat(obj, textAppearanceKeys, textStyles[style])) modified = true;
     }
     if (modified) changed();
   }
+  function toggleTextFormat(key) {
+    const texts = editableTextBatch();
+    if (!texts.length) return;
+    finishTextEdit();
+    const enable = texts.some(obj => !textToggleOn(obj, key));
+    for (const obj of texts) {
+      if (!enable) delete obj[key];
+      else if (!textToggleOn(obj, key)) obj[key] = true;
+    }
+    changed();
+  }
   function formatText(key, value) {
+    if (textToggles.includes(key)) return toggleTextFormat(key);
     const obj = selectedText();
     if (!obj || gesture) return;
     finishTextEdit();
-    if (textToggles.includes(key)) {
-      if (obj[key]) delete obj[key]; else obj[key] = true;
-    } else if (key === 'align' && ['left', 'center', 'right'].includes(value)) {
+    if (key === 'align' && ['left', 'center', 'right'].includes(value)) {
       if ((obj.align || 'left') === value) return;
       obj.align = value;
     } else if (key === 'verticalAlign' && ['top', 'middle', 'bottom'].includes(value)) {

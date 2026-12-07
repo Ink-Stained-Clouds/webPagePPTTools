@@ -64,7 +64,8 @@ body.ed-body { margin: 0; background: var(--ed-bg); color: var(--ed-fg); font: 1
 .ribbon-panel .ribbon-font-family { width: auto; padding: 4px 8px; }
 .ribbon-panel .ribbon-text-color { width: 42px; min-height: 30px; padding: 3px 5px; cursor: pointer; }
 .ribbon-panel .ribbon-format { min-width: 34px; justify-content: center; }
-.ribbon-panel .ribbon-format[aria-pressed="true"] { border-color: var(--ed-accent); color: var(--ed-accent); }
+.ribbon-panel .ribbon-format:is([aria-pressed="true"], [aria-pressed="mixed"]) { border-color: var(--ed-accent); color: var(--ed-accent); }
+.ribbon-panel .ribbon-format[aria-pressed="mixed"] { border-style: dashed; }
 .ribbon-panel .ribbon-align { width: auto; padding: 4px 8px; }
 .ribbon-status { align-self: center; color: var(--ed-muted); font-size: 12px; white-space: nowrap; }
 .ribbon-status:empty { display: none; }

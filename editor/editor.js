@@ -1234,7 +1234,7 @@
     });
   });
   function updateRibbon() {
-    const { hasSlide, count, locked, moves, units, grouped, textCount } = canvasEditor.ribbonState();
+    const { hasSlide, count, locked, moves, units, grouped, textCount, textToggleStates } = canvasEditor.ribbonState();
     $('#ribbonGroup').disabled = locked || units < 2;
     $('#ribbonUngroup').disabled = locked || !grouped;
     const align = $('#ribbonAlign');
@@ -1301,12 +1301,16 @@
     fillToggle.title = text?.fill ? '移除文本框填充色' : '应用当前色块作为填充色';
     const textHint = $('#ribbonTextHint');
     textHint.hidden = !!text;
-    textHint.textContent = count > 1 && !quickStyle.disabled ? '逐项格式需单选文本框' : '请选中未锁定的文本框';
-    $$('[data-text-style], [data-text-align], [data-text-list], [data-text-vertical]').forEach(button => {
+    textHint.textContent = count > 1 && !quickStyle.disabled ? '字号、对齐等需单选文本框' : '请选中未锁定的文本框';
+    $$('[data-text-style]').forEach(button => {
+      button.disabled = quickStyle.disabled;
+      button.setAttribute('aria-pressed', locked ? 'false' : textToggleStates[button.dataset.textStyle]);
+    });
+    $$('[data-text-align], [data-text-list], [data-text-vertical]').forEach(button => {
       button.disabled = !text;
-      const { textStyle, textAlign, textList, textVertical } = button.dataset;
-      const pressed = !!text && (textStyle ? (textStyle === 'bold' ? !!text.bold : text[textStyle] === true)
-        : textList ? text.listStyle === textList : textVertical ? (text.verticalAlign || 'top') === textVertical : (text.align || 'left') === textAlign);
+      const { textAlign, textList, textVertical } = button.dataset;
+      const pressed = !!text && (textList ? text.listStyle === textList
+        : textVertical ? (text.verticalAlign || 'top') === textVertical : (text.align || 'left') === textAlign);
       button.setAttribute('aria-pressed', String(pressed));
     });
     $$('[data-insert]').forEach(button => { button.disabled = !hasSlide; });
