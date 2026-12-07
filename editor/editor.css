@@ -260,6 +260,7 @@ html[data-slidekit-theme="light"] .ed-body { --ed-scroll-thumb: #a3b5ca; }
 .selection-bounds { position: absolute; z-index: 7; outline: 1px solid #4b92ff; pointer-events: none; }
 .selection-bounds .object-resize { pointer-events: auto; touch-action: none; }
 .object-resize { position: absolute; right: 0; bottom: 0; width: 15px; height: 15px; background: #4b92ff; border: 2px solid white; cursor: nwse-resize; }
+.sk-object-text > .object-resize { right: calc(var(--sk-text-radius, 0px) * .3); bottom: calc(var(--sk-text-radius, 0px) * .3); }
 .canvas-buttons, .canvas-geometry { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-block: 8px; }
 .canvas-layers { margin-block: 10px; border: 1px solid var(--ed-line); border-radius: 8px; padding: 8px; }
 .canvas-layers summary { cursor: pointer; font-size: 13px; }

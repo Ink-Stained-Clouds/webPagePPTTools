@@ -6,7 +6,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   let textBrush;
   const textToggles = ['bold', 'italic', 'underline', 'strikethrough'];
   const textFormatKeys = ['fontSize', 'fontFamily', ...textToggles, 'align', 'verticalAlign',
-    'lineHeight', 'letterSpacing', 'color', 'listStyle', 'fill', 'padding', 'borderStyle', 'borderWidth', 'borderColor'];
+    'lineHeight', 'letterSpacing', 'color', 'listStyle', 'fill', 'padding', 'borderStyle', 'borderWidth', 'borderColor',
+    'cornerRadius', 'boxShadow'];
   function choose(slide, index, toggle = false) {
     const objects = slide.objects || [];
     const group = objects[index]?.group;
@@ -601,9 +602,12 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     } else if (key === 'borderWidth' && Number.isFinite(value) && value >= 1 && value <= 32) {
       if ((obj.borderWidth ?? 8) === value) return;
       obj.borderWidth = value;
-    } else if (key === 'padding' && Number.isFinite(value) && value >= 0 && value <= 80) {
-      if ((obj.padding ?? 0) === value) return;
-      if (value) obj.padding = value; else delete obj.padding;
+    } else if (key === 'boxShadow' && ['', 'soft', 'strong'].includes(value)) {
+      if ((obj.boxShadow || '') === value) return;
+      if (value) obj.boxShadow = value; else delete obj.boxShadow;
+    } else if (['padding', 'cornerRadius'].includes(key) && Number.isFinite(value) && value >= 0 && value <= 80) {
+      if ((obj[key] ?? 0) === value) return;
+      if (value) obj[key] = value; else delete obj[key];
     } else if (key === 'listStyle' && ['', 'bullet', 'number'].includes(value)) {
       if ((obj.listStyle || '') === value) return;
       if (value) obj.listStyle = value; else delete obj.listStyle;

@@ -1264,6 +1264,12 @@
     const padding = $('#ribbonTextPadding');
     padding.disabled = !text;
     padding.value = text ? (text.padding ?? 0) : '';
+    const radius = $('#ribbonTextCornerRadius');
+    radius.disabled = !text;
+    radius.value = text ? (text.cornerRadius ?? 0) : '';
+    const shadow = $('#ribbonTextBoxShadow');
+    shadow.disabled = !text;
+    shadow.value = ['soft', 'strong'].includes(text?.boxShadow) ? text.boxShadow : '';
     const borderStyle = $('#ribbonTextBorderStyle');
     const hasBorder = ['solid', 'dashed', 'dotted'].includes(text?.borderStyle);
     borderStyle.disabled = !text;
@@ -1349,7 +1355,7 @@
   }));
   for (const [id, key] of [
     ['ribbonFontSize', 'fontSize'], ['ribbonLineHeight', 'lineHeight'], ['ribbonLetterSpacing', 'letterSpacing'],
-    ['ribbonTextPadding', 'padding'], ['ribbonTextBorderWidth', 'borderWidth'],
+    ['ribbonTextPadding', 'padding'], ['ribbonTextBorderWidth', 'borderWidth'], ['ribbonTextCornerRadius', 'cornerRadius'],
   ]) {
     const input = document.getElementById(id);
     input.addEventListener('change', () => {
@@ -1368,6 +1374,7 @@
   $('#ribbonTextBorderStyle').addEventListener('change', e => canvasEditor.formatText('borderStyle', e.currentTarget.value));
   $('#ribbonTextBorderColor').addEventListener('change', e => canvasEditor.formatText('borderColor', e.currentTarget.value));
   $('#ribbonResetTextBorderColor').addEventListener('click', () => canvasEditor.formatText('borderColor', ''));
+  $('#ribbonTextBoxShadow').addEventListener('change', e => canvasEditor.formatText('boxShadow', e.currentTarget.value));
   $('#ribbonTimeline').addEventListener('click', () => $('#btnTimeline').click());
   $('#ribbonAnimationSettings').addEventListener('click', () => revealPanel('properties', $('.canvas-tools .animation-fields', panelEl)));
   $('#ribbonReplay').addEventListener('click', () => { if (timeline.hidden) $('#btnTimeline').click(); deck.replay(); });

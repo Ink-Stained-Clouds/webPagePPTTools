@@ -1379,7 +1379,9 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-canvas.sk-template-objects { position: absolute; inset: 0; width: 100%; aspect-ratio: auto; border-radius: 0; background: transparent; z-index: 3; pointer-events: none; }
 .sk-template-objects .sk-object { pointer-events: auto; }
 .sk-object { position: absolute; overflow: hidden; }
-.sk-object-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.2; padding: var(--sk-text-padding, 0); }
+.sk-object-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.2; padding: var(--sk-text-padding, 0); border-radius: var(--sk-text-radius, 0); }
+.sk-object-text[data-box-shadow="soft"] { box-shadow: 0 .6cqw 1.6cqw rgba(0, 0, 0, .28); }
+.sk-object-text[data-box-shadow="strong"] { box-shadow: 0 1.1cqw 2.8cqw rgba(0, 0, 0, .48); }
 .sk-text-list { padding-inline-start: 1.65em; }
 .sk-text-list:is(ul) { list-style-type: disc; }
 .sk-text-list:is(ol) { list-style-type: decimal; }

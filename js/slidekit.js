@@ -423,6 +423,10 @@
             box.style.borderColor = 'var(--sk-fg)';
             if (typeof obj.borderColor === 'string') box.style.borderColor = obj.borderColor;
           }
+          if (Number.isFinite(obj.cornerRadius) && obj.cornerRadius > 0) {
+            box.style.setProperty('--sk-text-radius', `min(${size(obj.cornerRadius, 0, 0, 80) / 10}cqw, ${w / 2}cqw, ${h / 2}cqh)`);
+          }
+          if (['soft', 'strong'].includes(obj.boxShadow)) box.dataset.boxShadow = obj.boxShadow;
           box.style.fontSize = `${size(obj.fontSize, 36, 8, 180) / 10}cqw`;
           if (['left', 'center', 'right'].includes(obj.align)) box.style.textAlign = obj.align;
           if (obj.verticalAlign === 'middle') box.style.alignContent = 'safe center';

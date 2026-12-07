@@ -11,7 +11,7 @@ const { readHTML } = require('../editor/portable');
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(pathToFileURL(path.resolve(__dirname, '../editor/editor.html')).href);
-    const format = { fontSize: 24, italic: true, strikethrough: true, letterSpacing: 6, fill: '#245678', padding: 16, listStyle: 'bullet', borderStyle: 'dashed' };
+    const format = { fontSize: 24, italic: true, strikethrough: true, letterSpacing: 6, fill: '#245678', padding: 16, listStyle: 'bullet', borderStyle: 'dashed', cornerRadius: 24, boxShadow: 'soft' };
     const source = { type: 'text', text: '源样式', x: 15, y: 15, w: 40, h: 25, ...format };
     const target = { type: 'text', text: '保留内容', x: 10, y: 45, w: 50, h: 32, rotation: 10, effects: [{ anim: 'pulse', trigger: 'click' }] };
     const rect = { type: 'rect', x: 68, y: 45, w: 15, h: 24, fill: '#444455' };
