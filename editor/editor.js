@@ -1234,7 +1234,7 @@
     });
   });
   function updateRibbon() {
-    const { hasSlide, count, locked, moves, units, grouped, textCount, textToggleStates } = canvasEditor.ribbonState();
+    const { hasSlide, count, locked, moves, units, grouped, textCount, textToggleStates, textChoiceStates } = canvasEditor.ribbonState();
     $('#ribbonGroup').disabled = locked || units < 2;
     $('#ribbonUngroup').disabled = locked || !grouped;
     const align = $('#ribbonAlign');
@@ -1301,17 +1301,17 @@
     fillToggle.title = text?.fill ? '移除文本框填充色' : '应用当前色块作为填充色';
     const textHint = $('#ribbonTextHint');
     textHint.hidden = !!text;
-    textHint.textContent = count > 1 && !quickStyle.disabled ? '字号、对齐等需单选文本框' : '请选中未锁定的文本框';
+    textHint.textContent = count > 1 && !quickStyle.disabled ? '字号、颜色等需单选文本框' : '请选中未锁定的文本框';
     $$('[data-text-style]').forEach(button => {
       button.disabled = quickStyle.disabled;
       button.setAttribute('aria-pressed', locked ? 'false' : textToggleStates[button.dataset.textStyle]);
     });
     $$('[data-text-align], [data-text-list], [data-text-vertical]').forEach(button => {
-      button.disabled = !text;
+      button.disabled = quickStyle.disabled;
       const { textAlign, textList, textVertical } = button.dataset;
-      const pressed = !!text && (textList ? text.listStyle === textList
-        : textVertical ? (text.verticalAlign || 'top') === textVertical : (text.align || 'left') === textAlign);
-      button.setAttribute('aria-pressed', String(pressed));
+      const pressed = textList ? textChoiceStates.listStyle[textList]
+        : textVertical ? textChoiceStates.verticalAlign[textVertical] : textChoiceStates.align[textAlign];
+      button.setAttribute('aria-pressed', locked ? 'false' : pressed);
     });
     $$('[data-insert]').forEach(button => { button.disabled = !hasSlide; });
     $$('[data-arrange]').forEach(button => { button.disabled = locked || !count || !moves[button.dataset.arrange]; });
@@ -1364,10 +1364,7 @@
   $$('[data-text-style]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText(button.dataset.textStyle)));
   $$('[data-text-align]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText('align', button.dataset.textAlign)));
   $$('[data-text-vertical]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText('verticalAlign', button.dataset.textVertical)));
-  $$('[data-text-list]').forEach(button => button.addEventListener('click', () => {
-    const mode = button.dataset.textList;
-    canvasEditor.formatText('listStyle', canvasEditor.selectedText()?.listStyle === mode ? '' : mode);
-  }));
+  $$('[data-text-list]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText('listStyle', button.dataset.textList)));
   for (const [id, key] of [
     ['ribbonFontSize', 'fontSize'], ['ribbonLineHeight', 'lineHeight'], ['ribbonLetterSpacing', 'letterSpacing'],
     ['ribbonTextPadding', 'padding'], ['ribbonTextBorderWidth', 'borderWidth'], ['ribbonTextCornerRadius', 'cornerRadius'],
