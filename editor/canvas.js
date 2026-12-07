@@ -9,6 +9,16 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   const textChoices = { align: ['left', 'center', 'right'], verticalAlign: ['top', 'middle', 'bottom'], listStyle: ['bullet', 'number'] };
   const textChoiceValue = (obj, key) => obj[key] || (key === 'listStyle' ? '' : textChoices[key][0]);
   const isText = obj => obj.type === 'text';
+  const typography = {
+    fontFamily: { fallback: '', choices: ['', 'sans', 'serif', 'kai', 'mono'] },
+    fontSize: { fallback: 36, min: 8, max: 180 },
+    lineHeight: { fallback: 1.2, min: 1, max: 3 },
+    letterSpacing: { fallback: 0, min: -8, max: 40 },
+  };
+  const typographyValue = (obj, key) => {
+    const { fallback, choices } = typography[key];
+    return choices ? (choices.includes(obj[key]) ? obj[key] : fallback) : (obj[key] ?? fallback);
+  };
   const textAppearanceKeys = ['color', 'fill', 'padding', 'borderStyle', 'borderWidth', 'borderColor', 'cornerRadius', 'boxShadow'];
   const textFormatKeys = ['fontSize', 'fontFamily', ...textToggles, 'align', 'verticalAlign',
     'lineHeight', 'letterSpacing', 'listStyle', ...textAppearanceKeys];
@@ -530,7 +540,12 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const textChoiceStates = Object.fromEntries(Object.entries(textChoices).map(([key, choices]) => [key,
       Object.fromEntries(choices.map(value => [value, pressedState(obj => textChoiceValue(obj, key) === value)])),
     ]));
-    return { hasSlide: !!slide, count, locked, units, textCount, textToggleStates, textChoiceStates, grouped: items.some(o => o.group), moves: {
+    const textTypography = Object.fromEntries(Object.keys(typography).map(key => {
+      if (!textCount) return [key, undefined];
+      const first = typographyValue(texts[0], key);
+      return [key, texts.every(obj => typographyValue(obj, key) === first) ? first : null];
+    }));
+    return { hasSlide: !!slide, count, locked, units, textCount, textToggleStates, textChoiceStates, textTypography, grouped: items.some(o => o.group), moves: {
       up: indices.some(i => i < length - 1 && !selectedIndices.has(i + 1)),
       down: indices.some(i => i > 0 && !selectedIndices.has(i - 1)),
       top: Math.min(...indices) < length - count,
@@ -640,19 +655,26 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     changed();
   }
+  function applyTypography(key, value) {
+    const { choices, min, max } = typography[key];
+    if (choices ? !choices.includes(value) : !Number.isFinite(value) || value < min || value > max) return;
+    const targets = editableTextBatch().filter(obj => typographyValue(obj, key) !== value);
+    if (!targets.length) return;
+    finishTextEdit();
+    for (const obj of targets) {
+      if (value === '' || (key === 'letterSpacing' && value === 0)) delete obj[key];
+      else obj[key] = value;
+    }
+    changed();
+  }
   function formatText(key, value) {
     if (textToggles.includes(key)) return toggleTextFormat(key);
     if (Object.hasOwn(textChoices, key)) return applyTextChoice(key, value);
+    if (Object.hasOwn(typography, key)) return applyTypography(key, value);
     const obj = selectedText();
     if (!obj || gesture) return;
     finishTextEdit();
-    if (key === 'fontSize' && Number.isFinite(value) && value >= 8 && value <= 180) {
-      if ((obj.fontSize ?? 36) === value) return;
-      obj.fontSize = value;
-    } else if (key === 'fontFamily' && ['', 'sans', 'serif', 'kai', 'mono'].includes(value)) {
-      if ((obj.fontFamily || '') === value) return;
-      if (value) obj.fontFamily = value; else delete obj.fontFamily;
-    } else if (['color', 'fill', 'borderColor'].includes(key) && (value === '' || /^#[0-9a-f]{6}$/i.test(value))) {
+    if (['color', 'fill', 'borderColor'].includes(key) && (value === '' || /^#[0-9a-f]{6}$/i.test(value))) {
       if ((obj[key] || '') === value) return;
       if (value) obj[key] = value; else delete obj[key];
     } else if (key === 'borderStyle' && ['', 'solid', 'dashed', 'dotted'].includes(value)) {
@@ -667,12 +689,6 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     } else if (['padding', 'cornerRadius'].includes(key) && Number.isFinite(value) && value >= 0 && value <= 80) {
       if ((obj[key] ?? 0) === value) return;
       if (value) obj[key] = value; else delete obj[key];
-    } else if (key === 'lineHeight' && Number.isFinite(value) && value >= 1 && value <= 3) {
-      if ((obj.lineHeight ?? 1.2) === value) return;
-      obj.lineHeight = value;
-    } else if (key === 'letterSpacing' && Number.isFinite(value) && value >= -8 && value <= 40) {
-      if ((obj.letterSpacing ?? 0) === value) return;
-      if (value) obj.letterSpacing = value; else delete obj.letterSpacing;
     } else return;
     changed();
   }

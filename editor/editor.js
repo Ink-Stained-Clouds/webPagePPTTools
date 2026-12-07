@@ -1234,7 +1234,7 @@
     });
   });
   function updateRibbon() {
-    const { hasSlide, count, locked, moves, units, grouped, textCount, textToggleStates, textChoiceStates } = canvasEditor.ribbonState();
+    const { hasSlide, count, locked, moves, units, grouped, textCount, textToggleStates, textChoiceStates, textTypography } = canvasEditor.ribbonState();
     $('#ribbonGroup').disabled = locked || units < 2;
     $('#ribbonUngroup').disabled = locked || !grouped;
     const align = $('#ribbonAlign');
@@ -1252,18 +1252,16 @@
     });
     $('#ribbonTextBrushHint').textContent = brushMode === 'continuous' ? '可选多个目标 · Esc 结束'
       : brushMode ? '选目标文本框 · Esc 取消' : '';
-    const fontSize = $('#ribbonFontSize');
-    fontSize.disabled = !text;
-    fontSize.value = text ? (text.fontSize ?? 36) : '';
     const family = $('#ribbonFontFamily');
-    family.disabled = !text;
-    family.value = ['sans', 'serif', 'kai', 'mono'].includes(text?.fontFamily) ? text.fontFamily : '';
-    const line = $('#ribbonLineHeight');
-    line.disabled = !text;
-    line.value = text ? (text.lineHeight ?? 1.2) : '';
-    const spacing = $('#ribbonLetterSpacing');
-    spacing.disabled = !text;
-    spacing.value = text ? (text.letterSpacing ?? 0) : '';
+    family.disabled = quickStyle.disabled;
+    family.value = !locked && textTypography.fontFamily === null ? 'mixed' : (!locked ? textTypography.fontFamily ?? '' : '');
+    for (const [id, key] of [['ribbonFontSize', 'fontSize'], ['ribbonLineHeight', 'lineHeight'], ['ribbonLetterSpacing', 'letterSpacing']]) {
+      const input = document.getElementById(id);
+      const value = locked ? undefined : textTypography[key];
+      input.disabled = quickStyle.disabled;
+      input.value = value ?? '';
+      input.placeholder = value === null ? '混合' : '';
+    }
     const padding = $('#ribbonTextPadding');
     padding.disabled = !text;
     padding.value = text ? (text.padding ?? 0) : '';
@@ -1301,7 +1299,7 @@
     fillToggle.title = text?.fill ? '移除文本框填充色' : '应用当前色块作为填充色';
     const textHint = $('#ribbonTextHint');
     textHint.hidden = !!text;
-    textHint.textContent = count > 1 && !quickStyle.disabled ? '字号、颜色等需单选文本框' : '请选中未锁定的文本框';
+    textHint.textContent = count > 1 && !quickStyle.disabled ? '颜色、边框等需单选文本框' : '请选中未锁定的文本框';
     $$('[data-text-style]').forEach(button => {
       button.disabled = quickStyle.disabled;
       button.setAttribute('aria-pressed', locked ? 'false' : textToggleStates[button.dataset.textStyle]);
