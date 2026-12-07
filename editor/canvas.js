@@ -545,12 +545,15 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     host.classList.remove('is-format-brushing');
     return true;
   }
-  function toggleTextBrush() {
-    if (!clearTextBrush()) {
+  function toggleTextBrush(mode) {
+    if (textBrush?.mode === mode) clearTextBrush();
+    else if (textBrush) textBrush.mode = mode;
+    else {
       const obj = selectedText();
       if (!obj || gesture) return;
       finishTextEdit();
-      textBrush = Object.fromEntries(textFormatKeys.filter(key => Object.hasOwn(obj, key)).map(key => [key, obj[key]]));
+      const format = Object.fromEntries(textFormatKeys.filter(key => Object.hasOwn(obj, key)).map(key => [key, obj[key]]));
+      textBrush = { mode, format };
       host.classList.add('is-format-brushing');
     }
     rebuildPanel();
@@ -558,14 +561,15 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   function applyTextBrush(slide, index) {
     const obj = slide.objects?.[index];
     if (!textBrush || obj?.type !== 'text' || lockedIndices(slide).has(index)) return;
+    const { mode, format } = textBrush;
     let modified = false;
     for (const key of textFormatKeys) {
-      const has = Object.hasOwn(textBrush, key);
-      if (has === Object.hasOwn(obj, key) && Object.is(obj[key], textBrush[key])) continue;
-      if (has) obj[key] = textBrush[key]; else delete obj[key];
+      const has = Object.hasOwn(format, key);
+      if (has === Object.hasOwn(obj, key) && Object.is(obj[key], format[key])) continue;
+      if (has) obj[key] = format[key]; else delete obj[key];
       modified = true;
     }
-    clearTextBrush();
+    if (mode === 'single') clearTextBrush();
     choose(slide, index);
     if (modified) changed(); else rebuildPanel();
   }
@@ -921,7 +925,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     return true;
   }
   return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices,
-    toggleTextBrush, clearTextBrush, isTextBrushing: () => !!textBrush,
+    toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode,
     insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };

@@ -1242,11 +1242,13 @@
     align.querySelectorAll('option[value$=":space"]').forEach(option => { option.disabled = units < 3; });
     $('#ribbonAlignStatus').textContent = '';
     const text = canvasEditor.selectedText();
-    const brushing = canvasEditor.isTextBrushing();
-    const brush = $('#ribbonTextBrush');
-    brush.disabled = !text && !brushing;
-    brush.setAttribute('aria-pressed', String(brushing));
-    $('#ribbonTextBrushHint').textContent = brushing ? '选目标文本框 · Esc 取消' : '';
+    const brushMode = canvasEditor.textBrushMode();
+    $$('[data-brush-mode]').forEach(button => {
+      button.disabled = !text && !brushMode;
+      button.setAttribute('aria-pressed', String(brushMode === button.dataset.brushMode));
+    });
+    $('#ribbonTextBrushHint').textContent = brushMode === 'continuous' ? '可选多个目标 · Esc 结束'
+      : brushMode ? '选目标文本框 · Esc 取消' : '';
     const fontSize = $('#ribbonFontSize');
     fontSize.disabled = !text;
     fontSize.value = text ? (text.fontSize ?? 36) : '';
@@ -1334,7 +1336,7 @@
     input.value = '';
     $('#ribbonAlignStatus').textContent = canvasEditor.alignObjects(axis, mode) === false ? '空间不足，请拉开最外侧对象。' : '';
   });
-  $('#ribbonTextBrush').addEventListener('click', canvasEditor.toggleTextBrush);
+  $$('[data-brush-mode]').forEach(button => button.addEventListener('click', () => canvasEditor.toggleTextBrush(button.dataset.brushMode)));
   $$('[data-text-style]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText(button.dataset.textStyle)));
   $$('[data-text-align]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText('align', button.dataset.textAlign)));
   $$('[data-text-vertical]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText('verticalAlign', button.dataset.textVertical)));

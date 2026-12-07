@@ -17,9 +17,11 @@ const { readHTML } = require('../editor/portable');
     const rect = { type: 'rect', x: 68, y: 45, w: 15, h: 24, fill: '#444455' };
     // The locked box overlaps part of the target: aiming at it must not paint through it.
     const locked = { ...target, text: '保持锁定', x: 10, y: 45, w: 15, h: 17, rotation: 0, locked: true };
+    const first = { type: 'text', text: '连续目标一', x: 15, y: 60, w: 40, h: 23 };
+    const second = { ...first, text: '连续目标二', x: 64, y: 12, w: 32 };
     const project = { slides: [
-      { type: 'canvas', title: '源页', objects: [source] },
-      { type: 'section', title: '目标页', objects: [{ ...target, bold: true, color: '#ffffff' }, rect, locked] },
+      { type: 'canvas', title: '源页', objects: [source, first] },
+      { type: 'section', title: '目标页', objects: [{ ...target, bold: true, color: '#ffffff' }, rect, locked, second] },
     ] };
     await page.locator('#importFile').setInputFiles({ name: 'brush.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
     const active = page.locator('.sk-slide.is-active');
@@ -65,14 +67,45 @@ const { readHTML } = require('../editor/portable');
     assert.equal(await object(0).evaluate(n => n.style.fontWeight), '700');
     await page.locator('#btnRedo').click();
     assert.equal(await object(0).locator('ul li').textContent(), target.text);
+    const continuous = page.getByRole('button', { name: '连续刷', exact: true });
+    const continuousPressed = () => continuous.getAttribute('aria-pressed');
+    await thumb(0).click();
+    await object(0).click();
+    await brush.click();
+    await continuous.click();
+    assert.equal(await pressed(), 'false');
+    assert.equal(await continuousPressed(), 'true');
+    await object(1).click();
+    assert.equal(await object(1).locator('ul li').textContent(), first.text);
+    assert.equal(await continuousPressed(), 'true');
+    await object(1).click(); // Applying the same format again must not take a history step.
+    await thumb(1).click();
+    await object(2).click();
+    await object(3).click();
+    assert.equal(await object(3).locator('ul li').textContent(), second.text);
+    assert.equal(await continuousPressed(), 'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await continuousPressed(), 'false');
+    await page.locator('#btnUndo').click();
+    await thumb(1).click();
+    assert.equal(await object(3).locator('ul').count(), 0);
+    await thumb(0).click();
+    assert.equal(await object(1).locator('ul li').textContent(), first.text);
+    await page.locator('#btnUndo').click();
+    await thumb(0).click();
+    assert.equal(await object(1).locator('ul').count(), 0);
+    await page.locator('#btnRedo').click();
+    await page.locator('#btnRedo').click();
+    await thumb(1).click();
+    assert.equal(await object(3).locator('ul li').textContent(), second.text);
     const download = page.waitForEvent('download');
     await page.locator('#btnExportHTML').click();
     const chunks = [];
     for await (const chunk of await (await download).createReadStream()) chunks.push(chunk);
     const html = Buffer.concat(chunks).toString();
     const exported = readHTML(html);
-    assert.deepEqual(exported.slides[0].objects, [source]);
-    assert.deepEqual(exported.slides[1].objects, [{ ...target, ...format }, rect, locked]);
+    assert.deepEqual(exported.slides[0].objects, [source, { ...first, ...format }]);
+    assert.deepEqual(exported.slides[1].objects, [{ ...target, ...format }, rect, locked, { ...second, ...format }]);
     await page.setContent(html);
     await page.keyboard.press('ArrowRight');
     await active.getByText('目标页', { exact: true }).waitFor();
