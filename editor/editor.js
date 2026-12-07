@@ -1258,6 +1258,9 @@
     const line = $('#ribbonLineHeight');
     line.disabled = !text;
     line.value = text ? (text.lineHeight ?? 1.2) : '';
+    const spacing = $('#ribbonLetterSpacing');
+    spacing.disabled = !text;
+    spacing.value = text ? (text.letterSpacing ?? 0) : '';
     const padding = $('#ribbonTextPadding');
     padding.disabled = !text;
     padding.value = text ? (text.padding ?? 0) : '';
@@ -1345,7 +1348,7 @@
     canvasEditor.formatText('listStyle', canvasEditor.selectedText()?.listStyle === mode ? '' : mode);
   }));
   for (const [id, key] of [
-    ['ribbonFontSize', 'fontSize'], ['ribbonLineHeight', 'lineHeight'],
+    ['ribbonFontSize', 'fontSize'], ['ribbonLineHeight', 'lineHeight'], ['ribbonLetterSpacing', 'letterSpacing'],
     ['ribbonTextPadding', 'padding'], ['ribbonTextBorderWidth', 'borderWidth'],
   ]) {
     const input = document.getElementById(id);

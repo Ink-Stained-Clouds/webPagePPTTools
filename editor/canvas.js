@@ -4,8 +4,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   let selectedSlide, selected = -1, gesture;
   let selectedIndices = new Set();
   let textBrush;
-  const textFormatKeys = ['fontSize', 'fontFamily', 'bold', 'italic', 'underline', 'align', 'verticalAlign',
-    'lineHeight', 'color', 'listStyle', 'fill', 'padding', 'borderStyle', 'borderWidth', 'borderColor'];
+  const textToggles = ['bold', 'italic', 'underline', 'strikethrough'];
+  const textFormatKeys = ['fontSize', 'fontFamily', ...textToggles, 'align', 'verticalAlign',
+    'lineHeight', 'letterSpacing', 'color', 'listStyle', 'fill', 'padding', 'borderStyle', 'borderWidth', 'borderColor'];
   function choose(slide, index, toggle = false) {
     const objects = slide.objects || [];
     const group = objects[index]?.group;
@@ -577,7 +578,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const obj = selectedText();
     if (!obj || gesture) return;
     finishTextEdit();
-    if (['bold', 'italic', 'underline'].includes(key)) {
+    if (textToggles.includes(key)) {
       if (obj[key]) delete obj[key]; else obj[key] = true;
     } else if (key === 'align' && ['left', 'center', 'right'].includes(value)) {
       if ((obj.align || 'left') === value) return;
@@ -609,6 +610,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     } else if (key === 'lineHeight' && Number.isFinite(value) && value >= 1 && value <= 3) {
       if ((obj.lineHeight ?? 1.2) === value) return;
       obj.lineHeight = value;
+    } else if (key === 'letterSpacing' && Number.isFinite(value) && value >= -8 && value <= 40) {
+      if ((obj.letterSpacing ?? 0) === value) return;
+      if (value) obj.letterSpacing = value; else delete obj.letterSpacing;
     } else return;
     changed();
   }

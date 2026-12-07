@@ -123,6 +123,7 @@
             <button class="ed-btn ribbon-format" type="button" data-text-style="bold" aria-label="粗体" aria-pressed="false"><b>B</b></button>
             <button class="ed-btn ribbon-format" type="button" data-text-style="italic" aria-label="斜体" aria-pressed="false"><i>I</i></button>
             <button class="ed-btn ribbon-format" type="button" data-text-style="underline" aria-label="下划线" aria-pressed="false"><u>U</u></button>
+            <button class="ed-btn ribbon-format" type="button" data-text-style="strikethrough" aria-label="删除线" title="删除线" aria-pressed="false"><s>S</s></button>
           </div>
           <div class="ribbon-group" role="group" aria-label="文字对齐">
             <button class="ed-btn ribbon-format" type="button" data-text-align="left" aria-pressed="false">左对齐</button>
@@ -134,10 +135,11 @@
             <button class="ed-btn ribbon-format" type="button" data-text-vertical="middle" aria-pressed="false">垂直居中</button>
             <button class="ed-btn ribbon-format" type="button" data-text-vertical="bottom" aria-pressed="false">靠下</button>
           </div>
-          <div class="ribbon-group" role="group" aria-label="字色与行距">
+          <div class="ribbon-group" role="group" aria-label="字色与间距">
             <input type="color" class="sk-input ribbon-text-color" id="ribbonTextColor" aria-label="文字颜色">
             <button class="ed-btn" type="button" id="ribbonResetTextColor" title="恢复主题文字颜色">默认色</button>
             <input type="number" class="sk-input ribbon-font-size" id="ribbonLineHeight" aria-label="文字行距" title="行高倍数" min="1" max="3" step="0.1">
+            <input type="number" class="sk-input ribbon-font-size" id="ribbonLetterSpacing" aria-label="文字字间距" title="字间距（设计像素，-8 至 40）" min="-8" max="40" step="any">
           </div>
           <div class="ribbon-group" role="group" aria-label="列表">
             <button class="ed-btn ribbon-format" type="button" data-text-list="bullet" aria-pressed="false">项目符号</button>

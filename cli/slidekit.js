@@ -31,7 +31,7 @@ const LAYOUTS = {
   gallery: '图片/视频：{items:[{src,cap,type,poster}]}',
   table: '数据表：{columns:[..], rows:[[..],..]}',
   thankyou: '谢幕：{cn,en,tagline}',
-  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶。text: text/fontSize/fontFamily/lineHeight/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/listStyle（bullet|number）；image: src/alt；rect/ellipse: fill',
+  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶。text: text/fontSize/fontFamily/lineHeight/letterSpacing（-8 至 40 设计像素）/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/strikethrough/listStyle（bullet|number）；image: src/alt；rect/ellipse: fill',
   custom: '自定义 HTML：{html:"<div>..</div>"}',
 };
 
@@ -123,13 +123,14 @@ function validateConfig(config) {
         }
       }
       if (obj.type === 'text') {
-        for (const key of ['italic', 'underline']) {
+        for (const key of ['italic', 'underline', 'strikethrough']) {
           if (obj[key] != null && typeof obj[key] !== 'boolean') err(`${loc}.${key}`, '应为布尔值');
         }
         if (obj.fontFamily != null && !['sans', 'serif', 'kai', 'mono'].includes(obj.fontFamily)) err(`${loc}.fontFamily`, '应为 sans、serif、kai 或 mono');
         if (obj.verticalAlign != null && !['top', 'middle', 'bottom'].includes(obj.verticalAlign)) err(`${loc}.verticalAlign`, '应为 top、middle 或 bottom');
         if (obj.listStyle != null && !['bullet', 'number'].includes(obj.listStyle)) err(`${loc}.listStyle`, '应为 bullet 或 number');
         if (obj.lineHeight != null && (!Number.isFinite(obj.lineHeight) || obj.lineHeight < 1 || obj.lineHeight > 3)) err(`${loc}.lineHeight`, '应为 1–3 的行高倍数');
+        if (obj.letterSpacing != null && (!Number.isFinite(obj.letterSpacing) || obj.letterSpacing < -8 || obj.letterSpacing > 40)) err(`${loc}.letterSpacing`, '应为 -8 至 40 之间的数值');
         if (obj.fill != null && (typeof obj.fill !== 'string' || !obj.fill.trim())) err(`${loc}.fill`, '应为非空的 CSS 颜色字符串');
         if (obj.padding != null && (!Number.isFinite(obj.padding) || obj.padding < 0 || obj.padding > 80)) err(`${loc}.padding`, '应为 0–80 之间的数值');
         if (obj.borderStyle != null && !['solid', 'dashed', 'dotted'].includes(obj.borderStyle)) err(`${loc}.borderStyle`, '应为 solid、dashed 或 dotted');

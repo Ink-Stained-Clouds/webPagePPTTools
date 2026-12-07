@@ -429,7 +429,13 @@
           if (obj.verticalAlign === 'bottom') box.style.alignContent = 'safe end';
           if (obj.bold) box.style.fontWeight = '700';
           if (obj.italic === true) box.style.fontStyle = 'italic';
-          if (obj.underline === true) box.style.textDecoration = 'underline';
+          const decorations = [];
+          if (obj.underline === true) decorations.push('underline');
+          if (obj.strikethrough === true) decorations.push('line-through');
+          if (decorations.length) box.style.textDecoration = decorations.join(' ');
+          if (Number.isFinite(obj.letterSpacing) && obj.letterSpacing !== 0) {
+            box.style.letterSpacing = `${clamp(obj.letterSpacing, -8, 40) / 10}cqw`;
+          }
           const font = {
             sans: '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif',
             serif: 'SimSun, "Songti SC", "Noto Serif CJK SC", serif',
