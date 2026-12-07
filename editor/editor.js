@@ -1234,7 +1234,7 @@
     });
   });
   function updateRibbon() {
-    const { hasSlide, count, locked, moves, units, grouped, textCount, textToggleStates, textChoiceStates, textTypography } = canvasEditor.ribbonState();
+    const { hasSlide, count, locked, moves, units, grouped, textCount, textToggleStates, textChoiceStates, textFieldValues } = canvasEditor.ribbonState();
     $('#ribbonGroup').disabled = locked || units < 2;
     $('#ribbonUngroup').disabled = locked || !grouped;
     const align = $('#ribbonAlign');
@@ -1252,25 +1252,22 @@
     });
     $('#ribbonTextBrushHint').textContent = brushMode === 'continuous' ? '可选多个目标 · Esc 结束'
       : brushMode ? '选目标文本框 · Esc 取消' : '';
-    const family = $('#ribbonFontFamily');
-    family.disabled = quickStyle.disabled;
-    family.value = !locked && textTypography.fontFamily === null ? 'mixed' : (!locked ? textTypography.fontFamily ?? '' : '');
-    for (const [id, key] of [['ribbonFontSize', 'fontSize'], ['ribbonLineHeight', 'lineHeight'], ['ribbonLetterSpacing', 'letterSpacing']]) {
+    for (const [id, key] of [['ribbonFontFamily', 'fontFamily'], ['ribbonTextBoxShadow', 'boxShadow']]) {
+      const select = document.getElementById(id);
+      const value = locked ? undefined : textFieldValues[key];
+      select.disabled = quickStyle.disabled;
+      select.value = value === null ? 'mixed' : (value ?? '');
+    }
+    for (const [id, key] of [
+      ['ribbonFontSize', 'fontSize'], ['ribbonLineHeight', 'lineHeight'], ['ribbonLetterSpacing', 'letterSpacing'],
+      ['ribbonTextPadding', 'padding'], ['ribbonTextCornerRadius', 'cornerRadius'],
+    ]) {
       const input = document.getElementById(id);
-      const value = locked ? undefined : textTypography[key];
+      const value = locked ? undefined : textFieldValues[key];
       input.disabled = quickStyle.disabled;
       input.value = value ?? '';
       input.placeholder = value === null ? '混合' : '';
     }
-    const padding = $('#ribbonTextPadding');
-    padding.disabled = !text;
-    padding.value = text ? (text.padding ?? 0) : '';
-    const radius = $('#ribbonTextCornerRadius');
-    radius.disabled = !text;
-    radius.value = text ? (text.cornerRadius ?? 0) : '';
-    const shadow = $('#ribbonTextBoxShadow');
-    shadow.disabled = !text;
-    shadow.value = ['soft', 'strong'].includes(text?.boxShadow) ? text.boxShadow : '';
     const borderStyle = $('#ribbonTextBorderStyle');
     const hasBorder = ['solid', 'dashed', 'dotted'].includes(text?.borderStyle);
     borderStyle.disabled = !text;
