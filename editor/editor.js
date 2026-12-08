@@ -1234,7 +1234,7 @@
     });
   });
   function updateRibbon() {
-    const { hasSlide, count, locked, moves, units, grouped, textCount, textToggleStates, textChoiceStates, textFieldValues, textIndex, borderedIndex } = canvasEditor.ribbonState();
+    const { hasSlide, count, locked, moves, units, grouped, textCount, textToggleStates, textChoiceStates, textFieldValues, textIndex, borderedIndex, hasTextFormatting } = canvasEditor.ribbonState();
     $('#ribbonGroup').disabled = locked || units < 2;
     $('#ribbonUngroup').disabled = locked || !grouped;
     const align = $('#ribbonAlign');
@@ -1245,6 +1245,7 @@
     const brushMode = canvasEditor.textBrushMode();
     const quickStyle = $('#ribbonTextQuickStyle');
     quickStyle.disabled = !textCount || locked || !!brushMode;
+    $('#ribbonClearTextFormatting').disabled = quickStyle.disabled || !hasTextFormatting;
     $('#ribbonTextQuickStyleHint').textContent = count > 1 && !quickStyle.disabled ? `${textCount} 个文本框` : '';
     $$('[data-brush-mode]').forEach(button => {
       button.disabled = !text && !brushMode;
@@ -1357,6 +1358,7 @@
     input.value = '';
     canvasEditor.applyTextStyle(style);
   });
+  $('#ribbonClearTextFormatting').addEventListener('click', canvasEditor.clearTextFormatting);
   $$('[data-brush-mode]').forEach(button => button.addEventListener('click', () => canvasEditor.toggleTextBrush(button.dataset.brushMode)));
   $$('[data-text-style]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText(button.dataset.textStyle)));
   $$('[data-text-align]').forEach(button => button.addEventListener('click', () => canvasEditor.formatText('align', button.dataset.textAlign)));

@@ -231,11 +231,36 @@ const { readHTML } = require('../editor/portable');
     await selectByIndex('4');
     assert.equal(await textColor.isDisabled(), true);
     assert.equal(await fillColor.isDisabled(), true);
-    const download = page.waitForEvent('download');
-    await page.locator('#btnExportHTML').click();
-    const chunks = [];
-    for await (const chunk of await (await download).createReadStream()) chunks.push(chunk);
-    const html = Buffer.concat(chunks).toString();
+    const clear = page.getByRole('button', { name: '清除全部格式', exact: true });
+    assert.equal(await clear.isDisabled(), true);
+    await selectBatch();
+    assert.equal(await clear.isEnabled(), true);
+    await clear.click();
+    assert.equal(await clear.isDisabled(), true);
+    assert.deepEqual(await fills(), ['', '']);
+    assert.deepEqual(await weights(), ['', '']);
+    for (const [i, content] of [[0, a.text], [1, b.text]]) {
+      assert.equal(await object(i).locator('ul,ol').count(), 0);
+      assert.equal(await object(i).textContent(), content);
+      assert.equal(await object(i).evaluate(n => n.style.fontSize), '3.6cqw');
+    }
+    await page.locator('#btnUndo').click();
+    assert.deepEqual(await fills(), ['rgb(230, 243, 255)', 'rgb(230, 243, 255)']);
+    assert.equal(await object(1).locator('ol li').textContent(), b.text);
+    await page.locator('#btnRedo').click();
+    assert.deepEqual(await fills(), ['', '']);
+    async function exportHTML() {
+      const download = page.waitForEvent('download');
+      await page.locator('#btnExportHTML').click();
+      const chunks = [];
+      for await (const chunk of await (await download).createReadStream()) chunks.push(chunk);
+      return Buffer.concat(chunks).toString();
+    }
+    const bare = ({ type, text, x, y, w, h }) => ({ type, text, x, y, w, h });
+    const cleared = readHTML(await exportHTML());
+    assert.deepEqual(cleared.slides[0].objects, [bare(a), { ...bare(b), effects: b.effects }, shape, locked, lockedMate, lockedShape]);
+    await page.locator('#btnUndo').click();
+    const html = await exportHTML();
     const { borderStyle, letterSpacing, ...withoutAppearance } = a;
     const accent = { color: '#12314b', fill: '#e6f3ff', padding: 30, boxShadow: 'strong', borderStyle: 'dotted', borderWidth: 10, borderColor: '#227755' };
     const glyphs = { bold: true, italic: true, underline: true, strikethrough: true, align: 'center', verticalAlign: 'bottom', listStyle: 'number' };

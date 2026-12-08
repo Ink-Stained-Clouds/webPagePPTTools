@@ -558,7 +558,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }));
     const textIndex = indices.find(i => isText(slide.objects[i]));
     const borderedIndex = indices.find(i => isText(slide.objects[i]) && hasTextBorder(slide.objects[i]));
-    return { hasSlide: !!slide, count, locked, units, textCount, textToggleStates, textChoiceStates, textFieldValues, textIndex, borderedIndex, grouped: items.some(o => o.group), moves: {
+    const hasTextFormatting = texts.some(obj => textFormatKeys.some(key => Object.hasOwn(obj, key)));
+    return { hasSlide: !!slide, count, locked, units, textCount, textToggleStates, textChoiceStates, textFieldValues, textIndex, borderedIndex, hasTextFormatting, grouped: items.some(o => o.group), moves: {
       up: indices.some(i => i < length - 1 && !selectedIndices.has(i + 1)),
       down: indices.some(i => i > 0 && !selectedIndices.has(i - 1)),
       top: Math.min(...indices) < length - count,
@@ -633,13 +634,18 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     return selectedObjects(slide.objects || []).filter(isText);
   }
   function applyTextStyle(style) {
-    if (!Object.hasOwn(textStyles, style)) return;
+    if (Object.hasOwn(textStyles, style)) applyTextFormatBatch(textAppearanceKeys, textStyles[style]);
+  }
+  function clearTextFormatting() {
+    applyTextFormatBatch(textFormatKeys, {});
+  }
+  function applyTextFormatBatch(keys, format) {
     const texts = editableTextBatch();
     if (!texts.length) return;
     finishTextEdit();
     let modified = false;
     for (const obj of texts) {
-      if (replaceTextFormat(obj, textAppearanceKeys, textStyles[style])) modified = true;
+      if (replaceTextFormat(obj, keys, format)) modified = true;
     }
     if (modified) changed();
   }
@@ -1001,7 +1007,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     return true;
   }
   return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices,
-    toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, applyTextStyle,
+    toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, applyTextStyle, clearTextFormatting,
     insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };
