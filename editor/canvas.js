@@ -20,6 +20,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     borderStyle: { fallback: '', choices: ['', 'solid', 'dashed', 'dotted'] },
     borderWidth: { fallback: 8, min: 1, max: 32 },
     borderColor: { fallback: '', color: true },
+    color: { fallback: '', color: true },
+    fill: { fallback: '', color: true },
   };
   const hasTextBorder = obj => !!textFieldValue(obj, 'borderStyle');
   const borderDetail = key => key === 'borderWidth' || key === 'borderColor';
@@ -554,8 +556,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const first = textFieldValue(candidates[0], key);
       return [key, candidates.every(obj => textFieldValue(obj, key) === first) ? first : null];
     }));
+    const textIndex = indices.find(i => isText(slide.objects[i]));
     const borderedIndex = indices.find(i => isText(slide.objects[i]) && hasTextBorder(slide.objects[i]));
-    return { hasSlide: !!slide, count, locked, units, textCount, textToggleStates, textChoiceStates, textFieldValues, borderedIndex, grouped: items.some(o => o.group), moves: {
+    return { hasSlide: !!slide, count, locked, units, textCount, textToggleStates, textChoiceStates, textFieldValues, textIndex, borderedIndex, grouped: items.some(o => o.group), moves: {
       up: indices.some(i => i < length - 1 && !selectedIndices.has(i + 1)),
       down: indices.some(i => i > 0 && !selectedIndices.has(i - 1)),
       top: Math.min(...indices) < length - count,
@@ -684,13 +687,6 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (textToggles.includes(key)) return toggleTextFormat(key);
     if (Object.hasOwn(textChoices, key)) return applyTextChoice(key, value);
     if (Object.hasOwn(textFields, key)) return applyTextField(key, value);
-    const obj = selectedText();
-    if (!obj || gesture) return;
-    finishTextEdit();
-    if (!['color', 'fill'].includes(key) || (value !== '' && !/^#[0-9a-f]{6}$/i.test(value))) return;
-    if ((obj[key] || '') === value) return;
-    if (value) obj[key] = value; else delete obj[key];
-    changed();
   }
   function openLayers() { layersOpen = true; }
   function toggleLock() {

@@ -1234,7 +1234,7 @@
     });
   });
   function updateRibbon() {
-    const { hasSlide, count, locked, moves, units, grouped, textCount, textToggleStates, textChoiceStates, textFieldValues, borderedIndex } = canvasEditor.ribbonState();
+    const { hasSlide, count, locked, moves, units, grouped, textCount, textToggleStates, textChoiceStates, textFieldValues, textIndex, borderedIndex } = canvasEditor.ribbonState();
     $('#ribbonGroup').disabled = locked || units < 2;
     $('#ribbonUngroup').disabled = locked || !grouped;
     const align = $('#ribbonAlign');
@@ -1268,38 +1268,37 @@
       input.value = value ?? '';
       input.placeholder = value === null ? '混合' : '';
     }
-    const borderColor = textFieldValues.borderColor;
-    const borderColorDisabled = quickStyle.disabled || borderColor === undefined;
-    const borderPicker = $('#ribbonTextBorderColor');
-    borderPicker.disabled = borderColorDisabled;
-    $('#ribbonResetTextBorderColor').disabled = borderColorDisabled || borderColor === '';
-    $('#ribbonTextBorderColorHint').textContent = !borderColorDisabled && borderColor === null ? '颜色混合' : '';
-    const index = text ? state.config.slides[state.selected].objects.indexOf(text) : -1;
-    const node = index >= 0 && $(`#skEditorPreview .is-active .sk-object-text[data-object="${index}"]`);
-    const style = node && getComputedStyle(node);
-    const borderedNode = !borderColorDisabled && borderColor !== null && $(`#skEditorPreview .is-active .sk-object-text[data-object="${borderedIndex}"]`);
-    const borderSwatch = borderedNode ? getComputedStyle(borderedNode).borderTopColor
-      : borderColor === null ? '#000000' : borderColor || getComputedStyle(document.documentElement).getPropertyValue('--sk-fg').trim();
-    $('#ribbonApplyTextBorderColor').hidden = borderColorDisabled || borderColor !== null;
-    for (const [id, value, fallback] of [
-      ['ribbonTextColor', style?.color, '#000000'],
-      ['ribbonTextFill', text?.fill && style?.backgroundColor, '#ffffff'],
-      ['ribbonTextBorderColor', !borderColorDisabled && borderSwatch, '#000000'],
+    const objectStyle = index => {
+      const node = index === undefined ? null : $(`#skEditorPreview .is-active .sk-object-text[data-object="${index}"]`);
+      return node && getComputedStyle(node);
+    };
+    const style = !quickStyle.disabled && objectStyle(textIndex);
+    const borderStyleComputed = !quickStyle.disabled && objectStyle(borderedIndex);
+    for (const [suffix, key, computed, fallback] of [
+      ['Color', 'color', style?.color, '#000000'],
+      ['Fill', 'fill', textFieldValues.fill && style?.backgroundColor, '#ffffff'],
+      ['BorderColor', 'borderColor', borderStyleComputed?.borderTopColor, '#000000'],
     ]) {
-      const picker = document.getElementById(id);
+      const current = textFieldValues[key];
+      const picker = $(`#ribbonText${suffix}`);
+      picker.disabled = quickStyle.disabled || current === undefined;
+      const mixed = !picker.disabled && current === null;
+      const value = picker.disabled || mixed ? '' : computed || current;
       const rgb = value && /^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/.exec(value);
       picker.value = /^#[0-9a-f]{6}$/i.test(value) ? value
         : rgb ? '#' + rgb.slice(1, 4).map(channel => Number(channel).toString(16).padStart(2, '0')).join('') : fallback;
-      if (id !== 'ribbonTextBorderColor') picker.disabled = !text;
+      $(`#ribbonApplyText${suffix}`).hidden = !mixed;
+      $(`#ribbonText${suffix}Hint`).textContent = mixed ? '颜色混合' : '';
+      if (key !== 'fill') $(`#ribbonResetText${suffix}`).disabled = picker.disabled || current === '';
     }
-    $('#ribbonResetTextColor').disabled = !text?.color;
     const fillToggle = $('#ribbonToggleTextFill');
-    fillToggle.disabled = !text;
-    fillToggle.textContent = text?.fill ? '无填充' : '应用填充';
-    fillToggle.title = text?.fill ? '移除文本框填充色' : '应用当前色块作为填充色';
+    const clearFill = textFieldValues.fill !== '' && textFieldValues.fill !== undefined;
+    fillToggle.disabled = quickStyle.disabled;
+    fillToggle.dataset.clear = String(clearFill);
+    fillToggle.textContent = clearFill ? '无填充' : '应用填充';
+    fillToggle.title = clearFill ? '移除文本框填充色' : '应用当前色块作为填充色';
     const textHint = $('#ribbonTextHint');
-    textHint.hidden = !!text;
-    textHint.textContent = count > 1 && !quickStyle.disabled ? '文字颜色与填充需单选文本框' : '请选中未锁定的文本框';
+    textHint.hidden = !!text || !quickStyle.disabled || !!brushMode;
     $$('[data-text-style]').forEach(button => {
       button.disabled = quickStyle.disabled;
       button.setAttribute('aria-pressed', locked ? 'false' : textToggleStates[button.dataset.textStyle]);
@@ -1377,13 +1376,15 @@
     });
   }
   $('#ribbonFontFamily').addEventListener('change', e => canvasEditor.formatText('fontFamily', e.currentTarget.value));
-  $('#ribbonTextColor').addEventListener('change', e => canvasEditor.formatText('color', e.currentTarget.value));
+  for (const [suffix, key] of [['Color', 'color'], ['Fill', 'fill'], ['BorderColor', 'borderColor']]) {
+    const picker = $(`#ribbonText${suffix}`);
+    const apply = () => canvasEditor.formatText(key, picker.value);
+    picker.addEventListener('change', apply);
+    $(`#ribbonApplyText${suffix}`).addEventListener('click', apply);
+  }
   $('#ribbonResetTextColor').addEventListener('click', () => canvasEditor.formatText('color', ''));
-  $('#ribbonTextFill').addEventListener('change', e => canvasEditor.formatText('fill', e.currentTarget.value));
-  $('#ribbonToggleTextFill').addEventListener('click', () => canvasEditor.formatText('fill', canvasEditor.selectedText()?.fill ? '' : $('#ribbonTextFill').value));
+  $('#ribbonToggleTextFill').addEventListener('click', e => canvasEditor.formatText('fill', e.currentTarget.dataset.clear === 'true' ? '' : $('#ribbonTextFill').value));
   $('#ribbonTextBorderStyle').addEventListener('change', e => canvasEditor.formatText('borderStyle', e.currentTarget.value));
-  $('#ribbonTextBorderColor').addEventListener('change', e => canvasEditor.formatText('borderColor', e.currentTarget.value));
-  $('#ribbonApplyTextBorderColor').addEventListener('click', () => canvasEditor.formatText('borderColor', $('#ribbonTextBorderColor').value));
   $('#ribbonResetTextBorderColor').addEventListener('click', () => canvasEditor.formatText('borderColor', ''));
   $('#ribbonTextBoxShadow').addEventListener('change', e => canvasEditor.formatText('boxShadow', e.currentTarget.value));
   $('#ribbonTimeline').addEventListener('click', () => $('#btnTimeline').click());

@@ -149,6 +149,8 @@
           <div class="ribbon-group" role="group" aria-label="字色与间距">
             <input type="color" class="sk-input ribbon-text-color" id="ribbonTextColor" aria-label="文字颜色">
             <button class="ed-btn" type="button" id="ribbonResetTextColor" title="恢复主题文字颜色">默认色</button>
+            <button class="ed-btn" type="button" id="ribbonApplyTextColor" hidden>统一文字颜色</button>
+            <span id="ribbonTextColorHint" class="ribbon-status" role="status"></span>
             <input type="number" class="sk-input ribbon-font-size" id="ribbonLineHeight" aria-label="文字行距" title="行高倍数" min="1" max="3" step="0.1">
             <input type="number" class="sk-input ribbon-font-size" id="ribbonLetterSpacing" aria-label="文字字间距" title="字间距（设计像素，-8 至 40）" min="-8" max="40" step="any">
           </div>
@@ -159,6 +161,8 @@
           <div class="ribbon-group" role="group" aria-label="填充与内边距">
             <input type="color" class="sk-input ribbon-text-color" id="ribbonTextFill" aria-label="文本框填充色" title="文本框填充色">
             <button class="ed-btn" type="button" id="ribbonToggleTextFill" title="应用当前色块作为填充色">应用填充</button>
+            <button class="ed-btn" type="button" id="ribbonApplyTextFill" hidden>统一填充色</button>
+            <span id="ribbonTextFillHint" class="ribbon-status" role="status"></span>
             <input type="number" class="sk-input ribbon-font-size" id="ribbonTextPadding" aria-label="文本框内边距" title="四边内边距（设计像素，0–80）" min="0" max="80" step="any">
           </div>
           <div class="ribbon-group" role="group" aria-label="边框">
