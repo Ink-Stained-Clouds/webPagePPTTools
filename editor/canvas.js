@@ -532,7 +532,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   }
 
   let layersOpen = false;
-  const layerQueries = new WeakMap();
+  const layerFilters = new WeakMap();
   function ribbonState() {
     const slide = selection();
     const count = selectedIndices.size;
@@ -782,9 +782,13 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     layers.addEventListener('toggle', () => { if (layers.isConnected) layersOpen = layers.open; });
     const summary = el('summary');
     layers.append(summary);
+    const filters = layerFilters.get(slide) || {};
     const search = el('input', 'sk-input layer-search');
-    Object.assign(search, { type: 'search', value: layerQueries.get(slide) || '', placeholder: '搜索名称、类型或内容' });
+    Object.assign(search, { type: 'search', value: filters.query || '', placeholder: '搜索名称、类型或内容' });
     search.setAttribute('aria-label', '搜索图层');
+    const lockFilter = selectInput(filters.lock || '', ['', 'locked', 'unlocked'], {
+      '': '全部图层', locked: '已锁定', unlocked: '未锁定',
+    }, updateSearch);
     const status = el('p', 'canvas-help');
     status.setAttribute('role', 'status');
     const list = el('div', 'layer-list');
@@ -797,10 +801,13 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     });
     const renderList = () => {
       const query = search.value.trim().toLowerCase();
+      const lockMode = lockFilter.value;
+      const filtered = !!(query || lockMode);
       list.replaceChildren();
       let shown = 0;
       for (let i = objects.length - 1; i >= 0; i--) {
         const obj = objects[i];
+        if (lockMode && (lockMode === 'locked') !== locked.has(i)) continue;
         if (query && ![layerName(obj), layerTitle(obj), obj.type, obj.text, obj.alt, obj.label]
           .some(value => typeof value === 'string' && value.toLowerCase().includes(query))) continue;
         shown++;
@@ -819,15 +826,15 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
         row.setAttribute('aria-pressed', String(selectedIndices.has(i)));
         list.append(row);
       }
-      summary.textContent = `图层 · ${query ? `${shown}/` : ''}${objects.length} 个对象`;
-      status.textContent = query ? (shown ? `匹配 ${shown} 个图层` : '没有匹配的图层。')
+      summary.textContent = `图层 · ${filtered ? `${shown}/` : ''}${objects.length} 个对象`;
+      status.textContent = filtered ? (shown ? `匹配 ${shown} 个图层` : '没有匹配的图层。')
         : objects.length ? '' : '本页还没有可编辑图层。';
       status.hidden = !status.textContent;
       clearSearch.disabled = !search.value;
     };
     function updateSearch() {
-      if (search.value) layerQueries.set(slide, search.value);
-      else layerQueries.delete(slide);
+      if (search.value || lockFilter.value) layerFilters.set(slide, { query: search.value, lock: lockFilter.value });
+      else layerFilters.delete(slide);
       renderList();
     }
     search.addEventListener('input', updateSearch);
@@ -859,7 +866,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     list.addEventListener('keydown', handleLayerKeys);
     const searchTools = el('div', 'layer-search-tools');
     searchTools.append(search, clearSearch);
-    layers.append(searchTools, status, list);
+    layers.append(searchTools, fieldRow('锁定状态', lockFilter), status, list);
     renderList();
     section.append(layers);
     if (selectedIndices.size) {
