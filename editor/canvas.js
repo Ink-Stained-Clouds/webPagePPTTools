@@ -810,7 +810,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
             choose(slide, i, (event.shiftKey || event.ctrlKey || event.metaKey) && !locked.has(i) && !selectionLocked(slide));
             rebuildPanel();
           }
-          host.ownerDocument.querySelector(`[data-layer-index="${i}"]`)?.focus({ preventScroll: true });
+          const result = host.ownerDocument.querySelector(`[data-layer-index="${i}"]`);
+          result?.focus({ preventScroll: true });
+          result?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         });
         row.classList.add('layer-row');
         row.dataset.layerIndex = i;
@@ -829,6 +831,32 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       renderList();
     }
     search.addEventListener('input', updateSearch);
+    function handleLayerKeys(event) {
+      if (event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const rows = [...list.querySelectorAll('.layer-row')];
+      const fromSearch = event.target === search;
+      const index = rows.indexOf(event.target);
+      if (!fromSearch && index < 0) return;
+      let next;
+      if (event.key === 'Escape') {
+        if (!fromSearch) next = search;
+        else if (search.value) {
+          search.value = '';
+          updateSearch();
+        } else return;
+      } else if (!rows.length) return;
+      else if (fromSearch && event.key === 'Enter') rows[0].click();
+      else if (event.key === 'ArrowDown') next = rows[Math.min(index + 1, rows.length - 1)];
+      else if (event.key === 'ArrowUp') next = fromSearch ? rows.at(-1) : rows[index - 1] || search;
+      else if (!fromSearch && event.key === 'Home') next = rows[0];
+      else if (!fromSearch && event.key === 'End') next = rows.at(-1);
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+      next?.focus();
+    }
+    search.addEventListener('keydown', handleLayerKeys);
+    list.addEventListener('keydown', handleLayerKeys);
     const searchTools = el('div', 'layer-search-tools');
     searchTools.append(search, clearSearch);
     layers.append(searchTools, status, list);
