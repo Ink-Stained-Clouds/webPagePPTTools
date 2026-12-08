@@ -532,6 +532,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   }
 
   let layersOpen = false;
+  const layerQueries = new WeakMap();
   function ribbonState() {
     const slide = selection();
     const count = selectedIndices.size;
@@ -779,27 +780,59 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const layers = el('details', 'canvas-layers');
     layers.open = layersOpen;
     layers.addEventListener('toggle', () => { if (layers.isConnected) layersOpen = layers.open; });
-    layers.append(el('summary', null, `图层 · ${objects.length} 个对象`));
+    const summary = el('summary');
+    layers.append(summary);
+    const search = el('input', 'sk-input layer-search');
+    Object.assign(search, { type: 'search', value: layerQueries.get(slide) || '', placeholder: '搜索名称、类型或内容' });
+    search.setAttribute('aria-label', '搜索图层');
+    const status = el('p', 'canvas-help');
+    status.setAttribute('role', 'status');
     const list = el('div', 'layer-list');
     list.setAttribute('role', 'group');
     list.setAttribute('aria-label', '图层列表（从上到下）');
-    for (let i = objects.length - 1; i >= 0; i--) {
-      const obj = objects[i];
-      const row = button(rowLabel(obj, i), event => {
-        if (textBrush) applyTextBrush(slide, i);
-        else {
-          choose(slide, i, (event.shiftKey || event.ctrlKey || event.metaKey) && !locked.has(i) && !selectionLocked(slide));
-          rebuildPanel();
-        }
-        host.ownerDocument.querySelector(`[data-layer-index="${i}"]`)?.focus({ preventScroll: true });
-      });
-      row.classList.add('layer-row');
-      row.dataset.layerIndex = i;
-      row.setAttribute('aria-pressed', String(selectedIndices.has(i)));
-      list.append(row);
+    const clearSearch = button('清空搜索', () => {
+      search.value = '';
+      updateSearch();
+      search.focus();
+    });
+    const renderList = () => {
+      const query = search.value.trim().toLowerCase();
+      list.replaceChildren();
+      let shown = 0;
+      for (let i = objects.length - 1; i >= 0; i--) {
+        const obj = objects[i];
+        if (query && ![layerName(obj), layerTitle(obj), obj.type, obj.text, obj.alt, obj.label]
+          .some(value => typeof value === 'string' && value.toLowerCase().includes(query))) continue;
+        shown++;
+        const row = button(rowLabel(obj, i), event => {
+          if (textBrush) applyTextBrush(slide, i);
+          else {
+            choose(slide, i, (event.shiftKey || event.ctrlKey || event.metaKey) && !locked.has(i) && !selectionLocked(slide));
+            rebuildPanel();
+          }
+          host.ownerDocument.querySelector(`[data-layer-index="${i}"]`)?.focus({ preventScroll: true });
+        });
+        row.classList.add('layer-row');
+        row.dataset.layerIndex = i;
+        row.setAttribute('aria-pressed', String(selectedIndices.has(i)));
+        list.append(row);
+      }
+      summary.textContent = `图层 · ${query ? `${shown}/` : ''}${objects.length} 个对象`;
+      status.textContent = query ? (shown ? `匹配 ${shown} 个图层` : '没有匹配的图层。')
+        : objects.length ? '' : '本页还没有可编辑图层。';
+      status.hidden = !status.textContent;
+      clearSearch.disabled = !search.value;
+    };
+    function updateSearch() {
+      if (search.value) layerQueries.set(slide, search.value);
+      else layerQueries.delete(slide);
+      renderList();
     }
-    if (!objects.length) list.append(el('p', 'canvas-help', '本页还没有可编辑图层。'));
-    layers.append(list);
+    search.addEventListener('input', updateSearch);
+    const searchTools = el('div', 'layer-search-tools');
+    searchTools.append(search, clearSearch);
+    layers.append(searchTools, status, list);
+    renderList();
     section.append(layers);
     if (selectedIndices.size) {
       const buttons = el('div', 'canvas-buttons layer-actions');
@@ -860,7 +893,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       if (name === layerName(obj)) return;
       if (name) obj.layerName = name; else delete obj.layerName;
       objectPicker.options[objectIndex + 1].textContent = optionLabel(obj, objectIndex);
-      list.querySelector(`[data-layer-index="${objectIndex}"]`).textContent = rowLabel(obj, objectIndex);
+      renderList();
       saveLayerName();
     });
     nameInput.addEventListener('keydown', event => {

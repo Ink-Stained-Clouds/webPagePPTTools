@@ -265,6 +265,9 @@ html[data-slidekit-theme="light"] .ed-body { --ed-scroll-thumb: #a3b5ca; }
 .canvas-buttons, .canvas-geometry { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-block: 8px; }
 .canvas-layers { margin-block: 10px; border: 1px solid var(--ed-line); border-radius: 8px; padding: 8px; }
 .canvas-layers summary { cursor: pointer; font-size: 13px; }
+.layer-search-tools { display: flex; gap: 6px; margin-top: 8px; }
+.layer-search-tools .layer-search { flex: 1; min-width: 0; }
+.layer-search-tools .btn-mini { flex: none; }
 .layer-list { display: grid; gap: 4px; margin-top: 8px; max-height: 220px; overflow: auto; }
 .layer-list .layer-row { min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .layer-list .layer-row[aria-pressed="true"] { border-color: var(--ed-accent); color: var(--ed-accent); }
