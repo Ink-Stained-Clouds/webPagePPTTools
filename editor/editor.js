@@ -516,6 +516,10 @@
     activeSlide: () => state.config.slides[state.selected],
     refresh: refreshPreviewOnly,
     rebuildPanel: buildPanel,
+    saveLayerName() {
+      checkpoint();
+      renderAnimationTimeline();
+    },
     saveText(slide, index, value) {
       const page = state.config.slides.indexOf(slide);
       const preview = deck.slides[page]?.config.objects?.[index];
@@ -933,7 +937,7 @@
       const spec = object && !locked.has(row.objectIndex)
         ? (row.effectIndex == null ? object : object.effects?.[row.effectIndex]) : null;
       const name = ANIM_NAMES[row.anim] || row.anim;
-      const label = el('div', 'timeline-name', `${index + 1}. ${String(row.label || '').trim().slice(0, 20) || (object ? `对象 ${row.objectIndex + 1}` : '版式条目')} · ${name}`);
+      const label = el('div', 'timeline-name', `${index + 1}. ${(typeof object?.layerName === 'string' && object.layerName.trim() || String(row.label || '').trim()).slice(0, 20) || (object ? `对象 ${row.objectIndex + 1}` : '版式条目')} · ${name}`);
       label.append(el('small', null, row.click ? `单击 ${row.click}` : '进入页面'));
       const track = el('div', 'timeline-track');
       const bar = el('div', `timeline-bar timeline-${row.kind}`);

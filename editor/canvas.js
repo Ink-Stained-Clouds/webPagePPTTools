@@ -1,5 +1,5 @@
 /* Freeform object editing. The runtime renders the same object data without these controls. */
-window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel, saveText }) {
+window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel, saveText, saveLayerName }) {
   const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', scene3d: '3D 场景' };
   let selectedSlide, selected = -1, gesture;
   let selectedIndices = new Set();
@@ -762,12 +762,20 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     const keys = ['', ...objects.map((_, i) => String(i))];
     const locked = lockedIndices(slide);
-    const names = Object.fromEntries(objects.map((o, i) => [String(i), `${i + 1} · ${types[o.type] || o.type}${locked.has(i) ? '（已锁定）' : ''}`]));
+    const layerName = obj => typeof obj.layerName === 'string' ? obj.layerName.trim() : '';
+    const layerTitle = obj => types[obj.type] || obj.type;
+    const optionLabel = (obj, i) => `${i + 1} · ${layerTitle(obj)}${layerName(obj) ? ' · ' + layerName(obj) : ''}${locked.has(i) ? '（已锁定）' : ''}`;
+    const rowLabel = (obj, i) => {
+      const label = layerName(obj) || String(obj.text || obj.alt || obj.label || '').trim().replace(/\s+/g, ' ').slice(0, 28);
+      return `${layerTitle(obj)}${label ? ' · ' + label : ''}${locked.has(i) ? ' · 已锁定' : ''}`;
+    };
+    const names = Object.fromEntries(objects.map((o, i) => [String(i), optionLabel(o, i)]));
     names[''] = '未选择';
-    section.append(fieldRow('对象', selectInput(selected < 0 ? '' : String(selected), keys, names, v => {
+    const objectPicker = selectInput(selected < 0 ? '' : String(selected), keys, names, v => {
       choose(slide, v === '' ? -1 : Number(v));
       rebuildPanel(); mark();
-    })));
+    });
+    section.append(fieldRow('对象', objectPicker));
     const layers = el('details', 'canvas-layers');
     layers.open = layersOpen;
     layers.addEventListener('toggle', () => { if (layers.isConnected) layersOpen = layers.open; });
@@ -777,8 +785,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     list.setAttribute('aria-label', '图层列表（从上到下）');
     for (let i = objects.length - 1; i >= 0; i--) {
       const obj = objects[i];
-      const label = String(obj.text || obj.alt || obj.label || '').trim().replace(/\s+/g, ' ').slice(0, 28);
-      const row = button(`${types[obj.type] || obj.type}${label ? ' · ' + label : ''}${locked.has(i) ? ' · 已锁定' : ''}`, event => {
+      const row = button(rowLabel(obj, i), event => {
         if (textBrush) applyTextBrush(slide, i);
         else {
           choose(slide, i, (event.shiftKey || event.ctrlKey || event.metaKey) && !locked.has(i) && !selectionLocked(slide));
@@ -843,7 +850,26 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       action('删除选中对象', removeSelection);
       return section;
     }
-    section.append(entranceFields(obj, refresh));
+    const nameInput = el('input', 'sk-input');
+    Object.assign(nameInput, { type: 'text', value: layerName(obj), maxLength: 80, placeholder: '留空使用自动名称' });
+    const objectIndex = selected;
+    nameInput.addEventListener('change', () => {
+      if (activeSlide() !== slide || slide.objects[objectIndex] !== obj || lockedIndices(slide).has(objectIndex) || nameInput.value.length > 80) return;
+      const name = nameInput.value.trim();
+      nameInput.value = name;
+      if (name === layerName(obj)) return;
+      if (name) obj.layerName = name; else delete obj.layerName;
+      objectPicker.options[objectIndex + 1].textContent = optionLabel(obj, objectIndex);
+      list.querySelector(`[data-layer-index="${objectIndex}"]`).textContent = rowLabel(obj, objectIndex);
+      saveLayerName();
+    });
+    nameInput.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault();
+        nameInput.blur();
+      }
+    });
+    section.append(fieldRow('图层名称', nameInput), entranceFields(obj, refresh));
     const geometry = el('div', 'canvas-geometry');
     for (const [key, label] of [['x', '左（%）'], ['y', '上（%）'], ['w', '宽（%）'], ['h', '高（%）']]) {
       const input = el('input', 'sk-input');
