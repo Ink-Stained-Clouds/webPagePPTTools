@@ -712,12 +712,17 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     strokeStyle: { fallback: '', choices: ['', 'solid', 'dashed', 'dotted'] },
     strokeWidth: { fallback: 6, min: 1, max: 40 },
     strokeColor: { fallback: '', color: true },
+    cornerRadius: { fallback: 0, min: 0, max: 80, rectOnly: true },
+    boxShadow: { fallback: '', choices: ['', 'soft', 'strong'] },
   };
   const shapeValue = (obj, key) => {
     const { fallback, choices } = shapeFields[key];
     return choices ? (choices.includes(obj[key]) ? obj[key] : fallback) : (obj[key] ?? fallback);
   };
   const strokeDetail = key => key === 'strokeWidth' || key === 'strokeColor';
+  // Stroke details need an active stroke; corner radius means nothing on an ellipse.
+  const shapeApplies = (obj, key) => (!strokeDetail(key) || !!shapeValue(obj, 'strokeStyle'))
+    && (!shapeFields[key].rectOnly || obj.type === 'rect');
   function shapeBatch() {
     const slide = selection();
     if (!slide || gesture || selectionLocked(slide)) return [];
@@ -726,7 +731,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   function shapeState() {
     const shapes = shapeBatch();
     const values = Object.fromEntries(Object.keys(shapeFields).map(key => {
-      const pool = strokeDetail(key) ? shapes.filter(o => shapeValue(o, 'strokeStyle')) : shapes;
+      const pool = shapes.filter(o => shapeApplies(o, key));
       if (!pool.length) return [key, undefined];
       const first = shapeValue(pool[0], key);
       return [key, pool.every(o => shapeValue(o, key) === first) ? first : null];
@@ -740,7 +745,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       : field.color ? value === '' || (field.allowNone && value === 'none') || /^#[0-9a-f]{6}$/i.test(value)
         : Number.isFinite(value) && value >= field.min && value <= field.max;
     if (!valid) return;
-    const targets = shapeBatch().filter(o => (!strokeDetail(key) || shapeValue(o, 'strokeStyle')) && shapeValue(o, key) !== value);
+    const targets = shapeBatch().filter(o => shapeApplies(o, key) && shapeValue(o, key) !== value);
     if (!targets.length) return;
     for (const obj of targets) { if (value === field.fallback) delete obj[key]; else obj[key] = value; }
     changed();

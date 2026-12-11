@@ -132,6 +132,15 @@
             <input type="color" class="sk-input ribbon-text-color" id="ribbonShapeStrokeColor" aria-label="形状描边颜色">
             <button class="ed-btn" type="button" id="ribbonShapeResetStroke" title="恢复主题描边色">默认描边色</button>
           </div>
+          <div class="ribbon-group" role="group" aria-label="圆角与阴影">
+            <input type="number" class="sk-input ribbon-font-size" id="ribbonShapeCornerRadius" aria-label="矩形圆角" title="矩形圆角半径（设计像素，0–80）" min="0" max="80" step="any">
+            <select class="sk-input ribbon-align" id="ribbonShapeShadow" aria-label="形状阴影">
+              <option value="mixed" disabled hidden>混合</option>
+              <option value="">无阴影</option>
+              <option value="soft">轻阴影</option>
+              <option value="strong">深阴影</option>
+            </select>
+          </div>
           <span id="ribbonShapeHint" class="ribbon-status">请选中未锁定的矩形或椭圆</span>
         </div>
         <div class="ribbon-panel" id="ribbonText" role="tabpanel" aria-labelledby="tabText" hidden>

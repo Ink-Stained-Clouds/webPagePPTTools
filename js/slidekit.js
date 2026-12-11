@@ -481,6 +481,11 @@
             shape.style.borderWidth = `min(${size(obj.strokeWidth, 6, 1, 40) / 10}cqw, calc(${w}cqw * .2), calc(${h}cqh * .2))`;
             shape.style.borderColor = typeof obj.strokeColor === 'string' ? obj.strokeColor : 'var(--sk-fg)';
           }
+          if (obj.type === 'rect' && Number.isFinite(obj.cornerRadius) && obj.cornerRadius > 0) {
+            shape.style.borderRadius = `min(${size(obj.cornerRadius, 0, 0, 80) / 10}cqw, ${w / 2}cqw, ${h / 2}cqh)`;
+          }
+          // The box clips overflow, so a shadowed shape is inset to keep its shadow visible.
+          if (['soft', 'strong'].includes(obj.boxShadow)) box.dataset.boxShadow = obj.boxShadow;
           box.append(shape);
           box.setAttribute('aria-hidden', 'true');
         }

@@ -31,7 +31,7 @@ const LAYOUTS = {
   gallery: '图片/视频：{items:[{src,cap,type,poster}]}',
   table: '数据表：{columns:[..], rows:[[..],..]}',
   thankyou: '谢幕：{cn,en,tagline}',
-  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶；layerName 为可选的编辑器图层名称。text: text/fontSize/fontFamily/lineHeight/letterSpacing（-8 至 40 设计像素）/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/cornerRadius（0–80 设计像素）/boxShadow（soft|strong）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/strikethrough/listStyle（bullet|number）；image: src/alt；rect/ellipse: fill（CSS 色值或 none）/strokeStyle（solid|dashed|dotted）/strokeWidth（1–40 设计像素）/strokeColor',
+  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶；layerName 为可选的编辑器图层名称。text: text/fontSize/fontFamily/lineHeight/letterSpacing（-8 至 40 设计像素）/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/cornerRadius（0–80 设计像素）/boxShadow（soft|strong）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/strikethrough/listStyle（bullet|number）；image: src/alt；rect/ellipse: fill（CSS 色值或 none）/strokeStyle（solid|dashed|dotted）/strokeWidth（1–40 设计像素）/strokeColor/cornerRadius（仅 rect，0–80）/boxShadow（soft|strong）',
   custom: '自定义 HTML：{html:"<div>..</div>"}',
 };
 
@@ -145,6 +145,9 @@ function validateConfig(config) {
         if (obj.strokeStyle != null && !['solid', 'dashed', 'dotted'].includes(obj.strokeStyle)) err(`${loc}.strokeStyle`, '应为 solid、dashed 或 dotted');
         if (obj.strokeWidth != null && (!Number.isFinite(obj.strokeWidth) || obj.strokeWidth < 1 || obj.strokeWidth > 40)) err(`${loc}.strokeWidth`, '应为 1–40 之间的数值');
         if (obj.strokeColor != null && (typeof obj.strokeColor !== 'string' || !obj.strokeColor.trim())) err(`${loc}.strokeColor`, '应为非空的 CSS 颜色字符串');
+        if (obj.cornerRadius != null && (!Number.isFinite(obj.cornerRadius) || obj.cornerRadius < 0 || obj.cornerRadius > 80)) err(`${loc}.cornerRadius`, '应为 0–80 之间的数值');
+        if (obj.type === 'ellipse' && obj.cornerRadius) warn(loc, '椭圆不使用 cornerRadius，将忽略');
+        if (obj.boxShadow != null && !['soft', 'strong'].includes(obj.boxShadow)) err(`${loc}.boxShadow`, '应为 soft 或 strong');
       }
       for (const key of ['flipX', 'flipY']) {
         if (obj[key] != null && typeof obj[key] !== 'boolean') err(`${loc}.${key}`, '应为布尔值');

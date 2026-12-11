@@ -1344,6 +1344,14 @@
     strokeColorInput.disabled = strokeColor === undefined;
     if (/^#[0-9a-f]{6}$/i.test(strokeColor)) strokeColorInput.value = strokeColor;
     $('#ribbonShapeResetStroke').disabled = strokeColor === undefined || strokeColor === '';
+    const { cornerRadius, boxShadow } = shape.values;
+    const radiusInput = $('#ribbonShapeCornerRadius');
+    radiusInput.disabled = cornerRadius === undefined;
+    radiusInput.value = cornerRadius ?? '';
+    radiusInput.placeholder = cornerRadius === null ? '混合' : '';
+    const shadowSelect = $('#ribbonShapeShadow');
+    shadowSelect.disabled = shapeOff;
+    shadowSelect.value = boxShadow === null ? 'mixed' : boxShadow ?? '';
     $('#ribbonShapeHint').hidden = !shapeOff;
     const flippable = canvasEditor.selectedIndexList().some(i => slideObjects[i] && slideObjects[i].type !== 'text');
     $$('[data-flip]').forEach(button => { button.disabled = locked || !flippable; });
@@ -1394,6 +1402,13 @@
     updateRibbon();
   });
   $('#ribbonShapeStrokeWidth').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } });
+  $('#ribbonShapeShadow').addEventListener('change', e => canvasEditor.setShapeField('boxShadow', e.currentTarget.value));
+  $('#ribbonShapeCornerRadius').addEventListener('change', e => {
+    const input = e.currentTarget;
+    if (input.value !== '' && input.validity.valid) canvasEditor.setShapeField('cornerRadius', input.valueAsNumber);
+    updateRibbon();
+  });
+  $('#ribbonShapeCornerRadius').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } });
   $$('[data-flip]').forEach(button => button.addEventListener('click', () => canvasEditor.flipSelection(button.dataset.flip)));
   $('#ribbonOpacity').addEventListener('input', e => {
     canvasEditor.previewOpacity(e.currentTarget.valueAsNumber);
