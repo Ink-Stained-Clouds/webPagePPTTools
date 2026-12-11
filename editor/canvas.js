@@ -768,7 +768,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const optionLabel = (obj, i) => `${i + 1} · ${layerTitle(obj)}${layerName(obj) ? ' · ' + layerName(obj) : ''}${locked.has(i) ? '（已锁定）' : ''}`;
     const rowLabel = (obj, i) => {
       const label = layerName(obj) || String(obj.text || obj.alt || obj.label || '').trim().replace(/\s+/g, ' ').slice(0, 28);
-      return `${layerTitle(obj)}${label ? ' · ' + label : ''}${locked.has(i) ? ' · 已锁定' : ''}`;
+      return `${layerTitle(obj)}${label ? ' · ' + label : ''}${obj.hidden === true ? ' · 已隐藏' : ''}${locked.has(i) ? ' · 已锁定' : ''}`;
     };
     const names = Object.fromEntries(objects.map((o, i) => [String(i), optionLabel(o, i)]));
     names[''] = '未选择';
@@ -890,6 +890,13 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     paste.disabled = !clipboard;
     clipboardActions.append(copy, paste, duplicate);
     if (obj) clipboardActions.append(button(isLocked ? '解锁选中对象' : '锁定选中对象', () => lockSelection(slide, !isLocked)));
+    if (obj && !isLocked) {
+      const hide = selectedObjects(objects).some(o => o.hidden !== true);
+      clipboardActions.append(button(hide ? '隐藏选中对象' : '显示选中对象', () => {
+        for (const o of selectedObjects(slide.objects)) { if (hide) o.hidden = true; else delete o.hidden; }
+        changed();
+      }));
+    }
     section.append(clipboardActions);
     if (isLocked) section.append(el('p', 'canvas-help', '对象已锁定。解锁后可移动、编辑或删除。'));
     if (!obj || isLocked) return section;

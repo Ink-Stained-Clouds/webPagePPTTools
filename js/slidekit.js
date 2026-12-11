@@ -398,7 +398,9 @@
         const box = el('div', 'sk-object sk-object-' + obj.type + layer);
         if (!inherited) {
           box.dataset.object = index - lower.length;
-          bindEntrance(box, obj);
+          // Hidden objects stay in the project for editing but never play or show.
+          if (obj.hidden === true) box.classList.add('sk-object-hidden');
+          else bindEntrance(box, obj);
         }
         const size = (val, fallback, min, max) => clamp(Number.isFinite(val) ? val : fallback, min, max);
         const w = size(obj.w, 30, 1, 100);

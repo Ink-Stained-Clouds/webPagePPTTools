@@ -140,6 +140,7 @@ function validateConfig(config) {
         if (obj.boxShadow != null && !['soft', 'strong'].includes(obj.boxShadow)) err(`${loc}.boxShadow`, '应为 soft 或 strong');
       }
       if (obj.layerName != null && (typeof obj.layerName !== 'string' || !obj.layerName.trim() || obj.layerName.length > 80 || /[\r\n]/.test(obj.layerName))) err(`${loc}.layerName`, '应为 1–80 个字符的单行名称');
+      if (obj.hidden != null && typeof obj.hidden !== 'boolean') err(`${loc}.hidden`, '应为布尔值');
       if (obj.locked != null && typeof obj.locked !== 'boolean') err(`${loc}.locked`, '应为布尔值');
       if (obj.animationOrder != null && (!Number.isSafeInteger(obj.animationOrder) || obj.animationOrder < 0)) err(`${loc}.animationOrder`, '应为非负整数');
       if (!inherited) {
