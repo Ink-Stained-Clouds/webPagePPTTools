@@ -30,6 +30,37 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const reducedMotion = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  /* Preset outlines in a 100×100 box. SVG (not clip-path) so strokes follow the outline. */
+  const SHAPE_PRESETS = {
+    triangle: '50,4 96,96 4,96',
+    diamond: '50,3 97,50 50,97 3,50',
+    arrow: '3,32 62,32 62,8 97,50 62,92 62,68 3,68',
+    star: '50,4 61,38 97,38 68,59 79,94 50,73 21,94 32,59 3,38 39,38',
+    hexagon: '26,5 74,5 97,50 74,95 26,95 3,50',
+  };
+  function presetShape(obj) {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'sk-object-shape sk-shape-svg');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    const poly = document.createElementNS(svgNS, 'polygon');
+    poly.setAttribute('points', SHAPE_PRESETS[obj.preset] || SHAPE_PRESETS.triangle);
+    poly.style.fill = obj.fill === 'none' ? 'none' : obj.fill || 'var(--sk-cyan)';
+    if (['solid', 'dashed', 'dotted'].includes(obj.strokeStyle)) {
+      const width = clamp(Number.isFinite(obj.strokeWidth) ? obj.strokeWidth : 6, 1, 40);
+      poly.style.stroke = typeof obj.strokeColor === 'string' ? obj.strokeColor : 'var(--sk-fg)';
+      // Stroke width is set in screen pixels so it stays even when the box is stretched.
+      poly.style.strokeWidth = `${width / 10}cqw`;
+      poly.setAttribute('vector-effect', 'non-scaling-stroke');
+      poly.style.strokeLinejoin = 'round';
+      if (obj.strokeStyle === 'dashed') poly.style.strokeDasharray = `${width * 0.3}cqw ${width * 0.2}cqw`;
+      if (obj.strokeStyle === 'dotted') { poly.style.strokeDasharray = `0 ${width * 0.2}cqw`; poly.style.strokeLinecap = 'round'; }
+    }
+    svg.append(poly);
+    return svg;
+  }
+
   /* ---------------- 小工具 ---------------- */
   function renderObjectText(box, obj) {
     // Only replace authored text, not the editor's handles or input overlay.
@@ -393,7 +424,7 @@
       const upper = Array.isArray(cfg.objects) ? cfg.objects : [];
       [...lower, ...upper].forEach((obj, index) => {
         const inherited = index < lower.length;
-        if (!obj || !['text', 'image', 'rect', 'ellipse', 'scene3d'].includes(obj.type)) return;
+        if (!obj || !['text', 'image', 'rect', 'ellipse', 'shape', 'scene3d'].includes(obj.type)) return;
         const layer = inherited ? ' sk-object-inherit' : '';
         const box = el('div', 'sk-object sk-object-' + obj.type + layer);
         if (!inherited) {
@@ -473,6 +504,10 @@
         } else if (obj.type === 'scene3d') {
           if (global.SlideKitScene) global.SlideKitScene(box, obj);
           else box.append(el('span', 'sk-3d-fallback', obj.label || '3D 场景'));
+        } else if (obj.type === 'shape') {
+          box.append(presetShape(obj));
+          if (['soft', 'strong'].includes(obj.boxShadow)) box.dataset.boxShadow = obj.boxShadow;
+          box.setAttribute('aria-hidden', 'true');
         } else {
           const shape = el('div', 'sk-object-shape');
           shape.style.backgroundColor = obj.fill === 'none' ? 'transparent' : obj.fill || 'var(--sk-cyan)';

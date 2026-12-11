@@ -69,6 +69,11 @@
           <div class="ribbon-group" role="group" aria-label="形状">
             <button class="ed-btn" type="button" data-insert="rect">矩形</button>
             <button class="ed-btn" type="button" data-insert="ellipse">椭圆</button>
+            <button class="ed-btn" type="button" data-insert="shape" data-preset="triangle">三角形</button>
+            <button class="ed-btn" type="button" data-insert="shape" data-preset="diamond">菱形</button>
+            <button class="ed-btn" type="button" data-insert="shape" data-preset="arrow">箭头</button>
+            <button class="ed-btn" type="button" data-insert="shape" data-preset="star">五角星</button>
+            <button class="ed-btn" type="button" data-insert="shape" data-preset="hexagon">六边形</button>
           </div>
           <div class="ribbon-group" role="group" aria-label="三维">
             <button class="ed-btn" type="button" data-insert="scene3d">3D 场景</button>
@@ -141,7 +146,7 @@
               <option value="strong">深阴影</option>
             </select>
           </div>
-          <span id="ribbonShapeHint" class="ribbon-status">请选中未锁定的矩形或椭圆</span>
+          <span id="ribbonShapeHint" class="ribbon-status">请选中未锁定的形状</span>
         </div>
         <div class="ribbon-panel" id="ribbonText" role="tabpanel" aria-labelledby="tabText" hidden>
           <div class="ribbon-group" role="group" aria-label="复用样式">

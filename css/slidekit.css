@@ -1394,6 +1394,11 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-object-scene3d canvas { display: block; width: 100%; height: 100%; }
 .sk-3d-fallback:not([hidden]) { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
 .sk-object-ellipse .sk-object-shape { border-radius: 50%; }
+.sk-shape-svg { display: block; overflow: visible; }
 .sk-object[data-box-shadow] > .sk-object-shape { position: absolute; inset: 6%; width: auto; height: auto; }
+.sk-object[data-box-shadow] > .sk-shape-svg { width: 88%; height: 88%; }
+/* SVG outlines are not rectangles: shadow the outline, not the element box. */
+.sk-object[data-box-shadow="soft"] > .sk-shape-svg { box-shadow: none; filter: drop-shadow(0 .5cqw .6cqw rgba(0, 0, 0, .3)); }
+.sk-object[data-box-shadow="strong"] > .sk-shape-svg { box-shadow: none; filter: drop-shadow(0 .9cqw 1cqw rgba(0, 0, 0, .5)); }
 .sk-object[data-box-shadow="soft"] > .sk-object-shape { box-shadow: 0 .5cqw 1.2cqw rgba(0, 0, 0, .3); }
 .sk-object[data-box-shadow="strong"] > .sk-object-shape { box-shadow: 0 .9cqw 2cqw rgba(0, 0, 0, .5); }

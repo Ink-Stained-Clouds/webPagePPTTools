@@ -1,6 +1,7 @@
 /* Freeform object editing. The runtime renders the same object data without these controls. */
 window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel, saveText, saveLayerName }) {
-  const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', scene3d: '3D 场景' };
+  const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', shape: '形状', scene3d: '3D 场景' };
+  const presetNames = { triangle: '三角形', diamond: '菱形', arrow: '箭头', star: '五角星', hexagon: '六边形' };
   let selectedSlide, selected = -1, gesture;
   let selectedIndices = new Set();
   let textBrush;
@@ -706,7 +707,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     for (const i of targets) { if (hide) objects[i].hidden = true; else delete objects[i].hidden; }
     changed();
   }
-  const isShape = obj => obj?.type === 'rect' || obj?.type === 'ellipse';
+  const isShape = obj => obj?.type === 'rect' || obj?.type === 'ellipse' || obj?.type === 'shape';
   const shapeFields = {
     fill: { fallback: '', color: true, allowNone: true },
     strokeStyle: { fallback: '', choices: ['', 'solid', 'dashed', 'dotted'] },
@@ -821,15 +822,17 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (control && !control.disabled) control.focus({ preventScroll: true });
   }
 
-  function insertObject(type) {
+  function insertObject(type, preset) {
     const slide = selection();
     if (!slide || !Object.hasOwn(types, type) || gesture) return;
+    if (type === 'shape' && !Object.hasOwn(presetNames, preset)) return;
     finishTextEdit();
     const objects = slide.objects ?? (slide.objects = []);
     const offset = 12 + (objects.length % 7) * 3;
     const obj = { type, x: offset, y: offset, w: 32, h: 22 };
     if (type === 'text') Object.assign(obj, { text: '输入文字', fontSize: 36 });
     if (type === 'image') Object.assign(obj, { src: '', alt: '' });
+    if (type === 'shape') Object.assign(obj, { preset, w: 22, h: 30 });
     objects.push(obj);
     choose(slide, objects.length - 1);
     changed();
@@ -847,7 +850,10 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     section.append(el('p', 'canvas-help', '拖动移动，拖右下角缩放。Shift 或 Ctrl 单击可多选；拖动任一选中对象可一起移动。'));
     const inserts = el('div', 'canvas-buttons');
-    for (const [type, name] of Object.entries(types)) inserts.append(button('＋' + name, () => insertObject(type)));
+    for (const [type, name] of Object.entries(types)) {
+      if (type !== 'shape') inserts.append(button('＋' + name, () => insertObject(type)));
+    }
+    for (const [preset, name] of Object.entries(presetNames)) inserts.append(button('＋' + name, () => insertObject('shape', preset)));
     section.append(inserts);
     if (slide.type === 'canvas') {
       section.append(masterFields(slide));
@@ -856,7 +862,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const keys = ['', ...objects.map((_, i) => String(i))];
     const locked = lockedIndices(slide);
     const layerName = obj => typeof obj.layerName === 'string' ? obj.layerName.trim() : '';
-    const layerTitle = obj => types[obj.type] || obj.type;
+    const layerTitle = obj => (obj.type === 'shape' && presetNames[obj.preset]) || types[obj.type] || obj.type;
     const optionLabel = (obj, i) => `${i + 1} · ${layerTitle(obj)}${layerName(obj) ? ' · ' + layerName(obj) : ''}${locked.has(i) ? '（已锁定）' : ''}`;
     const rowLabel = (obj, i) => {
       const label = layerName(obj) || String(obj.text || obj.alt || obj.label || '').trim().replace(/\s+/g, ' ').slice(0, 28);

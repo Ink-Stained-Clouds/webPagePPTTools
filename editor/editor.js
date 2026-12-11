@@ -1378,7 +1378,7 @@
   $$('[data-insert]').forEach(button => button.addEventListener('click', () => {
     const type = button.dataset.insert;
     overlayPanelOpen = true;
-    canvasEditor.insertObject(type);
+    canvasEditor.insertObject(type, button.dataset.preset);
     if (type === 'image') revealPanel('properties', panelEl.querySelector('input[type="file"]'));
     else if (!narrow.matches) togglePane('properties', true);
   }));
