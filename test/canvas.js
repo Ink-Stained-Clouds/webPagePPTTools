@@ -19,13 +19,15 @@ const { validateConfig, buildStandaloneHTML } = require('../cli/slidekit');
     const text = frame.locator('.sk-object-text');
     const bounds = await frame.boundingBox();
     assert.ok(bounds.width > 200 && Math.abs(bounds.width / bounds.height - 16 / 9) < 0.01);
+    // New objects go to a free spot, so measure the drag from wherever it landed.
+    const start = { x: Number(await page.getByLabel('左（%）').inputValue()), y: Number(await page.getByLabel('上（%）').inputValue()) };
     let box = await text.boundingBox();
     await page.mouse.move(box.x + 12, box.y + 12);
     await page.mouse.down();
     await page.mouse.move(box.x + 12 + bounds.width * .1, box.y + 12 + bounds.height * .05, { steps: 3 });
     await page.mouse.up();
-    assert.ok(Math.abs(Number(await page.getByLabel('左（%）').inputValue()) - 22) < .2);
-    assert.ok(Math.abs(Number(await page.getByLabel('上（%）').inputValue()) - 17) < .2);
+    assert.ok(Math.abs(Number(await page.getByLabel('左（%）').inputValue()) - (start.x + 10)) < .2);
+    assert.ok(Math.abs(Number(await page.getByLabel('上（%）').inputValue()) - (start.y + 5)) < .2);
     box = await text.boundingBox();
     await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5);
     await page.mouse.down();

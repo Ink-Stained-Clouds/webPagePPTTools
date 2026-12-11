@@ -514,6 +514,7 @@
   const canvasEditor = createCanvasEditor({
     host: $('#skEditorPreview'),
     activeSlide: () => state.config.slides[state.selected],
+    masterOf: slide => (state.config.masters || []).find(m => m.id === slide.masterId),
     refresh: refreshPreviewOnly,
     rebuildPanel: buildPanel,
     saveLayerName() {

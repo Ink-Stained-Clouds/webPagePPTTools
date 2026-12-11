@@ -1,5 +1,5 @@
 /* Freeform object editing. The runtime renders the same object data without these controls. */
-window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel, saveText, saveLayerName }) {
+window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel, saveText, saveLayerName, masterOf }) {
   const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', shape: '形状', scene3d: '3D 场景' };
   const presetNames = { triangle: '三角形', diamond: '菱形', arrow: '箭头', star: '五角星', hexagon: '六边形' };
   let selectedSlide, selected = -1, gesture;
@@ -822,17 +822,41 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (control && !control.disabled) control.focus({ preventScroll: true });
   }
 
+  // Place new objects where they cover the least of what's already on the slide,
+  // scanning a grid in reading order so ties land top-left and placement stays predictable.
+  function freeSpot(slide, w, h) {
+    const master = slide.type === 'canvas' ? (masterOf?.(slide)?.objects || []) : [];
+    const occupied = [...master, ...(slide.objects || [])]
+      .filter(o => o && o.hidden !== true)
+      .map(o => ({ x: o.x ?? 10, y: o.y ?? 10, w: o.w ?? 30, h: o.h ?? 20 }));
+    const overlap = (x, y) => occupied.reduce((sum, r) =>
+      sum + Math.max(0, Math.min(x + w, r.x + r.w) - Math.max(x, r.x)) * Math.max(0, Math.min(y + h, r.y + r.h) - Math.max(y, r.y)), 0);
+    let best = null;
+    for (let y = 8; y + h <= 96; y += 4) {
+      for (let x = 6; x + w <= 96; x += 4) {
+        const score = overlap(x, y);
+        if (!best || score < best.score) best = { x, y, score };
+        if (score === 0) return { x, y };
+      }
+    }
+    // Fully covered slide: cascade so a new object is never hidden exactly under the last one.
+    if (!best || best.score >= w * h * 0.9) {
+      const offset = 12 + ((slide.objects || []).length % 7) * 3;
+      return { x: Math.min(offset, 100 - w), y: Math.min(offset, 100 - h) };
+    }
+    return { x: best.x, y: best.y };
+  }
   function insertObject(type, preset) {
     const slide = selection();
     if (!slide || !Object.hasOwn(types, type) || gesture) return;
     if (type === 'shape' && !Object.hasOwn(presetNames, preset)) return;
     finishTextEdit();
     const objects = slide.objects ?? (slide.objects = []);
-    const offset = 12 + (objects.length % 7) * 3;
-    const obj = { type, x: offset, y: offset, w: 32, h: 22 };
+    const obj = { type, w: 32, h: 22 };
     if (type === 'text') Object.assign(obj, { text: '输入文字', fontSize: 36 });
     if (type === 'image') Object.assign(obj, { src: '', alt: '' });
     if (type === 'shape') Object.assign(obj, { preset, w: 22, h: 30 });
+    Object.assign(obj, freeSpot(slide, obj.w, obj.h));
     objects.push(obj);
     choose(slide, objects.length - 1);
     changed();

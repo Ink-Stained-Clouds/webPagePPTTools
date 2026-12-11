@@ -110,6 +110,8 @@ items: [
 
 选中对象后，可点「排列 → 隐藏对象」或右栏的「隐藏选中对象」；图层列表每行右侧的「显示／隐藏」按钮可直接切换，不改变当前选区。组合中的对象会一起隐藏，锁定对象需先解锁。隐藏的对象仍保存在工程里，编辑器中以半透明虚线框显示，图层列表标记为「已隐藏」；放映时不显示，也不参与动画。CLI 对应 `objects[].hidden: true`。
 
+插入的新对象会自动放到页面上最空的位置，避开已有对象和母版内容（已隐藏对象不占位）；页面已满时会错开放置，不会完全叠在上一个对象下面。
+
 「插入 → 形状」除矩形和椭圆外，还提供三角形、菱形、箭头、五角星和六边形，CLI 中写作 `{ type: 'shape', preset: 'triangle' | 'diamond' | 'arrow' | 'star' | 'hexagon' }`。这些形状同样支持下面的填充、描边、阴影，以及翻转、透明度和动画；圆角只用于矩形。
 
 顶部「形状」分类可设置矩形和椭圆的填充色（含「无填充」和恢复主题色），以及描边线型、`1–40` 设计像素的粗细和颜色。支持多选：混选的文本框等对象不受影响，粗细和颜色只作用于已启用描边的形状，关闭描边后会保留原粗细和颜色。「形状 → 圆角与阴影」可给矩形设置 `0–80` 设计像素的圆角，并给矩形和椭圆添加轻阴影或深阴影；圆角只作用于矩形。为避免阴影被裁切，带阴影的形状会在对象框内略微内缩。CLI 对应 `fill`（CSS 色值或 `none`）、`strokeStyle`、`strokeWidth`、`strokeColor`、`cornerRadius` 和 `boxShadow`。
@@ -330,6 +332,7 @@ node test/object-opacity.js
 node test/object-flip.js
 node test/shape-style.js
 node test/shape-presets.js
+node test/insert-placement.js
 ```
 
 修改播放器或编辑器源码后，运行 `node cli/pack-editor.js` 更新浏览器用的 `editor/assets.generated.js`。`node cli/pack-editor.js --check` 可检查生成文件是否同步。
