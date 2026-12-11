@@ -475,7 +475,12 @@
           else box.append(el('span', 'sk-3d-fallback', obj.label || '3D 场景'));
         } else {
           const shape = el('div', 'sk-object-shape');
-          shape.style.backgroundColor = obj.fill || 'var(--sk-cyan)';
+          shape.style.backgroundColor = obj.fill === 'none' ? 'transparent' : obj.fill || 'var(--sk-cyan)';
+          if (['solid', 'dashed', 'dotted'].includes(obj.strokeStyle)) {
+            shape.style.borderStyle = obj.strokeStyle;
+            shape.style.borderWidth = `min(${size(obj.strokeWidth, 6, 1, 40) / 10}cqw, calc(${w}cqw * .2), calc(${h}cqh * .2))`;
+            shape.style.borderColor = typeof obj.strokeColor === 'string' ? obj.strokeColor : 'var(--sk-fg)';
+          }
           box.append(shape);
           box.setAttribute('aria-hidden', 'true');
         }

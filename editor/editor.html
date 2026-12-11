@@ -57,6 +57,7 @@
           <button type="button" role="tab" id="tabInsert" aria-controls="ribbonInsert" aria-selected="true">插入</button>
           <button type="button" role="tab" id="tabArrange" aria-controls="ribbonArrange" aria-selected="false" tabindex="-1">排列</button>
           <button type="button" role="tab" id="tabText" aria-controls="ribbonText" aria-selected="false" tabindex="-1">文字</button>
+          <button type="button" role="tab" id="tabShape" aria-controls="ribbonShape" aria-selected="false" tabindex="-1">形状</button>
           <button type="button" role="tab" id="tabAnimation" aria-controls="ribbonAnimation" aria-selected="false" tabindex="-1">动画</button>
           <button type="button" role="tab" id="tabShow" aria-controls="ribbonShow" aria-selected="false" tabindex="-1">放映</button>
         </div>
@@ -111,6 +112,27 @@
             </select>
             <span id="ribbonAlignStatus" class="ribbon-status" role="status"></span>
           </div>
+        </div>
+        <div class="ribbon-panel" id="ribbonShape" role="tabpanel" aria-labelledby="tabShape" hidden>
+          <div class="ribbon-group" role="group" aria-label="填充">
+            <input type="color" class="sk-input ribbon-text-color" id="ribbonShapeFill" aria-label="形状填充色">
+            <button class="ed-btn" type="button" id="ribbonShapeNoFill">无填充</button>
+            <button class="ed-btn" type="button" id="ribbonShapeThemeFill" title="恢复主题强调色">主题色</button>
+            <span id="ribbonShapeFillHint" class="ribbon-status" role="status"></span>
+          </div>
+          <div class="ribbon-group" role="group" aria-label="描边">
+            <select class="sk-input ribbon-align" id="ribbonShapeStrokeStyle" aria-label="形状描边线型">
+              <option value="mixed" disabled hidden>混合</option>
+              <option value="">无描边</option>
+              <option value="solid">实线</option>
+              <option value="dashed">虚线</option>
+              <option value="dotted">点线</option>
+            </select>
+            <input type="number" class="sk-input ribbon-font-size" id="ribbonShapeStrokeWidth" aria-label="形状描边粗细" title="描边粗细（设计像素，1–40）" min="1" max="40" step="any">
+            <input type="color" class="sk-input ribbon-text-color" id="ribbonShapeStrokeColor" aria-label="形状描边颜色">
+            <button class="ed-btn" type="button" id="ribbonShapeResetStroke" title="恢复主题描边色">默认描边色</button>
+          </div>
+          <span id="ribbonShapeHint" class="ribbon-status">请选中未锁定的矩形或椭圆</span>
         </div>
         <div class="ribbon-panel" id="ribbonText" role="tabpanel" aria-labelledby="tabText" hidden>
           <div class="ribbon-group" role="group" aria-label="复用样式">

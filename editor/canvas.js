@@ -706,6 +706,45 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     for (const i of targets) { if (hide) objects[i].hidden = true; else delete objects[i].hidden; }
     changed();
   }
+  const isShape = obj => obj?.type === 'rect' || obj?.type === 'ellipse';
+  const shapeFields = {
+    fill: { fallback: '', color: true, allowNone: true },
+    strokeStyle: { fallback: '', choices: ['', 'solid', 'dashed', 'dotted'] },
+    strokeWidth: { fallback: 6, min: 1, max: 40 },
+    strokeColor: { fallback: '', color: true },
+  };
+  const shapeValue = (obj, key) => {
+    const { fallback, choices } = shapeFields[key];
+    return choices ? (choices.includes(obj[key]) ? obj[key] : fallback) : (obj[key] ?? fallback);
+  };
+  const strokeDetail = key => key === 'strokeWidth' || key === 'strokeColor';
+  function shapeBatch() {
+    const slide = selection();
+    if (!slide || gesture || selectionLocked(slide)) return [];
+    return selectedObjects(slide.objects || []).filter(isShape);
+  }
+  function shapeState() {
+    const shapes = shapeBatch();
+    const values = Object.fromEntries(Object.keys(shapeFields).map(key => {
+      const pool = strokeDetail(key) ? shapes.filter(o => shapeValue(o, 'strokeStyle')) : shapes;
+      if (!pool.length) return [key, undefined];
+      const first = shapeValue(pool[0], key);
+      return [key, pool.every(o => shapeValue(o, key) === first) ? first : null];
+    }));
+    return { count: shapes.length, values };
+  }
+  function setShapeField(key, value) {
+    const field = shapeFields[key];
+    if (!field) return;
+    const valid = field.choices ? field.choices.includes(value)
+      : field.color ? value === '' || (field.allowNone && value === 'none') || /^#[0-9a-f]{6}$/i.test(value)
+        : Number.isFinite(value) && value >= field.min && value <= field.max;
+    if (!valid) return;
+    const targets = shapeBatch().filter(o => (!strokeDetail(key) || shapeValue(o, 'strokeStyle')) && shapeValue(o, key) !== value);
+    if (!targets.length) return;
+    for (const obj of targets) { if (value === field.fallback) delete obj[key]; else obj[key] = value; }
+    changed();
+  }
   // Flips skip text boxes (mirrored glyphs) so a mixed selection still flips its shapes.
   function flipSelection(axis) {
     const slide = selection();
@@ -1173,6 +1212,6 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   }
   return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices,
     toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, applyTextStyle, clearTextFormatting,
-    insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, flipSelection, previewOpacity, setOpacity, selectionOpacity, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
+    insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, flipSelection, shapeState, setShapeField, previewOpacity, setOpacity, selectionOpacity, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };

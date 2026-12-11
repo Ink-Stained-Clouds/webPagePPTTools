@@ -1324,6 +1324,27 @@
     const anyShown = canvasEditor.selectedIndexList().some(i => slideObjects[i]?.hidden !== true);
     $('#ribbonHide').disabled = !count || locked;
     $('#ribbonHide').textContent = count && !anyShown ? '显示对象' : '隐藏对象';
+    const shape = canvasEditor.shapeState();
+    const shapeOff = !shape.count;
+    const { fill, strokeStyle, strokeWidth, strokeColor } = shape.values;
+    const shapeFill = $('#ribbonShapeFill');
+    shapeFill.disabled = shapeOff;
+    if (/^#[0-9a-f]{6}$/i.test(fill)) shapeFill.value = fill;
+    $('#ribbonShapeNoFill').disabled = shapeOff || fill === 'none';
+    $('#ribbonShapeThemeFill').disabled = shapeOff || fill === '';
+    $('#ribbonShapeFillHint').textContent = !shapeOff && fill === null ? '颜色混合' : '';
+    const strokeSelect = $('#ribbonShapeStrokeStyle');
+    strokeSelect.disabled = shapeOff;
+    strokeSelect.value = strokeStyle === null ? 'mixed' : strokeStyle ?? '';
+    const strokeWidthInput = $('#ribbonShapeStrokeWidth');
+    strokeWidthInput.disabled = strokeWidth === undefined;
+    strokeWidthInput.value = strokeWidth ?? '';
+    strokeWidthInput.placeholder = strokeWidth === null ? '混合' : '';
+    const strokeColorInput = $('#ribbonShapeStrokeColor');
+    strokeColorInput.disabled = strokeColor === undefined;
+    if (/^#[0-9a-f]{6}$/i.test(strokeColor)) strokeColorInput.value = strokeColor;
+    $('#ribbonShapeResetStroke').disabled = strokeColor === undefined || strokeColor === '';
+    $('#ribbonShapeHint').hidden = !shapeOff;
     const flippable = canvasEditor.selectedIndexList().some(i => slideObjects[i] && slideObjects[i].type !== 'text');
     $$('[data-flip]').forEach(button => { button.disabled = locked || !flippable; });
     const opacity = canvasEditor.selectionOpacity();
@@ -1361,6 +1382,18 @@
   });
   $('#ribbonLock').addEventListener('click', () => canvasEditor.toggleLock());
   $('#ribbonHide').addEventListener('click', () => canvasEditor.toggleHidden());
+  $('#ribbonShapeFill').addEventListener('change', e => canvasEditor.setShapeField('fill', e.currentTarget.value));
+  $('#ribbonShapeNoFill').addEventListener('click', () => canvasEditor.setShapeField('fill', 'none'));
+  $('#ribbonShapeThemeFill').addEventListener('click', () => canvasEditor.setShapeField('fill', ''));
+  $('#ribbonShapeStrokeStyle').addEventListener('change', e => canvasEditor.setShapeField('strokeStyle', e.currentTarget.value));
+  $('#ribbonShapeStrokeColor').addEventListener('change', e => canvasEditor.setShapeField('strokeColor', e.currentTarget.value));
+  $('#ribbonShapeResetStroke').addEventListener('click', () => canvasEditor.setShapeField('strokeColor', ''));
+  $('#ribbonShapeStrokeWidth').addEventListener('change', e => {
+    const input = e.currentTarget;
+    if (input.value !== '' && input.validity.valid) canvasEditor.setShapeField('strokeWidth', input.valueAsNumber);
+    updateRibbon();
+  });
+  $('#ribbonShapeStrokeWidth').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } });
   $$('[data-flip]').forEach(button => button.addEventListener('click', () => canvasEditor.flipSelection(button.dataset.flip)));
   $('#ribbonOpacity').addEventListener('input', e => {
     canvasEditor.previewOpacity(e.currentTarget.valueAsNumber);
