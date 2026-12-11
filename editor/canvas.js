@@ -696,6 +696,22 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (Object.hasOwn(textFields, key)) return applyTextField(key, value);
   }
   function openLayers() { layersOpen = true; }
+  // Hiding follows groups like locking does, so a group never ends up half visible.
+  function setHidden(slide, indices, hide) {
+    const objects = slide.objects || [];
+    const groups = new Set(indices.map(i => objects[i]?.group).filter(Boolean));
+    const locked = lockedIndices(slide);
+    const targets = objects.flatMap((o, i) => indices.includes(i) || groups.has(o.group) ? [i] : []);
+    if (!targets.length || gesture || targets.some(i => locked.has(i))) return;
+    for (const i of targets) { if (hide) objects[i].hidden = true; else delete objects[i].hidden; }
+    changed();
+  }
+  function toggleHidden() {
+    const slide = selection();
+    if (!slide || !selectedIndices.size) return;
+    const indices = [...selectedIndices];
+    setHidden(slide, indices, indices.some(i => slide.objects[i]?.hidden !== true));
+  }
   function toggleLock() {
     const slide = selection();
     if (slide && selectedIndices.size && !gesture) lockSelection(slide, !selectionLocked(slide));
@@ -824,7 +840,19 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
         row.classList.add('layer-row');
         row.dataset.layerIndex = i;
         row.setAttribute('aria-pressed', String(selectedIndices.has(i)));
-        list.append(row);
+        const shownState = obj.hidden !== true;
+        const eye = button(shownState ? '显示' : '隐藏', () => {
+          setHidden(slide, [i], shownState);
+          host.ownerDocument.querySelector(`[data-layer-eye="${i}"]`)?.focus({ preventScroll: true });
+        });
+        eye.classList.add('layer-eye');
+        eye.dataset.layerEye = i;
+        eye.setAttribute('aria-label', `${shownState ? '隐藏' : '显示'}第 ${i + 1} 层`);
+        eye.setAttribute('aria-pressed', String(!shownState));
+        eye.disabled = locked.has(i);
+        const item = el('div', 'layer-item');
+        item.append(row, eye);
+        list.append(item);
       }
       summary.textContent = `图层 · ${filtered ? `${shown}/` : ''}${objects.length} 个对象`;
       status.textContent = filtered ? (shown ? `匹配 ${shown} 个图层` : '没有匹配的图层。')
@@ -892,10 +920,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (obj) clipboardActions.append(button(isLocked ? '解锁选中对象' : '锁定选中对象', () => lockSelection(slide, !isLocked)));
     if (obj && !isLocked) {
       const hide = selectedObjects(objects).some(o => o.hidden !== true);
-      clipboardActions.append(button(hide ? '隐藏选中对象' : '显示选中对象', () => {
-        for (const o of selectedObjects(slide.objects)) { if (hide) o.hidden = true; else delete o.hidden; }
-        changed();
-      }));
+      clipboardActions.append(button(hide ? '隐藏选中对象' : '显示选中对象', toggleHidden));
     }
     section.append(clipboardActions);
     if (isLocked) section.append(el('p', 'canvas-help', '对象已锁定。解锁后可移动、编辑或删除。'));
@@ -1109,6 +1134,6 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   }
   return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices,
     toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, applyTextStyle, clearTextFormatting,
-    insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
+    insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };

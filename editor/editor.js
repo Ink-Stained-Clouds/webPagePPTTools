@@ -1320,6 +1320,10 @@
     $('#ribbonLayers').disabled = !hasSlide;
     $('#ribbonLock').disabled = !count;
     $('#ribbonLock').textContent = locked ? '解锁对象' : '锁定对象';
+    const slideObjects = state.config.slides[state.selected]?.objects || [];
+    const anyShown = canvasEditor.selectedIndexList().some(i => slideObjects[i]?.hidden !== true);
+    $('#ribbonHide').disabled = !count || locked;
+    $('#ribbonHide').textContent = count && !anyShown ? '显示对象' : '隐藏对象';
     $('#ribbonAnimationSettings').disabled = count !== 1 || locked;
     for (const id of ['ribbonReplay', 'ribbonNotes', 'ribbonPresent']) document.getElementById(id).disabled = !hasSlide;
   }
@@ -1347,6 +1351,7 @@
     revealPanel('properties', $('.canvas-layers', panelEl));
   });
   $('#ribbonLock').addEventListener('click', () => canvasEditor.toggleLock());
+  $('#ribbonHide').addEventListener('click', () => canvasEditor.toggleHidden());
   $('#ribbonGroup').addEventListener('click', () => canvasEditor.groupObjects(true));
   $('#ribbonUngroup').addEventListener('click', () => canvasEditor.groupObjects(false));
   $('#ribbonAlign').addEventListener('change', event => {

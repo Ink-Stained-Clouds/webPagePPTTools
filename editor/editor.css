@@ -269,6 +269,10 @@ html[data-slidekit-theme="light"] .ed-body { --ed-scroll-thumb: #a3b5ca; }
 .layer-search-tools .layer-search { flex: 1; min-width: 0; }
 .layer-search-tools .btn-mini { flex: none; }
 .layer-list { display: grid; gap: 4px; margin-top: 8px; max-height: 220px; overflow: auto; }
+.layer-list .layer-item { display: flex; gap: 4px; min-width: 0; }
+.layer-list .layer-item .layer-row { flex: 1; }
+.layer-list .layer-eye { flex: none; min-width: 44px; }
+.layer-list .layer-eye[aria-pressed="true"] { color: var(--ed-muted); border-style: dashed; }
 .layer-list .layer-row { min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .layer-list .layer-row[aria-pressed="true"] { border-color: var(--ed-accent); color: var(--ed-accent); }
 .canvas-help { color: var(--ed-muted); font-size: 12px; }
