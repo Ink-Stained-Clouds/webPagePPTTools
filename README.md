@@ -110,6 +110,8 @@ items: [
 
 选中对象后，可点「排列 → 隐藏对象」或右栏的「隐藏选中对象」；图层列表每行右侧的「显示／隐藏」按钮可直接切换，不改变当前选区。组合中的对象会一起隐藏，锁定对象需先解锁。隐藏的对象仍保存在工程里，编辑器中以半透明虚线框显示，图层列表标记为「已隐藏」；放映时不显示，也不参与动画。CLI 对应 `objects[].hidden: true`。
 
+「排列 → 透明度」可调整选中对象的不透明度（`0–100%`），支持多选；拖动滑块时实时预览，松开后才记一步撤销。透明度与入场、退出动画叠加，不影响动画效果。锁定对象不可调整。CLI 对应 `objects[].opacity`（百分比，省略即 `100`）。
+
 在「文字 → 字形」中可开关删除线，和下划线可以同时使用。「文字 → 字色与间距」中的字间距为 `-8` 至 `40` 设计像素，`0` 恢复默认；负值收紧、正值拉开，实际距离随画布缩放。CLI 文本对象对应 `strikethrough`（布尔值）和 `letterSpacing`（数值）。
 
 在「文字 → 填充与内边距」中，可给文本框加底色，点击「无填充」恢复透明；内边距为四边统一的 `0–80` 设计像素。实际间距按画布缩放，极小的文本框会自动限制间距以保持原尺寸。CLI 工程中分别用 `objects[].fill`（CSS 色值）和 `objects[].padding`（数值）设置；省略时无填充、无内边距。
@@ -318,6 +320,7 @@ node test/ribbon-text.js
 node test/format-brush.js
 node test/batch-text-style.js
 node test/object-hide.js
+node test/object-opacity.js
 ```
 
 修改播放器或编辑器源码后，运行 `node cli/pack-editor.js` 更新浏览器用的 `editor/assets.generated.js`。`node cli/pack-editor.js --check` 可检查生成文件是否同步。

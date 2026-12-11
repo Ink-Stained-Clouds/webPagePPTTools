@@ -1324,6 +1324,13 @@
     const anyShown = canvasEditor.selectedIndexList().some(i => slideObjects[i]?.hidden !== true);
     $('#ribbonHide').disabled = !count || locked;
     $('#ribbonHide').textContent = count && !anyShown ? '显示对象' : '隐藏对象';
+    const opacity = canvasEditor.selectionOpacity();
+    const opacitySlider = $('#ribbonOpacity');
+    const opacityValue = $('#ribbonOpacityValue');
+    opacitySlider.disabled = opacityValue.disabled = !count || locked;
+    opacitySlider.value = opacity ?? 100;
+    opacityValue.value = opacity ?? '';
+    opacityValue.placeholder = opacity === null ? '混合' : '';
     $('#ribbonAnimationSettings').disabled = count !== 1 || locked;
     for (const id of ['ribbonReplay', 'ribbonNotes', 'ribbonPresent']) document.getElementById(id).disabled = !hasSlide;
   }
@@ -1352,6 +1359,17 @@
   });
   $('#ribbonLock').addEventListener('click', () => canvasEditor.toggleLock());
   $('#ribbonHide').addEventListener('click', () => canvasEditor.toggleHidden());
+  $('#ribbonOpacity').addEventListener('input', e => {
+    canvasEditor.previewOpacity(e.currentTarget.valueAsNumber);
+    $('#ribbonOpacityValue').value = e.currentTarget.value;
+  });
+  $('#ribbonOpacity').addEventListener('change', e => { canvasEditor.setOpacity(e.currentTarget.valueAsNumber); updateRibbon(); });
+  $('#ribbonOpacityValue').addEventListener('change', e => {
+    const input = e.currentTarget;
+    if (input.value !== '' && input.validity.valid) canvasEditor.setOpacity(input.valueAsNumber);
+    updateRibbon();
+  });
+  $('#ribbonOpacityValue').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } });
   $('#ribbonGroup').addEventListener('click', () => canvasEditor.groupObjects(true));
   $('#ribbonUngroup').addEventListener('click', () => canvasEditor.groupObjects(false));
   $('#ribbonAlign').addEventListener('change', event => {

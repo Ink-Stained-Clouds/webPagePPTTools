@@ -410,6 +410,8 @@
           width: `${w}%`, height: `${h}%`,
           // Separate the authored angle from the timeline's animated transform.
           rotate: Number.isFinite(obj.rotation) && obj.rotation % 360 !== 0 ? `${obj.rotation % 360}deg` : '',
+          // filter, not opacity: entrance/exit effects animate opacity, and the two multiply.
+          filter: Number.isFinite(obj.opacity) && obj.opacity < 100 ? `opacity(${clamp(obj.opacity, 0, 100)}%)` : '',
         });
         if (obj.type === 'text') {
           renderObjectText(box, obj);

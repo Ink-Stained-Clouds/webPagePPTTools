@@ -706,6 +706,28 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     for (const i of targets) { if (hide) objects[i].hidden = true; else delete objects[i].hidden; }
     changed();
   }
+  function opacityTargets() {
+    const slide = selection();
+    if (!slide || !selectedIndices.size || gesture || selectionLocked(slide)) return [];
+    return [...selectedIndices].map(i => ({ obj: slide.objects[i], node: host.querySelector(`.is-active [data-object="${i}"]`) }));
+  }
+  // Live preview only: no history entry until the value is committed.
+  function previewOpacity(value) {
+    for (const { node } of opacityTargets()) if (node) node.style.filter = value < 100 ? `opacity(${value}%)` : '';
+  }
+  function setOpacity(value) {
+    if (!Number.isFinite(value) || value < 0 || value > 100) return;
+    const targets = opacityTargets().filter(({ obj }) => (obj.opacity ?? 100) !== value);
+    if (!targets.length) return;
+    for (const { obj } of targets) { if (value === 100) delete obj.opacity; else obj.opacity = value; }
+    changed();
+  }
+  function selectionOpacity() {
+    const slide = selection();
+    if (!slide || !selectedIndices.size) return undefined;
+    const values = [...selectedIndices].map(i => slide.objects[i]?.opacity ?? 100);
+    return values.every(v => v === values[0]) ? values[0] : null;
+  }
   function toggleHidden() {
     const slide = selection();
     if (!slide || !selectedIndices.size) return;
@@ -1134,6 +1156,6 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   }
   return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices,
     toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, applyTextStyle, clearTextFormatting,
-    insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
+    insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, previewOpacity, setOpacity, selectionOpacity, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };
