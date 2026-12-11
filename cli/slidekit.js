@@ -141,6 +141,10 @@ function validateConfig(config) {
       }
       if (obj.layerName != null && (typeof obj.layerName !== 'string' || !obj.layerName.trim() || obj.layerName.length > 80 || /[\r\n]/.test(obj.layerName))) err(`${loc}.layerName`, '应为 1–80 个字符的单行名称');
       if (obj.opacity != null && (!Number.isFinite(obj.opacity) || obj.opacity < 0 || obj.opacity > 100)) err(`${loc}.opacity`, '应为 0–100 之间的百分比');
+      for (const key of ['flipX', 'flipY']) {
+        if (obj[key] != null && typeof obj[key] !== 'boolean') err(`${loc}.${key}`, '应为布尔值');
+      }
+      if (obj.type === 'text' && (obj.flipX === true || obj.flipY === true)) warn(loc, '文本框不支持翻转，将忽略 flipX / flipY');
       if (obj.hidden != null && typeof obj.hidden !== 'boolean') err(`${loc}.hidden`, '应为布尔值');
       if (obj.locked != null && typeof obj.locked !== 'boolean') err(`${loc}.locked`, '应为布尔值');
       if (obj.animationOrder != null && (!Number.isSafeInteger(obj.animationOrder) || obj.animationOrder < 0)) err(`${loc}.animationOrder`, '应为非负整数');

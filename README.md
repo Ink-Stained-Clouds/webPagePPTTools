@@ -110,6 +110,8 @@ items: [
 
 选中对象后，可点「排列 → 隐藏对象」或右栏的「隐藏选中对象」；图层列表每行右侧的「显示／隐藏」按钮可直接切换，不改变当前选区。组合中的对象会一起隐藏，锁定对象需先解锁。隐藏的对象仍保存在工程里，编辑器中以半透明虚线框显示，图层列表标记为「已隐藏」；放映时不显示，也不参与动画。CLI 对应 `objects[].hidden: true`。
 
+「排列 → 翻转」可水平或垂直镜像图片、形状和 3D 对象，再点一次即可恢复。翻转可与旋转、透明度和动画叠加。文本框不翻转，以免文字变成镜像；多选时只翻转其中的非文本对象。CLI 对应 `objects[].flipX` / `flipY`（布尔值）。
+
 「排列 → 透明度」可调整选中对象的不透明度（`0–100%`），支持多选；拖动滑块时实时预览，松开后才记一步撤销。透明度与入场、退出动画叠加，不影响动画效果。锁定对象不可调整。CLI 对应 `objects[].opacity`（百分比，省略即 `100`）。
 
 在「文字 → 字形」中可开关删除线，和下划线可以同时使用。「文字 → 字色与间距」中的字间距为 `-8` 至 `40` 设计像素，`0` 恢复默认；负值收紧、正值拉开，实际距离随画布缩放。CLI 文本对象对应 `strikethrough`（布尔值）和 `letterSpacing`（数值）。
@@ -321,6 +323,7 @@ node test/format-brush.js
 node test/batch-text-style.js
 node test/object-hide.js
 node test/object-opacity.js
+node test/object-flip.js
 ```
 
 修改播放器或编辑器源码后，运行 `node cli/pack-editor.js` 更新浏览器用的 `editor/assets.generated.js`。`node cli/pack-editor.js --check` 可检查生成文件是否同步。

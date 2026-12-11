@@ -413,6 +413,12 @@
           // filter, not opacity: entrance/exit effects animate opacity, and the two multiply.
           filter: Number.isFinite(obj.opacity) && obj.opacity < 100 ? `opacity(${clamp(obj.opacity, 0, 100)}%)` : '',
         });
+        // Mirror the content, not the box, so editor handles keep their corners.
+        // Text never mirrors: reversed glyphs are never what an author wants.
+        if (obj.type !== 'text' && (obj.flipX === true || obj.flipY === true)) {
+          box.classList.add('sk-object-flipped');
+          box.style.setProperty('--sk-flip', `${obj.flipX === true ? -1 : 1} ${obj.flipY === true ? -1 : 1}`);
+        }
         if (obj.type === 'text') {
           renderObjectText(box, obj);
           box.style.color = obj.color || 'inherit';

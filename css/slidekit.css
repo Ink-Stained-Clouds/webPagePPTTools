@@ -1380,6 +1380,7 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-template-objects .sk-object { pointer-events: auto; }
 .sk-object { position: absolute; overflow: hidden; }
 .sk-object.sk-object-hidden { display: none; }
+.sk-object-flipped > :not(.object-resize):not(.object-rotate) { scale: var(--sk-flip); }
 .sk-embedded .sk-object.sk-object-hidden { display: block; opacity: .35; outline: 1px dashed currentColor; outline-offset: -1px; }
 .sk-object-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.2; padding: var(--sk-text-padding, 0); border-radius: var(--sk-text-radius, 0); }
 .sk-object-text[data-box-shadow="soft"] { box-shadow: 0 .6cqw 1.6cqw rgba(0, 0, 0, .28); }

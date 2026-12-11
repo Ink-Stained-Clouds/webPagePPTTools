@@ -1324,6 +1324,8 @@
     const anyShown = canvasEditor.selectedIndexList().some(i => slideObjects[i]?.hidden !== true);
     $('#ribbonHide').disabled = !count || locked;
     $('#ribbonHide').textContent = count && !anyShown ? '显示对象' : '隐藏对象';
+    const flippable = canvasEditor.selectedIndexList().some(i => slideObjects[i] && slideObjects[i].type !== 'text');
+    $$('[data-flip]').forEach(button => { button.disabled = locked || !flippable; });
     const opacity = canvasEditor.selectionOpacity();
     const opacitySlider = $('#ribbonOpacity');
     const opacityValue = $('#ribbonOpacityValue');
@@ -1359,6 +1361,7 @@
   });
   $('#ribbonLock').addEventListener('click', () => canvasEditor.toggleLock());
   $('#ribbonHide').addEventListener('click', () => canvasEditor.toggleHidden());
+  $$('[data-flip]').forEach(button => button.addEventListener('click', () => canvasEditor.flipSelection(button.dataset.flip)));
   $('#ribbonOpacity').addEventListener('input', e => {
     canvasEditor.previewOpacity(e.currentTarget.valueAsNumber);
     $('#ribbonOpacityValue').value = e.currentTarget.value;

@@ -706,6 +706,16 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     for (const i of targets) { if (hide) objects[i].hidden = true; else delete objects[i].hidden; }
     changed();
   }
+  // Flips skip text boxes (mirrored glyphs) so a mixed selection still flips its shapes.
+  function flipSelection(axis) {
+    const slide = selection();
+    if (!slide || !selectedIndices.size || gesture || selectionLocked(slide)) return;
+    const key = axis === 'x' ? 'flipX' : 'flipY';
+    const targets = selectedObjects(slide.objects).filter(o => o.type !== 'text');
+    if (!targets.length) return;
+    for (const obj of targets) { if (obj[key] === true) delete obj[key]; else obj[key] = true; }
+    changed();
+  }
   function opacityTargets() {
     const slide = selection();
     if (!slide || !selectedIndices.size || gesture || selectionLocked(slide)) return [];
@@ -1020,6 +1030,13 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       changed();
     }
     rotation.append(button('左转 90°', () => turn(-90)), button('右转 90°', () => turn(90)));
+    if (obj.type !== 'text') {
+      const flipH = button('水平翻转', () => flipSelection('x'));
+      const flipV = button('垂直翻转', () => flipSelection('y'));
+      flipH.setAttribute('aria-pressed', String(obj.flipX === true));
+      flipV.setAttribute('aria-pressed', String(obj.flipY === true));
+      rotation.append(flipH, flipV);
+    }
     section.append(fieldRow('画布旋转（度）', angle), rotation);
     if (obj.type === 'text') {
       section.append(fieldRow('文字', textArea(obj.text, '', v => { obj.text = v; refresh(); })));
@@ -1156,6 +1173,6 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   }
   return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices,
     toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, applyTextStyle, clearTextFormatting,
-    insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, previewOpacity, setOpacity, selectionOpacity, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
+    insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, flipSelection, previewOpacity, setOpacity, selectionOpacity, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };
