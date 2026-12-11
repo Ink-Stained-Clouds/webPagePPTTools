@@ -35,7 +35,10 @@ const { chromium } = require('playwright-core');
     await align.selectOption('x:start');
     assert.deepEqual(await lefts(), [leftmost, leftmost]);
     await buttons('排列', '组合对象').click();
-    assert.equal(await align.isDisabled(), true);
+    // A single group is one unit: it still aligns to the page, but spacing and 相对页面 need two units.
+    assert.equal(await align.isDisabled(), false);
+    assert.equal(await toolbar('排列').getByLabel('相对页面').isDisabled(), true);
+    assert.equal(await align.locator('option[value="x:space"]').isDisabled(), true);
     await buttons('排列', '取消对象组合').click();
     assert.equal(await align.isDisabled(), false);
     await layers.getByRole('button', { name: '矩形', exact: true }).click();

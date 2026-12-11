@@ -1243,8 +1243,12 @@
     $('#ribbonGroup').disabled = locked || units < 2;
     $('#ribbonUngroup').disabled = locked || !grouped;
     const align = $('#ribbonAlign');
-    align.disabled = locked || units < 2;
-    align.querySelectorAll('option[value$=":space"]').forEach(option => { option.disabled = units < 3; });
+    const alignPage = $('#ribbonAlignPage');
+    // One unit has nothing to align against, so it always aligns to the page.
+    const toPage = units === 1 || alignPage.checked;
+    alignPage.disabled = locked || units < 2;
+    align.disabled = locked || units < 1;
+    align.querySelectorAll('option[value$=":space"]').forEach(option => { option.disabled = units < (toPage ? 2 : 3); });
     $('#ribbonAlignStatus').textContent = '';
     const text = canvasEditor.selectedText();
     const brushMode = canvasEditor.textBrushMode();
@@ -1429,8 +1433,12 @@
     if (!input.value) return;
     const [axis, mode] = input.value.split(':');
     input.value = '';
-    $('#ribbonAlignStatus').textContent = canvasEditor.alignObjects(axis, mode) === false ? '空间不足，请拉开最外侧对象。' : '';
+    const toPage = canvasEditor.ribbonState().units === 1 || $('#ribbonAlignPage').checked;
+    const result = canvasEditor.alignObjects(axis, mode, toPage);
+    $('#ribbonAlignStatus').textContent = result !== false ? ''
+      : toPage ? '对象总尺寸超过页面，无法等距分布。' : '空间不足，请拉开最外侧对象。';
   });
+  $('#ribbonAlignPage').addEventListener('change', () => updateRibbon());
   $('#ribbonTextQuickStyle').addEventListener('change', event => {
     const input = event.currentTarget;
     const style = input.value;

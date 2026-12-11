@@ -502,6 +502,45 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) host.addEventListener(type, finish);
 
+  // Page alignment moves the whole selection as one block so its internal layout is kept;
+  // spacing to the page spreads units edge to edge across the full slide.
+  function arrangeToPage(objects, axis, mode) {
+    const frame = host.querySelector('.is-active .sk-canvas');
+    const size = axis === 'x' ? 'w' : 'h';
+    const units = new Map();
+    for (const index of selectedIndices) {
+      const obj = objects[index];
+      const initial = coordinates(frame.querySelector(`[data-object="${index}"]`));
+      const key = obj.group || index;
+      if (!units.has(key)) units.set(key, { entries: [], start: Infinity, end: -Infinity });
+      const unit = units.get(key);
+      unit.entries.push({ obj, initial });
+      unit.start = Math.min(unit.start, initial[axis]);
+      unit.end = Math.max(unit.end, initial[axis] + initial[size]);
+    }
+    const list = [...units.values()].sort((a, b) => a.start - b.start);
+    const extent = unit => unit.end - unit.start;
+    const moves = new Map();
+    if (mode === 'space') {
+      const gap = (100 - list.reduce((total, unit) => total + extent(unit), 0)) / (list.length - 1);
+      if (list.length < 2 || gap < 0) return false;
+      let cursor = 0;
+      for (const unit of list) { moves.set(unit, cursor - unit.start); cursor += extent(unit) + gap; }
+    } else {
+      const lo = Math.min(...list.map(u => u.start)), hi = Math.max(...list.map(u => u.end));
+      const destination = { start: 0, center: (100 - (hi - lo)) / 2, end: 100 - (hi - lo) }[mode];
+      for (const unit of list) moves.set(unit, destination - lo);
+    }
+    let modified = false;
+    for (const unit of list) {
+      const delta = moves.get(unit);
+      for (const { obj, initial } of unit.entries) {
+        const next = Math.round(clamp(initial[axis] + delta, 0, 100 - initial[size]) * 1000) / 1000;
+        if (next !== obj[axis]) { obj[axis] = next; modified = true; }
+      }
+    }
+    if (modified) changed();
+  }
   function arrange(objects, axis, mode) {
     const frame = host.querySelector('.is-active .sk-canvas');
     const size = axis === 'x' ? 'w' : 'h';
@@ -580,10 +619,12 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     } else items.forEach(o => { delete o.group; });
     changed();
   }
-  function alignObjects(axis, mode) {
+  function alignObjects(axis, mode, toPage = false) {
     const slide = selection();
     const { units, locked } = ribbonState();
-    if (!slide || locked || gesture || units < (mode === 'space' ? 3 : 2)) return;
+    if (!slide || locked || gesture) return;
+    if (toPage) return units >= (mode === 'space' ? 2 : 1) ? arrangeToPage(slide.objects, axis, mode) : undefined;
+    if (units < (mode === 'space' ? 3 : 2)) return;
     return arrange(slide.objects, axis, mode);
   }
   function selectedText() {
