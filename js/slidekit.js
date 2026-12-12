@@ -38,8 +38,35 @@
     star: '50,4 61,38 97,38 68,59 79,94 50,73 21,94 32,59 3,38 39,38',
     hexagon: '26,5 74,5 97,50 74,95 26,95 3,50',
   };
+  /* Two-stop linear gradient: { from, to, angle } with CSS colors and degrees (0 = upward). */
+  function gradientOf(obj) {
+    const g = obj?.gradient;
+    if (!g || typeof g.from !== 'string' || typeof g.to !== 'string' || !g.from.trim() || !g.to.trim()) return null;
+    return { from: g.from, to: g.to, angle: Number.isFinite(g.angle) ? ((g.angle % 360) + 360) % 360 : 180 };
+  }
+  /* crop: {l,t,r,b} percent trimmed from each source edge; the rest of the image fills the box. */
+  function cropValues(crop) {
+    const c = k => clamp(Number.isFinite(crop?.[k]) ? crop[k] : 0, 0, 95);
+    const l = c('l'), t = c('t');
+    return { l, t, r: Math.min(c('r'), 99 - l), b: Math.min(c('b'), 99 - t) };
+  }
+  function applyImageCrop(img, crop) {
+    const { l, t, r, b } = cropValues(crop);
+    if (!(l || t || r || b)) {
+      if (img.dataset.cropped) {
+        for (const key of ['position', 'objectFit', 'maxWidth', 'width', 'height', 'left', 'top']) img.style[key] = '';
+        delete img.dataset.cropped;
+        if (img.dataset.fit) img.style.objectFit = img.dataset.fit;
+      }
+      return;
+    }
+    if (!img.dataset.cropped) { img.dataset.cropped = '1'; img.dataset.fit = img.style.objectFit; }
+    const vw = 100 - l - r, vh = 100 - t - b;
+    Object.assign(img.style, { position: 'absolute', objectFit: 'fill', maxWidth: 'none',
+      width: `${10000 / vw}%`, height: `${10000 / vh}%`, left: `${-l * 100 / vw}%`, top: `${-t * 100 / vh}%` });
+  }
+  const cssGradient = g => `linear-gradient(${g.angle}deg, ${g.from}, ${g.to})`;
   function presetShape(obj) {
-    const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
     svg.setAttribute('class', 'sk-object-shape sk-shape-svg');
     svg.setAttribute('viewBox', '0 0 100 100');
@@ -47,6 +74,23 @@
     const poly = document.createElementNS(svgNS, 'polygon');
     poly.setAttribute('points', SHAPE_PRESETS[obj.preset] || SHAPE_PRESETS.triangle);
     poly.style.fill = obj.fill === 'none' ? 'none' : obj.fill || 'var(--sk-cyan)';
+    const grad = gradientOf(obj);
+    if (grad) {
+      const id = `sk-grad-${++svgSeq}`;
+      const def = document.createElementNS(svgNS, 'linearGradient');
+      def.id = id;
+      def.setAttribute('gradientTransform', `rotate(${grad.angle - 90} .5 .5)`);
+      for (const [offset, color] of [[0, grad.from], [1, grad.to]]) {
+        const stop = document.createElementNS(svgNS, 'stop');
+        stop.setAttribute('offset', offset);
+        stop.style.stopColor = color;
+        def.append(stop);
+      }
+      const defs = document.createElementNS(svgNS, 'defs');
+      defs.append(def);
+      svg.append(defs);
+      poly.style.fill = `url(#${id})`;
+    }
     if (['solid', 'dashed', 'dotted'].includes(obj.strokeStyle)) {
       const width = clamp(Number.isFinite(obj.strokeWidth) ? obj.strokeWidth : 6, 1, 40);
       poly.style.stroke = typeof obj.strokeColor === 'string' ? obj.strokeColor : 'var(--sk-fg)';
@@ -690,6 +734,7 @@
           renderObjectText(box, obj);
           box.style.color = obj.color || 'inherit';
           if (typeof obj.fill === 'string') box.style.backgroundColor = obj.fill;
+          if (gradientOf(obj)) box.style.backgroundImage = cssGradient(gradientOf(obj));
           if (Number.isFinite(obj.padding) && obj.padding > 0) {
             // Keep the authored box size and leave content space even on small boxes.
             box.style.setProperty('--sk-text-padding', `min(${size(obj.padding, 0, 0, 80) / 10}cqw, calc(${w}cqw * .4), calc(${h}cqh * .4))`);
@@ -732,6 +777,16 @@
           if (['cover', 'fill'].includes(obj.fit)) img.style.objectFit = obj.fit;
           // Only "cover" crops, so only it has a crop position to choose.
           if (obj.fit === 'cover' && ['top', 'bottom', 'left', 'right'].includes(obj.focus)) img.style.objectPosition = obj.focus;
+          // crop: {l,t,r,b} percent trimmed from each source edge; the remaining part fills the box.
+          applyImageCrop(img, obj.crop);
+          const filters = [];
+          if (Number.isFinite(obj.brightness) && obj.brightness !== 100) filters.push(`brightness(${clamp(obj.brightness, 0, 200)}%)`);
+          if (Number.isFinite(obj.contrast) && obj.contrast !== 100) filters.push(`contrast(${clamp(obj.contrast, 0, 200)}%)`);
+          if (obj.filter === 'grayscale') filters.push('grayscale(1)');
+          if (obj.filter === 'sepia') filters.push('sepia(.85)');
+          if (obj.filter === 'blur') filters.push('blur(.3cqw)');
+          if (obj.filter === 'saturate') filters.push('saturate(1.8)');
+          if (filters.length) img.style.filter = filters.join(' ');
           if (Number.isFinite(obj.cornerRadius) && obj.cornerRadius > 0) {
             img.style.borderRadius = `min(${size(obj.cornerRadius, 0, 0, 80) / 10}cqw, ${w / 2}cqw, ${h / 2}cqh)`;
           }
@@ -771,6 +826,7 @@
         } else {
           const shape = el('div', 'sk-object-shape');
           shape.style.backgroundColor = obj.fill === 'none' ? 'transparent' : obj.fill || 'var(--sk-cyan)';
+          if (gradientOf(obj)) shape.style.backgroundImage = cssGradient(gradientOf(obj));
           if (['solid', 'dashed', 'dotted'].includes(obj.strokeStyle)) {
             shape.style.borderStyle = obj.strokeStyle;
             shape.style.borderWidth = `min(${size(obj.strokeWidth, 6, 1, 40) / 10}cqw, calc(${w}cqw * .2), calc(${h}cqh * .2))`;
@@ -1202,8 +1258,30 @@
       return button;
     }
 
+    /* Header/footer bands: { header, footer, pageNumber, date, skipFirst } in options.footer.
+       Slides opt out with hideFooter: true. Section labels come from slide.section. */
+    function paintFooters() {
+      const f = options.footer || {};
+      let section = '';
+      slides.forEach((s, i) => {
+        s.element.querySelector(':scope > .sk-footer')?.remove();
+        if (typeof s.config.section === 'string' && s.config.section.trim()) section = s.config.section.trim();
+        if (s.config.hideFooter === true || (f.skipFirst === true && i === 0)) return;
+        const left = [f.footer, f.showSection === true ? section : ''].filter(v => typeof v === 'string' && v.trim()).join(' · ');
+        const date = f.date === true ? new Date().toLocaleDateString('zh-CN') : typeof f.date === 'string' ? f.date : '';
+        const num = f.pageNumber === true ? `${i + 1} / ${slides.length}` : '';
+        if (!f.header && !left && !date && !num) return;
+        const band = el('div', 'sk-footer');
+        band.setAttribute('aria-hidden', 'true');
+        if (f.header) band.append(el('span', 'sk-footer-header', f.header));
+        band.append(el('span', 'sk-footer-left', left), el('span', 'sk-footer-date', date), el('span', 'sk-footer-num', num));
+        s.element.append(band);
+      });
+    }
+
     function renumber() {
       slides.forEach((s, i) => { s.element.dataset.page = pad2(i + 1); });
+      paintFooters();
       dots.forEach((d, i) => d.setAttribute('aria-label', '第 ' + (i + 1) + ' 页'));
       pageTotal.textContent = pad2(slides.length);
     }
@@ -1248,6 +1326,7 @@
       old.element.replaceWith(built.element);
       slides[index] = built;
       if (index === current) built.element.classList.add('is-active');
+      paintFooters();
       syncUI();
       return built;
     }
@@ -1611,7 +1690,7 @@
       slides,
       element: deck,
       show(index) { goTo(index); },
-      setOption(key, value) { options[key] = value; },
+      setOption(key, value) { options[key] = value; if (key === 'footer') paintFooters(); },
       setBrand(text) { brand.textContent = text; },
       setClickAdvance(v) { clickAdvance = !!v; },
       syncUI,
@@ -1634,5 +1713,5 @@
     return deck;
   }
 
-  global.SlideKit = { create, render, layouts, renderObjectText, objectTypes: OBJECT_TYPES, version: '1.1.0' };
+  global.SlideKit = { create, render, layouts, renderObjectText, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, version: '1.1.0' };
 })(window);

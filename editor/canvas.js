@@ -1,5 +1,5 @@
 /* Freeform object editing. The runtime renders the same object data without these controls. */
-window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel, saveText, saveLayerName, masterOf }) {
+window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel, saveText, saveLayerName, masterOf, guides }) {
   const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', shape: '形状', line: '线条', table: '表格', chart: '图表', diagram: '图示', media: '音视频', scene3d: '3D 场景' };
   const lineNames = { straight: '直线', arrow: '箭头线', elbow: '肘形连接线' };
   const chartNames = { bar: '柱状图', line: '折线图' };
@@ -91,6 +91,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     frame.querySelector('.selection-bounds')?.remove();
     frame.querySelector('.object-resize')?.remove();
     frame.querySelector('.object-rotate')?.remove();
+    paintAids(frame);
+    markCrop(frame);
+    if (isCropping()) return;
     const boxes = [...frame.querySelectorAll('.is-selected[data-object]')];
     if (!boxes.length || boxes.some(box => box.classList.contains('is-locked'))) return;
     const handle = document.createElement('span');
@@ -115,6 +118,44 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     placeRotateHandle(frame, anchor);
   }
   function changed() { refresh(); rebuildPanel(); }
+  function paintAids(frame) {
+    frame.querySelectorAll(':scope > .canvas-grid, :scope > .canvas-guide, :scope > .canvas-ruler').forEach(n => n.remove());
+    if (frame.classList.contains('sk-template-objects')) return;
+    if (view.grid) {
+      const grid = document.createElement('div');
+      grid.className = 'canvas-grid';
+      grid.setAttribute('aria-hidden', 'true');
+      grid.style.setProperty('--grid-x', `${view.gridStep}%`);
+      grid.style.setProperty('--grid-y', `${view.gridStep * 16 / 9}%`);
+      frame.append(grid);
+    }
+    const g = guides?.();
+    for (const axis of ['x', 'y']) for (const [i, value] of (g?.[axis] || []).entries()) {
+      const line = document.createElement('div');
+      line.className = `canvas-guide canvas-guide-${axis}`;
+      line.dataset.guideAxis = axis;
+      line.dataset.guideIndex = i;
+      line.title = `参考线 ${value.toFixed(1)}%（拖出画布即删除）`;
+      line.style[axis === 'x' ? 'left' : 'top'] = `${value}%`;
+      frame.append(line);
+    }
+    if (view.rulers) {
+      for (const axis of ['x', 'y']) {
+        const ruler = document.createElement('div');
+        ruler.className = `canvas-ruler canvas-ruler-${axis}`;
+        ruler.dataset.rulerAxis = axis;
+        ruler.title = '从标尺拖出参考线';
+        const count = axis === 'x' ? 16 : 9;
+        for (let i = 1; i < count; i++) {
+          const tick = document.createElement('span');
+          tick.style[axis === 'x' ? 'left' : 'top'] = `${i * 100 / count}%`;
+          tick.textContent = String(i * 100);
+          ruler.append(tick);
+        }
+        frame.append(ruler);
+      }
+    }
+  }
   function coordinates(node) {
     return Object.fromEntries([['x', 'left'], ['y', 'top'], ['w', 'width'], ['h', 'height']].map(([key, prop]) => [key, parseFloat(node.style[prop])]));
   }
@@ -290,10 +331,33 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const frame = event.target.closest('.sk-canvas') || (slideNode === event.target ? slideNode.querySelector('.sk-template-objects') : null);
     const slide = selection();
     if (!frame || !slide || !frame.closest('.sk-slide.is-active')) return;
-    const box = event.target.closest('.sk-object[data-object]');
-    if (box && lockedIndices(slide).has(Number(box.dataset.object))) return;
     const bounds = frame.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
+    const aid = event.target.closest('.canvas-ruler, .canvas-guide');
+    if (aid && guides) {
+      event.preventDefault();
+      // The top ruler pulls out horizontal guides (a y position) and the left ruler vertical ones.
+      const axis = aid.dataset.rulerAxis ? (aid.dataset.rulerAxis === 'x' ? 'y' : 'x') : aid.dataset.guideAxis;
+      const list = guides(true)[axis];
+      let index = aid.dataset.guideIndex != null ? Number(aid.dataset.guideIndex) : list.push(axis === 'x' ? 0 : 0) - 1;
+      gesture = { id: event.pointerId, guide: { axis, index, line: aid.matches('.canvas-guide') ? aid : null, list, isNew: aid.dataset.guideIndex == null },
+        frame, bounds, slide, capture: frame };
+      frame.setPointerCapture(event.pointerId);
+      return;
+    }
+    const cropHandle = event.target.closest('.crop-handle');
+    if (cropHandle && isCropping()) {
+      event.preventDefault();
+      const obj = cropping.obj;
+      const node = cropHandle.closest('[data-object]');
+      gesture = { id: event.pointerId, crop: { edge: cropHandle.dataset.cropEdge, obj, node, img: node.querySelector('img'),
+        initial: { ...coordinates(node) }, start: SlideKit.cropValues(obj.crop) }, frame, bounds, slide, x: event.clientX, y: event.clientY, capture: frame };
+      frame.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (isCropping() && !event.target.closest('.is-cropping')) { cropping = null; mark(); rebuildPanel(); }
+    const box = event.target.closest('.sk-object[data-object]');
+    if (box && lockedIndices(slide).has(Number(box.dataset.object))) return;
     const rotate = event.target.closest('.object-rotate');
     if (rotate) {
       const entries = rotationEntries(frame, slide);
@@ -355,12 +419,45 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       return { node, obj: slide.objects[i], initial: coordinates(node) };
     });
     const initialRotation = resize ? (parseFloat(box.style.rotate) || 0) : 0;
-    gesture = { id: event.pointerId, slide, entries, resize, initialRotation, bounds, frame, x: event.clientX, y: event.clientY, capture: box };
+    gesture = { id: event.pointerId, slide, entries, resize, initialRotation, bounds, frame, x: event.clientX, y: event.clientY, capture: box, clicked: index };
     box.setPointerCapture(event.pointerId);
   });
   host.addEventListener('pointermove', event => {
     const g = gesture;
     if (!g || event.pointerId !== g.id) return;
+    if (g.guide) {
+      const { axis } = g.guide;
+      const raw = axis === 'x' ? (event.clientX - g.bounds.left) / g.bounds.width : (event.clientY - g.bounds.top) / g.bounds.height;
+      g.guide.value = Math.round(raw * 1000) / 10;
+      g.guide.outside = raw < -0.02 || raw > 1.02;
+      let line = g.guide.line;
+      if (!line) {
+        line = g.guide.line = document.createElement('div');
+        line.className = `canvas-guide canvas-guide-${axis}`;
+        g.frame.append(line);
+      }
+      line.style[axis === 'x' ? 'left' : 'top'] = `${clamp(g.guide.value, 0, 100)}%`;
+      line.classList.toggle('is-removing', g.guide.outside);
+      return;
+    }
+    if (g.crop) {
+      const c = g.crop;
+      const { edge } = c;
+      const r = c.initial, s = c.start;
+      // Size of the full source image in canvas percent, from the crop at drag start.
+      const fullW = r.w * 100 / (100 - s.l - s.r), fullH = r.h * 100 / (100 - s.t - s.b);
+      const dx = (event.clientX - g.x) * 100 / g.bounds.width, dy = (event.clientY - g.y) * 100 / g.bounds.height;
+      const next = { ...s }, rect = { ...r };
+      if (edge === 'l') { const d = clamp(dx, -s.l * fullW / 100, r.w - 1); next.l = s.l + d * 100 / fullW; rect.x = r.x + d; rect.w = r.w - d; }
+      if (edge === 'r') { const d = clamp(-dx, -s.r * fullW / 100, r.w - 1); next.r = s.r + d * 100 / fullW; rect.w = r.w - d; }
+      if (edge === 't') { const d = clamp(dy, -s.t * fullH / 100, r.h - 1); next.t = s.t + d * 100 / fullH; rect.y = r.y + d; rect.h = r.h - d; }
+      if (edge === 'b') { const d = clamp(-dy, -s.b * fullH / 100, r.h - 1); next.b = s.b + d * 100 / fullH; rect.h = r.h - d; }
+      if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > 100 || rect.y + rect.h > 100) return;
+      c.next = next; c.rect = rect;
+      position(c.node, rect);
+      if (c.img) SlideKit.applyImageCrop(c.img, next);
+      return;
+    }
     if (g.rotation) {
       const dx = event.clientX - g.center.x, dy = event.clientY - g.center.y;
       if (Math.hypot(dx, dy) < 3) return;
@@ -424,7 +521,11 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const max = Math.max(...g.entries.map(e => e.initial[axis] + e.initial[size]));
       const base = clamp(delta, -min, 100 - max);
       if (g.resize || event.altKey) return base;
-      const anchors = [0, 50, 100];
+      const anchors = [0, 50, 100, ...(guides?.()?.[axis] || [])];
+      if (view.snapGrid) {
+        const step = axis === 'x' ? view.gridStep : view.gridStep * 16 / 9;
+        for (let v = step; v < 100; v += step) anchors.push(Math.round(v * 1000) / 1000);
+      }
       for (const node of g.frame.querySelectorAll('[data-object]')) {
         if (selectedIndices.has(Number(node.dataset.object))) continue;
         const r = coordinates(node);
@@ -474,6 +575,28 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const g = gesture;
     if (!g || g.id !== event.pointerId) return;
     gesture = null;
+    if (g.guide) {
+      const { list, index, value, outside, isNew } = g.guide;
+      if (event.type === 'pointerup' && value != null && !outside) list[index] = clamp(value, 0, 100);
+      else if (event.type === 'pointerup' || isNew) list.splice(index, 1);
+      guides(true, true);
+      mark();
+      return;
+    }
+    if (g.crop) {
+      const { obj, next, rect, node, img, initial, start } = g.crop;
+      if (event.type === 'pointerup' && next) {
+        const round = v => Math.round(v * 100) / 100;
+        const crop = { l: round(next.l), t: round(next.t), r: round(next.r), b: round(next.b) };
+        if (Object.values(crop).some(Boolean)) obj.crop = crop; else delete obj.crop;
+        for (const key of ['x', 'y', 'w', 'h']) obj[key] = Math.round(rect[key] * 1000) / 1000;
+        changed();
+      } else {
+        position(node, initial);
+        if (img) SlideKit.applyImageCrop(img, start);
+      }
+      return;
+    }
     if (g.rotation) {
       if (g.slide === activeSlide() && event.type === 'pointerup' && g.angle != null && normalizedAngle(g.original) !== g.angle) {
         commitRotation(g.entries, g.positions);
@@ -501,7 +624,15 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       mark();
       return;
     }
-    if (!g.entries.some(e => e.draft && Object.keys(e.initial).some(key => e.initial[key] !== e.draft[key]))) return;
+    if (!g.entries.some(e => e.draft && Object.keys(e.initial).some(key => e.initial[key] !== e.draft[key]))) {
+      // A plain click (no drag) inside a multi-selection narrows it to the clicked object or its group.
+      if (!g.resize && g.clicked != null && selectedIndices.size > 1) {
+        const before = selectedIndices.size;
+        choose(g.slide, g.clicked);
+        if (selectedIndices.size !== before) rebuildPanel();
+      }
+      return;
+    }
     for (const { obj, draft } of g.entries) {
       for (const key of ['x', 'y', 'w', 'h']) obj[key] = Math.round(draft[key] * 1000) / 1000;
     }
@@ -829,6 +960,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     strokeStyle: { fallback: '', choices: ['', 'solid', 'dashed', 'dotted'] },
     strokeWidth: { fallback: 6, min: 1, max: 40 },
     strokeColor: { fallback: '', color: true },
+    brightness: { fallback: 100, min: 0, max: 200 },
+    contrast: { fallback: 100, min: 0, max: 200 },
+    filter: { fallback: '', choices: ['', 'grayscale', 'sepia', 'blur', 'saturate'] },
   };
   const imageValue = (obj, key) => {
     const { fallback, choices } = imageFields[key];
@@ -864,6 +998,65 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     for (const obj of targets) { if (value === field.fallback) delete obj[key]; else obj[key] = value; }
     changed();
   }
+  function gradientTargets() {
+    const slide = selection();
+    if (!slide || gesture || selectionLocked(slide)) return [];
+    return selectedObjects(slide.objects || []).filter(o => isShape(o) || isText(o));
+  }
+  function gradientState() {
+    const targets = gradientTargets();
+    const first = targets[0]?.gradient;
+    const same = targets.every(o => JSON.stringify(o.gradient ?? null) === JSON.stringify(first ?? null));
+    return { count: targets.length, gradient: same ? (first ?? null) : undefined };
+  }
+  function setGradient(gradient) {
+    const targets = gradientTargets();
+    if (!targets.length) return;
+    const valid = gradient && ['from', 'to'].every(k => /^#[0-9a-f]{6}$/i.test(gradient[k])) && Number.isFinite(gradient.angle);
+    for (const obj of targets) { if (valid) obj.gradient = { from: gradient.from, to: gradient.to, angle: gradient.angle }; else delete obj.gradient; }
+    changed();
+  }
+  function resetImageAdjustments() {
+    const targets = imageBatch().filter(o => ['brightness', 'contrast', 'filter', 'crop'].some(k => Object.hasOwn(o, k)));
+    if (!targets.length) return;
+    for (const obj of targets) for (const k of ['brightness', 'contrast', 'filter', 'crop']) delete obj[k];
+    changed();
+  }
+
+  /* Drag-crop: handles on each edge trim the image while the visible part stays in place. */
+  let cropping = null; // { slide, index }
+  function toggleCrop() {
+    const slide = selection();
+    if (cropping) { cropping = null; mark(); rebuildPanel(); return; }
+    const obj = slide?.objects?.[selected];
+    if (!slide || selectedIndices.size !== 1 || obj?.type !== 'image' || selectionLocked(slide)) return;
+    finishTextEdit();
+    cropping = { slide, obj };
+    mark();
+    rebuildPanel();
+  }
+  const isCropping = () => !!cropping && cropping.slide === activeSlide() && cropping.slide.objects[selected] === cropping.obj;
+  function markCrop(frame) {
+    frame.querySelectorAll('.crop-handle').forEach(n => n.remove());
+    frame.querySelectorAll('.is-cropping').forEach(n => n.classList.remove('is-cropping'));
+    if (!isCropping()) return;
+    const box = frame.querySelector(`[data-object="${selected}"]`);
+    if (!box) return;
+    box.classList.add('is-cropping');
+    for (const edge of ['l', 't', 'r', 'b']) {
+      const handle = document.createElement('span');
+      handle.className = `crop-handle crop-${edge}`;
+      handle.dataset.cropEdge = edge;
+      handle.setAttribute('aria-hidden', 'true');
+      box.append(handle);
+    }
+  }
+
+  /* Guides and grid. Guides live in the project (editor-only) as { x: [...], y: [...] } in percent. */
+  let view = { grid: false, snapGrid: false, rulers: false, gridStep: 5 };
+  function setView(next) { view = { ...view, ...next }; mark(); }
+  function viewState() { return { ...view }; }
+
   // Flips skip text boxes (mirrored glyphs) so a mixed selection still flips its shapes.
   function flipSelection(axis) {
     const slide = selection();
@@ -1513,7 +1706,17 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     return true;
   }
-  return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices,
+  // Undo/redo keep the selection: indices are saved with each history entry and restored when still valid.
+  function getSelection() { selection(); return { indices: [...selectedIndices], primary: selected }; }
+  function restoreSelection(saved) {
+    const slide = selection();
+    const n = slide?.objects?.length || 0;
+    const valid = (saved?.indices || []).filter(i => Number.isInteger(i) && i >= 0 && i < n);
+    selectedIndices = new Set(valid);
+    selected = valid.includes(saved?.primary) ? saved.primary : (valid.at(-1) ?? -1);
+    cropping = null;
+  }
+  return { mark, panel, removeSelection, getSelection, restoreSelection, toggleCrop, isCropping, resetImageAdjustments, gradientState, setGradient, setView, viewState, nudge, finishTextEdit, lockedIndices,
     toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, applyTextStyle, clearTextFormatting,
     insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, flipSelection, matchSize, shapeState, setShapeField, imageState, setImageField, previewOpacity, setOpacity, selectionOpacity, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };

@@ -31,7 +31,7 @@ const LAYOUTS = {
   gallery: '图片/视频：{items:[{src,cap,type,poster}]}',
   table: '数据表：{columns:[..], rows:[[..],..]}',
   thankyou: '谢幕：{cn,en,tagline}',
-  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"shape"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶；layerName 为可选的编辑器图层名称。text: text/fontSize/fontFamily/lineHeight/letterSpacing（-8 至 40 设计像素）/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/cornerRadius（0–80 设计像素）/boxShadow（soft|strong）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/strikethrough/listStyle（bullet|number）；image: src/alt/fit（contain|cover|fill）/focus（cover 时保留的部分：center|top|bottom|left|right）/cornerRadius/strokeStyle/strokeWidth/strokeColor；shape: preset（triangle|diamond|arrow|star|hexagon），其余同 rect/ellipse；rect/ellipse: fill（CSS 色值或 none）/strokeStyle（solid|dashed|dotted）/strokeWidth（1–40 设计像素）/strokeColor/cornerRadius（仅 rect，0–80）/boxShadow（soft|strong）；line: direction（h|v|down|up）/lineShape（elbow）/arrowStart/arrowEnd/strokeStyle/strokeWidth/strokeColor/fromId/toId（连接到带 id 的对象，随对象移动）；table: rows（二维数组，首行为表头）/header（false 取消表头）/fontSize；chart: chartType（bar|line）/labels/series:[{name,values}]（≤5）/title；diagram: layout（process|hierarchy|cycle）/text（每行一项，hierarchy 用两空格缩进）/fill；media: kind（video|audio）/src/loop/controls；任意对象 link: next|prev|first|last|slide:N|URL（放映时点击执行）',
+  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"shape"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶；layerName 为可选的编辑器图层名称。text: text/fontSize/fontFamily/lineHeight/letterSpacing（-8 至 40 设计像素）/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/cornerRadius（0–80 设计像素）/boxShadow（soft|strong）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/strikethrough/listStyle（bullet|number）；image: src/alt/fit（contain|cover|fill）/focus（cover 时保留的部分：center|top|bottom|left|right）/cornerRadius/strokeStyle/strokeWidth/strokeColor；shape: preset（triangle|diamond|arrow|star|hexagon），其余同 rect/ellipse；rect/ellipse: fill（CSS 色值或 none）/strokeStyle（solid|dashed|dotted）/strokeWidth（1–40 设计像素）/strokeColor/cornerRadius（仅 rect，0–80）/boxShadow（soft|strong）；line: direction（h|v|down|up）/lineShape（elbow）/arrowStart/arrowEnd/strokeStyle/strokeWidth/strokeColor/fromId/toId（连接到带 id 的对象，随对象移动）；table: rows（二维数组，首行为表头）/header（false 取消表头）/fontSize；chart: chartType（bar|line）/labels/series:[{name,values}]（≤5）/title；diagram: layout（process|hierarchy|cycle）/text（每行一项，hierarchy 用两空格缩进）/fill；media: kind（video|audio）/src/loop/controls；image 另有 crop:{l,t,r,b}（各边裁掉的百分比）/brightness/contrast（0–200）/filter（grayscale|sepia|blur|saturate）；rect/ellipse/shape/text 可设 gradient:{from,to,angle}；任意对象 link: next|prev|first|last|slide:N|URL（放映时点击执行）',
   custom: '自定义 HTML：{html:"<div>..</div>"}',
 };
 
@@ -94,6 +94,18 @@ function validateConfig(config) {
     return true;
   }
   const validAutoDelay = value => Number.isFinite(value) && value >= 100 && value <= 600000;
+  if (config.footer != null) {
+    const f = config.footer;
+    if (typeof f !== 'object' || Array.isArray(f)) err('footer', '应为对象');
+    else {
+      for (const key of ['header', 'footer']) if (f[key] != null && typeof f[key] !== 'string') err(`footer.${key}`, '应为字符串');
+      for (const key of ['pageNumber', 'showSection', 'skipFirst']) if (f[key] != null && typeof f[key] !== 'boolean') err(`footer.${key}`, '应为布尔值');
+      if (f.date != null && typeof f.date !== 'boolean' && typeof f.date !== 'string') err('footer.date', '应为布尔值或字符串');
+    }
+  }
+  if (config.guides != null && (typeof config.guides !== 'object' || ['x', 'y'].some(a => config.guides[a] != null && (!Array.isArray(config.guides[a]) || config.guides[a].some(v => !Number.isFinite(v)))))) {
+    err('guides', '应为 {x:[百分比], y:[百分比]}（仅编辑器使用）');
+  }
   if (config.autoplay != null && config.autoplay !== false) {
     const auto = config.autoplay;
     if (typeof auto !== 'object' || Array.isArray(auto)) err('autoplay', '应为设置对象或 false');
@@ -120,6 +132,15 @@ function validateConfig(config) {
         if (obj.lineShape != null && obj.lineShape !== 'elbow') err(`${loc}.lineShape`, '应为 elbow 或省略');
         for (const key of ['arrowStart', 'arrowEnd']) if (obj[key] != null && typeof obj[key] !== 'boolean') err(`${loc}.${key}`, '应为布尔值');
         for (const key of ['fromId', 'toId']) if (obj[key] != null && typeof obj[key] !== 'string') err(`${loc}.${key}`, '应为对象 ID 字符串');
+      }
+      if (obj.gradient != null) {
+        const g = obj.gradient;
+        if (!g || typeof g.from !== 'string' || typeof g.to !== 'string' || (g.angle != null && !Number.isFinite(g.angle))) err(`${loc}.gradient`, '应为 {from, to, angle}（CSS 颜色与角度）');
+      }
+      if (obj.type === 'image') {
+        for (const key of ['brightness', 'contrast']) if (obj[key] != null && (!Number.isFinite(obj[key]) || obj[key] < 0 || obj[key] > 200)) err(`${loc}.${key}`, '应为 0–200 之间的百分比');
+        if (obj.filter != null && !['grayscale', 'sepia', 'blur', 'saturate'].includes(obj.filter)) err(`${loc}.filter`, '应为 grayscale、sepia、blur 或 saturate');
+        if (obj.crop != null && (typeof obj.crop !== 'object' || ['l', 't', 'r', 'b'].some(k => obj.crop[k] != null && (!Number.isFinite(obj.crop[k]) || obj.crop[k] < 0 || obj.crop[k] > 95)))) err(`${loc}.crop`, '应为 {l,t,r,b}，每项 0–95 的百分比');
       }
       if (obj.type === 'table' && obj.rows != null && (!Array.isArray(obj.rows) || obj.rows.some(r => !Array.isArray(r)))) err(`${loc}.rows`, '应为二维数组');
       if (obj.type === 'chart') {
@@ -279,6 +300,7 @@ function schemaText() {
 自动放映（可选）: autoplay:{slideDelayMs:3500,stepDelayMs:700,loop:false}；单页可用 advanceMs 覆盖停留时长。间隔为 100–600000 毫秒；停留从最后一组动画结束后计算。
 
 任意版式的 objects 可添加自由定位对象；模板页的对象叠加于版式内容上。
+页眉页脚（可选）: footer:{header,footer,pageNumber:true,date:true|"文字",showSection:true,skipFirst:true}；单页 hideFooter:true 隐藏；section:"章节名" 从该页起开始新章节。
 每页通用字段: notes(纯文本演讲者备注), kicker(眉题), title 或 grad:{before,text,after}(渐变标题), source(底部来源行), transition(本页覆盖全局), transitionMs(切换时长，0–60000 毫秒)
 条目字段: anim:"${ANIMS.join('"|"')}"(入场动画), detail:{label,title,more:"段1||段2",note,srcUrl,srcLabel}(悬浮放大阅读)
   trigger:"click"|"with"|"after"（单击 / 与上一效果同时 / 在上一效果之后），durationMs、delayMs（0–60000 毫秒；默认 500、0）。

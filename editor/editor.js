@@ -71,6 +71,7 @@
   });
 
   let editorSyncing = false;
+  let sorterReady = false;
 
   /* ---------------- 工具 ---------------- */
   function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -94,6 +95,7 @@
     editorSyncing = true;
     thumbsEl.replaceChildren();
     state.config.slides.forEach((spec, i) => {
+      if (typeof spec.section === 'string' && spec.section.trim()) thumbsEl.append(el('div', 'thumb-section', spec.section.trim()));
       const item = el('div', 'thumb-item' + (i === state.selected ? ' active' : ''));
       item.draggable = true;
       item.dataset.index = i;
@@ -517,6 +519,7 @@
     masterOf: slide => (state.config.masters || []).find(m => m.id === slide.masterId),
     refresh: refreshPreviewOnly,
     rebuildPanel: buildPanel,
+    guides: (create, commit) => editorGuides(create, commit),
     saveLayerName() {
       checkpoint();
       renderAnimationTimeline();
@@ -533,6 +536,18 @@
       }
     },
   });
+
+  // Guides are shared by all pages and saved with the project; the player ignores them.
+  function editorGuides(create, commit) {
+    if (create && !state.config.guides) state.config.guides = { x: [], y: [] };
+    const g = state.config.guides;
+    if (g) for (const axis of ['x', 'y']) if (!Array.isArray(g[axis])) g[axis] = [];
+    if (commit) {
+      if (g && !g.x.length && !g.y.length) delete state.config.guides;
+      checkpoint();
+    }
+    return state.config.guides;
+  }
 
   let overlayPanelOpen = false;
   function buildPanel() {
@@ -567,6 +582,15 @@
       checkpoint();
     }, 4)));
     panelEl.append(speaking);
+    panelEl.append(fieldRow('所属章节', textInput(spec.section, '从本页开始的新章节名', v => {
+      if (v.trim()) spec.section = v; else delete spec.section;
+      refreshAll();
+    })));
+    const hideFoot = el('input');
+    hideFoot.type = 'checkbox';
+    hideFoot.checked = spec.hideFooter === true;
+    hideFoot.addEventListener('change', () => { if (hideFoot.checked) spec.hideFooter = true; else delete spec.hideFooter; refreshPreviewOnly(); });
+    panelEl.append(fieldRow('本页隐藏页眉页脚', hideFoot));
     const tryMotion = el('button', 'btn-mini', '试播本页动画');
     const stepMotion = el('button', 'btn-mini', '下一步');
     const endMotion = el('button', 'btn-mini', '结束试播');
@@ -819,10 +843,11 @@
     const focus = document.activeElement;
     const field = focus?.matches('input:not([type=file]),textarea') ? focus : null;
     history.splice(historyIndex + 1);
+    const sel = canvasEditor.getSelection();
     if (field && history[historyIndex]?.field === field) {
-      history[historyIndex] = { json, selected: state.selected, field };
+      history[historyIndex] = { json, selected: state.selected, field, sel };
     } else {
-      history.push({ json, selected: state.selected, field });
+      history.push({ json, selected: state.selected, field, sel });
     }
     trimHistory();
     updateHistoryButtons();
@@ -834,17 +859,21 @@
   function stepHistory(delta) {
     const index = historyIndex + delta;
     if (!history[index]) return;
+    // Undo returns to the page and objects the undone step touched; redo to the redone step's.
+    const touched = history[delta < 0 ? historyIndex : index];
     historyIndex = index;
     const entry = history[index];
     entry.field = null;
     canvasEditor.clearTextBrush();
     state.config = JSON.parse(entry.json);
-    state.selected = clamp(entry.selected, 0, state.config.slides.length - 1);
+    state.selected = clamp(touched.selected, 0, state.config.slides.length - 1);
     restoring = true;
     try {
       applyGlobalSettings();
       refreshAll();
       selectSlide(state.selected);
+      canvasEditor.restoreSelection(touched.sel);
+      buildPanel();
     } finally { restoring = false; updateHistoryButtons(); queueDraft(JSON.stringify(state.config)); }
   }
   $('#btnUndo').addEventListener('click', () => stepHistory(-1));
@@ -1020,6 +1049,7 @@
     refreshPreviewOnly();
     renderThumbs();
     updateExportCounts();
+    if (sorterReady) renderSorter();
   }
 
   function selectSlide(i, fromPreview) {
@@ -1082,6 +1112,7 @@
     document.documentElement.setAttribute('data-slidekit-theme', state.config.theme === 'light' ? 'light' : 'dark');
     deck.setBrand(state.config.brand || '');
     deck.setOption('transition', state.config.transition || 'fade');
+    deck.setOption('footer', state.config.footer);
     buildGlobalPanel();
   }
   function buildGlobalPanel() {
@@ -1125,6 +1156,30 @@
     auto.append(fieldRow('启用自动放映', enabled), settings);
     renderAutoOptions();
     g.append(auto);
+    const foot = el('details', 'ed-footer-settings');
+    foot.append(el('summary', null, '页眉页脚与页码'));
+    const footer = () => state.config.footer || (state.config.footer = {});
+    const saveFooter = () => {
+      const f = state.config.footer;
+      if (f) for (const key of Object.keys(f)) if (f[key] === '' || f[key] === false) delete f[key];
+      if (f && !Object.keys(f).length) delete state.config.footer;
+      deck.setOption('footer', state.config.footer);
+      checkpoint();
+    };
+    const check = (label, key) => {
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = state.config.footer?.[key] === true;
+      box.addEventListener('change', () => { footer()[key] = box.checked; saveFooter(); });
+      return fieldRow(label, box);
+    };
+    foot.append(
+      fieldRow('页眉文字', textInput(state.config.footer?.header, '留空不显示', v => { footer().header = v; saveFooter(); })),
+      fieldRow('页脚文字', textInput(state.config.footer?.footer, '留空不显示', v => { footer().footer = v; saveFooter(); })),
+      check('显示页码', 'pageNumber'), check('显示今天日期', 'date'), check('页脚显示章节名', 'showSection'), check('封面页不显示', 'skipFirst'),
+      el('p', 'canvas-help', '单页可在右栏勾选「本页隐藏页眉页脚」。章节在右栏「所属章节」设置。'),
+    );
+    g.append(foot);
   }
 
   /* ---------------- 导入导出 ---------------- */
@@ -1383,6 +1438,29 @@
     imageStrokeColor.disabled = iv.strokeColor === undefined;
     if (/^#[0-9a-f]{6}$/i.test(iv.strokeColor)) imageStrokeColor.value = iv.strokeColor;
     $('#ribbonImageHint').hidden = !!image.count;
+    for (const [id, key] of [['ribbonImageBrightness', 'brightness'], ['ribbonImageContrast', 'contrast']]) {
+      const input = document.getElementById(id);
+      input.disabled = !image.count;
+      input.value = iv[key] ?? '';
+      input.placeholder = iv[key] === null ? '混合' : '';
+    }
+    const imageFilter = $('#ribbonImageFilter');
+    imageFilter.disabled = !image.count;
+    imageFilter.value = iv.filter === null ? 'mixed' : iv.filter ?? '';
+    $('#ribbonImageReset').disabled = !image.count;
+    const crop = $('#ribbonImageCrop');
+    crop.disabled = image.count !== 1 || count !== 1;
+    crop.setAttribute('aria-pressed', String(canvasEditor.isCropping()));
+    const grad = canvasEditor.gradientState();
+    const gradButton = $('#ribbonGradient');
+    gradButton.disabled = !grad.count;
+    gradButton.setAttribute('aria-pressed', grad.gradient === undefined ? 'mixed' : String(!!grad.gradient));
+    for (const id of ['ribbonGradientFrom', 'ribbonGradientTo', 'ribbonGradientAngle']) document.getElementById(id).disabled = !grad.count;
+    if (grad.gradient) {
+      $('#ribbonGradientFrom').value = grad.gradient.from;
+      $('#ribbonGradientTo').value = grad.gradient.to;
+      $('#ribbonGradientAngle').value = String(grad.gradient.angle);
+    }
     const flippable = canvasEditor.selectedIndexList().some(i => slideObjects[i] && slideObjects[i].type !== 'text');
     $$('[data-flip]').forEach(button => { button.disabled = locked || !flippable; });
     const opacity = canvasEditor.selectionOpacity();
@@ -1520,6 +1598,270 @@
   $('#ribbonPresent').addEventListener('click', () => openPresent());
   $('#ribbonAutoplay').addEventListener('click', () => revealPanel('slides', $('.ed-autoplay')));
   $('#ribbonNotes').addEventListener('click', () => revealPanel('properties', $('#panel .speaker-notes textarea')));
+
+  /* ---- 图片裁剪与调整 ---- */
+  $('#ribbonImageCrop').addEventListener('click', () => canvasEditor.toggleCrop());
+  $('#ribbonImageReset').addEventListener('click', () => canvasEditor.resetImageAdjustments());
+  $('#ribbonImageFilter').addEventListener('change', e => canvasEditor.setImageField('filter', e.currentTarget.value));
+  for (const [id, key] of [['ribbonImageBrightness', 'brightness'], ['ribbonImageContrast', 'contrast']]) {
+    const input = document.getElementById(id);
+    input.addEventListener('change', () => {
+      if (input.value !== '' && input.validity.valid) canvasEditor.setImageField(key, input.valueAsNumber);
+      updateRibbon();
+    });
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+  }
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && canvasEditor.isCropping()) { e.preventDefault(); canvasEditor.toggleCrop(); }
+  });
+
+  /* ---- 渐变 ---- */
+  function readGradient() {
+    return { from: $('#ribbonGradientFrom').value, to: $('#ribbonGradientTo').value, angle: Number($('#ribbonGradientAngle').value) };
+  }
+  $('#ribbonGradient').addEventListener('click', () => {
+    const { gradient } = canvasEditor.gradientState();
+    canvasEditor.setGradient(gradient ? null : readGradient());
+  });
+  for (const id of ['ribbonGradientFrom', 'ribbonGradientTo', 'ribbonGradientAngle']) {
+    document.getElementById(id).addEventListener('change', () => canvasEditor.setGradient(readGradient()));
+  }
+
+  /* ---- 视图：标尺、网格、参考线 ---- */
+  function syncView() {
+    canvasEditor.setView({ rulers: $('#viewRulers').checked, grid: $('#viewGrid').checked, snapGrid: $('#viewSnapGrid').checked, gridStep: Number($('#viewGridStep').value) });
+  }
+  for (const id of ['viewRulers', 'viewGrid', 'viewSnapGrid', 'viewGridStep']) document.getElementById(id).addEventListener('change', syncView);
+  for (const [id, axis] of [['viewAddGuideX', 'x'], ['viewAddGuideY', 'y']]) $('#' + id).addEventListener('click', () => {
+    const g = editorGuides(true);
+    if (!g[axis].includes(50)) g[axis].push(50);
+    editorGuides(true, true);
+    canvasEditor.mark();
+  });
+  $('#viewClearGuides').addEventListener('click', () => {
+    if (!state.config.guides) return;
+    delete state.config.guides;
+    checkpoint();
+    canvasEditor.mark();
+  });
+
+  /* ---- 页眉页脚 ---- */
+  $('#ribbonFooter').addEventListener('click', () => revealPanel('slides', $('.ed-footer-settings')));
+
+  /* ---- 幻灯片浏览（缩略图网格） ---- */
+  const sorter = $('#slideSorter');
+  const sorterButton = $('#ribbonSorter');
+  let sorterPick = new Set();
+  sorterReady = true;
+  function renderSorter() {
+    if (sorter.hidden) return;
+    sorter.replaceChildren();
+    const help = el('p', 'canvas-help', '拖动缩略图排序；Ctrl/Shift 单击多选后可一起拖动；双击打开该页。');
+    const grid = el('div', 'sorter-grid');
+    let section = '';
+    state.config.slides.forEach((spec, i) => {
+      if (spec.section && spec.section !== section) {
+        section = spec.section;
+        grid.append(el('div', 'sorter-section', section));
+      }
+      const card = el('button', 'sorter-card' + (i === state.selected ? ' active' : '') + (sorterPick.has(i) ? ' picked' : ''));
+      card.type = 'button';
+      card.draggable = true;
+      card.dataset.index = i;
+      card.setAttribute('aria-pressed', String(sorterPick.has(i) || i === state.selected));
+      card.setAttribute('aria-label', `第 ${i + 1} 页 · ${slideLabel(spec)}`);
+      const shot = el('div', 'sorter-shot');
+      const source = deck.slides[i]?.element;
+      if (source) {
+        const clone = source.cloneNode(true);
+        clone.classList.add('is-active');
+        clone.removeAttribute('id');
+        clone.querySelectorAll('video,audio,canvas,.canvas-grid,.canvas-guide,.canvas-ruler,.object-resize,.object-rotate,.selection-bounds,.crop-handle').forEach(n => n.remove());
+        clone.querySelectorAll('.is-selected').forEach(n => n.classList.remove('is-selected'));
+        clone.inert = true;
+        shot.append(clone);
+      }
+      card.append(shot, el('span', 'sorter-label', `${i + 1}. ${slideLabel(spec)}`));
+      card.addEventListener('click', e => {
+        if (e.ctrlKey || e.metaKey) { sorterPick.has(i) ? sorterPick.delete(i) : sorterPick.add(i); }
+        else if (e.shiftKey) {
+          const [a, b] = [Math.min(state.selected, i), Math.max(state.selected, i)];
+          for (let k = a; k <= b; k++) sorterPick.add(k);
+        } else { sorterPick = new Set([i]); selectSlide(i); }
+        renderSorter();
+      });
+      card.addEventListener('dblclick', () => { selectSlide(i); toggleSorter(false); });
+      card.addEventListener('dragstart', e => {
+        if (!sorterPick.has(i)) sorterPick = new Set([i]);
+        e.dataTransfer.setData('text/plain', 'sorter');
+        card.classList.add('dragging');
+      });
+      card.addEventListener('dragover', e => { e.preventDefault(); card.classList.add('drag-over'); });
+      card.addEventListener('dragleave', () => card.classList.remove('drag-over'));
+      card.addEventListener('drop', e => {
+        e.preventDefault();
+        moveSlides([...sorterPick], i);
+      });
+      grid.append(card);
+    });
+    sorter.append(help, grid);
+    // Scale each clone to its thumbnail.
+    requestAnimationFrame(() => {
+      // The live preview is hidden while browsing, so render clones at a fixed 16:9 stage size.
+      const host = { width: 1280, height: 720 };
+      for (const shot of sorter.querySelectorAll('.sorter-shot')) {
+        const slide = shot.firstElementChild;
+        if (!slide) continue;
+        const scale = shot.clientWidth / host.width;
+        Object.assign(slide.style, { width: `${host.width}px`, height: `${host.height}px`, transform: `scale(${scale})` });
+        shot.style.height = `${host.height * scale}px`;
+      }
+    });
+  }
+  function moveSlides(indices, target) {
+    indices = [...new Set(indices)].filter(i => state.config.slides[i]).sort((a, b) => a - b);
+    if (!indices.length || indices.includes(target)) return;
+    const moving = indices.map(i => state.config.slides[i]);
+    const anchor = state.config.slides[target];
+    const rest = state.config.slides.filter((_, i) => !indices.includes(i));
+    let at = rest.indexOf(anchor);
+    if (target > indices[0]) at += 1;
+    rest.splice(at, 0, ...moving);
+    state.config.slides = rest;
+    sorterPick = new Set(moving.map(s => rest.indexOf(s)));
+    state.selected = rest.indexOf(moving[0]);
+    refreshAll();
+    selectSlide(state.selected);
+    renderSorter();
+  }
+  function toggleSorter(open = sorter.hidden) {
+    sorter.hidden = !open;
+    $('#skEditorPreview').hidden = open;
+    sorterButton.setAttribute('aria-pressed', String(open));
+    sorterPick = new Set([state.selected]);
+    renderSorter();
+  }
+  sorterButton.addEventListener('click', () => toggleSorter());
+  sorter.addEventListener('keydown', e => {
+    const card = e.target.closest('.sorter-card');
+    if (!card) return;
+    const i = Number(card.dataset.index);
+    if (e.key === 'Delete') { e.preventDefault(); removeSlide(i); renderSorter(); return; }
+    if (e.key === 'Enter') { e.preventDefault(); selectSlide(i); toggleSorter(false); return; }
+    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      const to = i + (e.key === 'ArrowRight' ? 1 : -1);
+      if (to < 0 || to >= state.config.slides.length) return;
+      moveSlides([i], to);
+      sorter.querySelector(`.sorter-card[data-index="${to}"]`)?.focus();
+    }
+  });
+
+  /* ---- 查找与替换 ---- */
+  const findBar = $('#findBar');
+  let findCursor = { slide: 0, path: -1 };
+  // Visit every user-visible string in a slide, with a setter for replacing it.
+  function textSlots(spec) {
+    const slots = [];
+    const visit = (owner, key, label) => {
+      if (typeof owner?.[key] === 'string' && owner[key]) slots.push({ get: () => owner[key], set: v => { owner[key] = v; }, label });
+    };
+    for (const key of ['cn', 'en', 'ghost', 'tagline', 'kicker', 'title', 'subtitle', 'source', 'notes']) visit(spec, key, key);
+    if (spec.grad) for (const key of ['before', 'text', 'after']) visit(spec.grad, key, 'title');
+    for (const list of [spec.items, spec.paragraphs]) (list || []).forEach(item => {
+      for (const key of ['title', 'text', 'ico', 'no', 'claim', 'line', 'for', 'cap']) visit(item, key, key);
+      if (item?.detail) for (const key of ['label', 'title', 'more', 'note']) visit(item.detail, key, 'detail');
+    });
+    for (const side of ['pro', 'con']) if (spec[side]) { visit(spec[side], 'tag', side); visit(spec[side], 'text', side); }
+    (spec.meta || []).forEach((_, i) => visit(spec.meta, i, 'meta'));
+    (spec.columns || []).forEach((_, i) => visit(spec.columns, i, 'columns'));
+    (spec.rows || []).forEach(row => (Array.isArray(row) ? row : []).forEach((_, i) => visit(row, i, 'rows')));
+    (spec.objects || []).forEach((obj, index) => {
+      for (const key of ['text', 'alt', 'title', 'layerName']) if (typeof obj?.[key] === 'string' && obj[key]) {
+        slots.push({ get: () => obj[key], set: v => { obj[key] = v; }, object: index });
+      }
+      (obj?.rows || []).forEach(row => (Array.isArray(row) ? row : []).forEach((_, i) => {
+        if (typeof row[i] === 'string') slots.push({ get: () => row[i], set: v => { row[i] = v; }, object: index });
+      }));
+      (obj?.labels || []).forEach((_, i) => { if (typeof obj.labels[i] === 'string') slots.push({ get: () => obj.labels[i], set: v => { obj.labels[i] = v; }, object: index }); });
+      (obj?.series || []).forEach(s => { if (typeof s?.name === 'string') slots.push({ get: () => s.name, set: v => { s.name = v; }, object: index }); });
+    });
+    return slots;
+  }
+  function findPattern() {
+    const text = $('#findText').value;
+    if (!text) return null;
+    return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $('#findCase').checked ? 'g' : 'gi');
+  }
+  function countMatches(pattern) {
+    return state.config.slides.reduce((sum, spec) => sum + textSlots(spec).reduce((n, s) => n + (s.get().match(pattern)?.length || 0), 0), 0);
+  }
+  function findNext() {
+    const pattern = findPattern();
+    const status = $('#findStatus');
+    if (!pattern) { status.textContent = ''; return null; }
+    const total = state.config.slides.length;
+    const start = findCursor.slide === state.selected ? findCursor : { slide: state.selected, path: -1 };
+    for (let step = 0; step <= total; step++) {
+      const page = (start.slide + step) % total;
+      const slots = textSlots(state.config.slides[page]);
+      const from = step === 0 ? start.path + 1 : 0;
+      for (let k = from; k < slots.length; k++) {
+        pattern.lastIndex = 0;
+        if (!pattern.test(slots[k].get())) continue;
+        findCursor = { slide: page, path: k };
+        if (page !== state.selected) selectSlide(page);
+        if (slots[k].object != null) { canvasEditor.restoreSelection({ indices: [slots[k].object], primary: slots[k].object }); buildPanel(); }
+        status.textContent = `第 ${page + 1} 页 · 共 ${countMatches(pattern)} 处`;
+        return { page, slot: slots[k] };
+      }
+    }
+    findCursor = { slide: 0, path: -1 };
+    status.textContent = '未找到';
+    return null;
+  }
+  findBar.addEventListener('submit', e => { e.preventDefault(); findNext(); });
+  $('#findText').addEventListener('input', () => { findCursor = { slide: state.selected, path: -1 }; const p = findPattern(); $('#findStatus').textContent = p ? `共 ${countMatches(p)} 处` : ''; });
+  $('#replaceOne').addEventListener('click', () => {
+    const pattern = findPattern();
+    if (!pattern) return;
+    const slot = textSlots(state.config.slides[findCursor.slide] || {})[findCursor.path];
+    pattern.lastIndex = 0;
+    if (findCursor.slide === state.selected && slot && pattern.test(slot.get())) {
+      const once = new RegExp(pattern.source, pattern.flags.replace('g', ''));
+      slot.set(slot.get().replace(once, () => $('#replaceText').value));
+      refreshAll();
+      buildPanel();
+    }
+    findNext();
+  });
+  $('#replaceAll').addEventListener('click', () => {
+    const pattern = findPattern();
+    if (!pattern) return;
+    let count = 0;
+    for (const spec of state.config.slides) for (const slot of textSlots(spec)) {
+      const value = slot.get();
+      const next = value.replace(pattern, () => { count++; return $('#replaceText').value; });
+      if (next !== value) slot.set(next);
+    }
+    if (count) { refreshAll(); buildPanel(); renderSorter(); }
+    $('#findStatus').textContent = count ? `已替换 ${count} 处` : '未找到';
+  });
+  function openFind(replace) {
+    findBar.hidden = false;
+    const target = replace && $('#findText').value ? $('#replaceText') : $('#findText');
+    target.focus();
+    target.select();
+  }
+  $('#findClose').addEventListener('click', () => { findBar.hidden = true; });
+  findBar.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); findBar.hidden = true; } });
+  $('#ribbonFind').addEventListener('click', () => openFind(false));
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (!e.shiftKey && (key === 'f' || key === 'h')) { e.preventDefault(); openFind(key === 'h'); }
+    if (e.shiftKey && key === 's') { e.preventDefault(); toggleSorter(); }
+  });
 
   /* 放映：全屏新窗口（自包含导出 HTML 的方式太重，直接用 blob） */
   function openPresent() {

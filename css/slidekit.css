@@ -1403,6 +1403,13 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-object[data-box-shadow="soft"] > .sk-object-shape { box-shadow: 0 .5cqw 1.2cqw rgba(0, 0, 0, .3); }
 .sk-object[data-box-shadow="strong"] > .sk-object-shape { box-shadow: 0 .9cqw 2cqw rgba(0, 0, 0, .5); }
 
+.sk-footer { position: absolute; left: 0; right: 0; top: 0; bottom: 0; pointer-events: none; z-index: 4; font-size: clamp(10px, 1.1vw, 14px); color: var(--sk-muted); }
+.sk-footer > span { position: absolute; bottom: clamp(10px, 2.2vh, 22px); }
+.sk-footer-header { top: clamp(10px, 2.2vh, 22px); bottom: auto !important; left: 50%; translate: -50% 0; }
+.sk-footer-left { left: clamp(16px, 3vw, 40px); }
+.sk-footer-date { left: 50%; translate: -50% 0; }
+.sk-footer-num { right: clamp(16px, 3vw, 40px); font-variant-numeric: tabular-nums; }
+
 /* Lines draw past their box so arrowheads and thick strokes are never clipped. */
 .sk-object-line { overflow: visible; pointer-events: none; }
 .sk-object-line .sk-line-svg { display: block; width: 100%; height: 100%; overflow: visible; pointer-events: visibleStroke; }
