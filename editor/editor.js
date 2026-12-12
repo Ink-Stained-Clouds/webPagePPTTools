@@ -1227,6 +1227,8 @@
       button.tabIndex = active ? 0 : -1;
       document.getElementById(button.getAttribute('aria-controls')).hidden = !active;
     }
+    // The tab strip scrolls sideways on narrow screens; keep the active tab visible.
+    tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (focus) tab.focus();
   }
   ribbonTabs.forEach((tab, index) => {
@@ -1359,6 +1361,25 @@
     shadowSelect.disabled = shapeOff;
     shadowSelect.value = boxShadow === null ? 'mixed' : boxShadow ?? '';
     $('#ribbonShapeHint').hidden = !shapeOff;
+    const image = canvasEditor.imageState();
+    const iv = image.values;
+    $$('[data-image-fit]').forEach(button => {
+      button.disabled = !image.count;
+      button.setAttribute('aria-pressed', !image.count ? 'false' : iv.fit === null ? 'mixed' : String(iv.fit === button.dataset.imageFit));
+    });
+    for (const [id, key] of [['ribbonImageCornerRadius', 'cornerRadius'], ['ribbonImageStrokeWidth', 'strokeWidth']]) {
+      const input = document.getElementById(id);
+      input.disabled = iv[key] === undefined;
+      input.value = iv[key] ?? '';
+      input.placeholder = iv[key] === null ? '混合' : '';
+    }
+    const imageStroke = $('#ribbonImageStrokeStyle');
+    imageStroke.disabled = !image.count;
+    imageStroke.value = iv.strokeStyle === null ? 'mixed' : iv.strokeStyle ?? '';
+    const imageStrokeColor = $('#ribbonImageStrokeColor');
+    imageStrokeColor.disabled = iv.strokeColor === undefined;
+    if (/^#[0-9a-f]{6}$/i.test(iv.strokeColor)) imageStrokeColor.value = iv.strokeColor;
+    $('#ribbonImageHint').hidden = !!image.count;
     const flippable = canvasEditor.selectedIndexList().some(i => slideObjects[i] && slideObjects[i].type !== 'text');
     $$('[data-flip]').forEach(button => { button.disabled = locked || !flippable; });
     const opacity = canvasEditor.selectionOpacity();
@@ -1440,6 +1461,17 @@
       : toPage ? '对象总尺寸超过页面，无法等距分布。' : '空间不足，请拉开最外侧对象。';
   });
   $('#ribbonAlignPage').addEventListener('change', () => updateRibbon());
+  $$('[data-image-fit]').forEach(button => button.addEventListener('click', () => canvasEditor.setImageField('fit', button.dataset.imageFit)));
+  $('#ribbonImageStrokeStyle').addEventListener('change', e => canvasEditor.setImageField('strokeStyle', e.currentTarget.value));
+  $('#ribbonImageStrokeColor').addEventListener('change', e => canvasEditor.setImageField('strokeColor', e.currentTarget.value));
+  for (const [id, key] of [['ribbonImageCornerRadius', 'cornerRadius'], ['ribbonImageStrokeWidth', 'strokeWidth']]) {
+    const input = document.getElementById(id);
+    input.addEventListener('change', () => {
+      if (input.value !== '' && input.validity.valid) canvasEditor.setImageField(key, input.valueAsNumber);
+      updateRibbon();
+    });
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+  }
   $$('[data-match-size]').forEach(button => button.addEventListener('click', () => canvasEditor.matchSize(button.dataset.matchSize)));
   $('#ribbonTextQuickStyle').addEventListener('change', event => {
     const input = event.currentTarget;

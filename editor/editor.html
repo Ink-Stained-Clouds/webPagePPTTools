@@ -58,6 +58,7 @@
           <button type="button" role="tab" id="tabArrange" aria-controls="ribbonArrange" aria-selected="false" tabindex="-1">排列</button>
           <button type="button" role="tab" id="tabText" aria-controls="ribbonText" aria-selected="false" tabindex="-1">文字</button>
           <button type="button" role="tab" id="tabShape" aria-controls="ribbonShape" aria-selected="false" tabindex="-1">形状</button>
+          <button type="button" role="tab" id="tabImage" aria-controls="ribbonImage" aria-selected="false" tabindex="-1">图片</button>
           <button type="button" role="tab" id="tabAnimation" aria-controls="ribbonAnimation" aria-selected="false" tabindex="-1">动画</button>
           <button type="button" role="tab" id="tabShow" aria-controls="ribbonShow" aria-selected="false" tabindex="-1">放映</button>
         </div>
@@ -153,6 +154,26 @@
             </select>
           </div>
           <span id="ribbonShapeHint" class="ribbon-status">请选中未锁定的形状</span>
+        </div>
+        <div class="ribbon-panel" id="ribbonImage" role="tabpanel" aria-labelledby="tabImage" hidden>
+          <div class="ribbon-group" role="group" aria-label="填充方式">
+            <button class="ed-btn ribbon-format" type="button" data-image-fit="contain" aria-pressed="false" title="完整显示图片，可能留白">完整显示</button>
+            <button class="ed-btn ribbon-format" type="button" data-image-fit="cover" aria-pressed="false" title="填满对象框，超出部分裁掉">填满裁切</button>
+            <button class="ed-btn ribbon-format" type="button" data-image-fit="fill" aria-pressed="false" title="拉伸到对象框，可能变形">拉伸</button>
+          </div>
+          <div class="ribbon-group" role="group" aria-label="圆角与边框">
+            <input type="number" class="sk-input ribbon-font-size" id="ribbonImageCornerRadius" aria-label="图片圆角" title="圆角半径（设计像素，0–80）" min="0" max="80" step="any">
+            <select class="sk-input ribbon-align" id="ribbonImageStrokeStyle" aria-label="图片边框线型">
+              <option value="mixed" disabled hidden>混合</option>
+              <option value="">无边框</option>
+              <option value="solid">实线</option>
+              <option value="dashed">虚线</option>
+              <option value="dotted">点线</option>
+            </select>
+            <input type="number" class="sk-input ribbon-font-size" id="ribbonImageStrokeWidth" aria-label="图片边框粗细" title="边框粗细（设计像素，1–40）" min="1" max="40" step="any">
+            <input type="color" class="sk-input ribbon-text-color" id="ribbonImageStrokeColor" aria-label="图片边框颜色">
+          </div>
+          <span id="ribbonImageHint" class="ribbon-status">请选中未锁定的图片</span>
         </div>
         <div class="ribbon-panel" id="ribbonText" role="tabpanel" aria-labelledby="tabText" hidden>
           <div class="ribbon-group" role="group" aria-label="复用样式">

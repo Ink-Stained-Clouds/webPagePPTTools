@@ -493,6 +493,14 @@
           const img = el('img');
           img.alt = obj.alt || '';
           img.draggable = false;
+          if (['cover', 'fill'].includes(obj.fit)) img.style.objectFit = obj.fit;
+          if (Number.isFinite(obj.cornerRadius) && obj.cornerRadius > 0) {
+            img.style.borderRadius = `min(${size(obj.cornerRadius, 0, 0, 80) / 10}cqw, ${w / 2}cqw, ${h / 2}cqh)`;
+          }
+          if (['solid', 'dashed', 'dotted'].includes(obj.strokeStyle)) {
+            img.style.border = `min(${size(obj.strokeWidth, 6, 1, 40) / 10}cqw, calc(${w}cqw * .2), calc(${h}cqh * .2)) ${obj.strokeStyle}`;
+            img.style.borderColor = typeof obj.strokeColor === 'string' ? obj.strokeColor : 'var(--sk-fg)';
+          }
           const src = typeof obj.src === 'string' ? obj.src.trim() : '';
           if (src) {
             try {

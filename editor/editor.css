@@ -50,7 +50,9 @@ body.ed-body { margin: 0; background: var(--ed-bg); color: var(--ed-fg); font: 1
 
 .ed-actions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0 }
 .ed-ribbon { grid-column: 1 / -1; min-width: 0; border-top: 1px solid var(--ed-line); }
-.ribbon-tabs { display: flex; gap: 5px; margin-top: 4px; }
+.ribbon-tabs { display: flex; gap: 5px; margin-top: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ribbon-tabs::-webkit-scrollbar { display: none; }
+.ribbon-tabs button { flex: none; }
 .ribbon-tabs button { border: 0; border-bottom: 2px solid transparent; padding: 5px 13px; color: var(--ed-muted); background: transparent; font: inherit; cursor: pointer; white-space: nowrap; }
 .ribbon-tabs button:hover { color: var(--ed-fg); }
 .ribbon-tabs button[aria-selected="true"] { color: var(--ed-accent); border-bottom-color: var(--ed-accent); font-weight: 700; }

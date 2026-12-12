@@ -57,6 +57,13 @@ const { chromium } = require('playwright-core');
     await buttons('插入', '图片').click();
     assert.ok(await page.getByLabel('嵌入本地图片').isVisible());
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    // Every tab stays reachable on a phone-width screen, even the last one.
+    await tab('插入').focus();
+    await page.keyboard.press('End');
+    const last = page.getByRole('tab').last();
+    assert.equal(await last.getAttribute('aria-selected'), 'true');
+    assert.ok(await last.evaluate(t => { const r = t.getBoundingClientRect(), s = t.parentElement.getBoundingClientRect(); return r.left >= s.left - 1 && r.right <= s.right + 1; }));
+    await tab('插入').click();
     await page.setViewportSize({ width: 1440, height: 900 });
     const slides = [{ type: 'canvas', objects: [10, 23, 70].map(x => ({ type: 'rect', x, y: 10, w: 10, h: 10 })) }];
     await page.locator('#importFile').setInputFiles({ name: 'distribution.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ slides })) });
