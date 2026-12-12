@@ -31,7 +31,7 @@ const LAYOUTS = {
   gallery: '图片/视频：{items:[{src,cap,type,poster}]}',
   table: '数据表：{columns:[..], rows:[[..],..]}',
   thankyou: '谢幕：{cn,en,tagline}',
-  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"shape"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶；layerName 为可选的编辑器图层名称。text: text/fontSize/fontFamily/lineHeight/letterSpacing（-8 至 40 设计像素）/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/cornerRadius（0–80 设计像素）/boxShadow（soft|strong）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/strikethrough/listStyle（bullet|number）；image: src/alt/fit（contain|cover|fill）/cornerRadius/strokeStyle/strokeWidth/strokeColor；shape: preset（triangle|diamond|arrow|star|hexagon），其余同 rect/ellipse；rect/ellipse: fill（CSS 色值或 none）/strokeStyle（solid|dashed|dotted）/strokeWidth（1–40 设计像素）/strokeColor/cornerRadius（仅 rect，0–80）/boxShadow（soft|strong）',
+  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"shape"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶；layerName 为可选的编辑器图层名称。text: text/fontSize/fontFamily/lineHeight/letterSpacing（-8 至 40 设计像素）/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/cornerRadius（0–80 设计像素）/boxShadow（soft|strong）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/strikethrough/listStyle（bullet|number）；image: src/alt/fit（contain|cover|fill）/focus（cover 时保留的部分：center|top|bottom|left|right）/cornerRadius/strokeStyle/strokeWidth/strokeColor；shape: preset（triangle|diamond|arrow|star|hexagon），其余同 rect/ellipse；rect/ellipse: fill（CSS 色值或 none）/strokeStyle（solid|dashed|dotted）/strokeWidth（1–40 设计像素）/strokeColor/cornerRadius（仅 rect，0–80）/boxShadow（soft|strong）',
   custom: '自定义 HTML：{html:"<div>..</div>"}',
 };
 
@@ -143,6 +143,10 @@ function validateConfig(config) {
       if (obj.layerName != null && (typeof obj.layerName !== 'string' || !obj.layerName.trim() || obj.layerName.length > 80 || /[\r\n]/.test(obj.layerName))) err(`${loc}.layerName`, '应为 1–80 个字符的单行名称');
       if (obj.opacity != null && (!Number.isFinite(obj.opacity) || obj.opacity < 0 || obj.opacity > 100)) err(`${loc}.opacity`, '应为 0–100 之间的百分比');
       if (obj.type === 'image' && obj.fit != null && !['contain', 'cover', 'fill'].includes(obj.fit)) err(`${loc}.fit`, '应为 contain、cover 或 fill');
+      if (obj.type === 'image' && obj.focus != null) {
+        if (!['center', 'top', 'bottom', 'left', 'right'].includes(obj.focus)) err(`${loc}.focus`, '应为 center、top、bottom、left 或 right');
+        else if (obj.fit !== 'cover') warn(`${loc}.focus`, '只有 fit: "cover" 会裁切，focus 将被忽略');
+      }
       if (obj.type === 'rect' || obj.type === 'ellipse' || obj.type === 'shape' || obj.type === 'image') {
         if (obj.strokeStyle != null && !['solid', 'dashed', 'dotted'].includes(obj.strokeStyle)) err(`${loc}.strokeStyle`, '应为 solid、dashed 或 dotted');
         if (obj.strokeWidth != null && (!Number.isFinite(obj.strokeWidth) || obj.strokeWidth < 1 || obj.strokeWidth > 40)) err(`${loc}.strokeWidth`, '应为 1–40 之间的数值');

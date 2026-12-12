@@ -494,6 +494,8 @@
           img.alt = obj.alt || '';
           img.draggable = false;
           if (['cover', 'fill'].includes(obj.fit)) img.style.objectFit = obj.fit;
+          // Only "cover" crops, so only it has a crop position to choose.
+          if (obj.fit === 'cover' && ['top', 'bottom', 'left', 'right'].includes(obj.focus)) img.style.objectPosition = obj.focus;
           if (Number.isFinite(obj.cornerRadius) && obj.cornerRadius > 0) {
             img.style.borderRadius = `min(${size(obj.cornerRadius, 0, 0, 80) / 10}cqw, ${w / 2}cqw, ${h / 2}cqh)`;
           }

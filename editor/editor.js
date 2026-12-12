@@ -1373,6 +1373,9 @@
       input.value = iv[key] ?? '';
       input.placeholder = iv[key] === null ? '混合' : '';
     }
+    const imageFocus = $('#ribbonImageFocus');
+    imageFocus.disabled = iv.focus === undefined;
+    imageFocus.value = iv.focus === null ? 'mixed' : iv.focus ?? 'center';
     const imageStroke = $('#ribbonImageStrokeStyle');
     imageStroke.disabled = !image.count;
     imageStroke.value = iv.strokeStyle === null ? 'mixed' : iv.strokeStyle ?? '';
@@ -1462,6 +1465,7 @@
   });
   $('#ribbonAlignPage').addEventListener('change', () => updateRibbon());
   $$('[data-image-fit]').forEach(button => button.addEventListener('click', () => canvasEditor.setImageField('fit', button.dataset.imageFit)));
+  $('#ribbonImageFocus').addEventListener('change', e => canvasEditor.setImageField('focus', e.currentTarget.value));
   $('#ribbonImageStrokeStyle').addEventListener('change', e => canvasEditor.setImageField('strokeStyle', e.currentTarget.value));
   $('#ribbonImageStrokeColor').addEventListener('change', e => canvasEditor.setImageField('strokeColor', e.currentTarget.value));
   for (const [id, key] of [['ribbonImageCornerRadius', 'cornerRadius'], ['ribbonImageStrokeWidth', 'strokeWidth']]) {

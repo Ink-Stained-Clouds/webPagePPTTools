@@ -819,6 +819,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   }
   const imageFields = {
     fit: { fallback: 'contain', choices: ['contain', 'cover', 'fill'] },
+    focus: { fallback: 'center', choices: ['center', 'top', 'bottom', 'left', 'right'] },
     cornerRadius: { fallback: 0, min: 0, max: 80 },
     strokeStyle: { fallback: '', choices: ['', 'solid', 'dashed', 'dotted'] },
     strokeWidth: { fallback: 6, min: 1, max: 40 },
@@ -828,7 +829,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const { fallback, choices } = imageFields[key];
     return choices ? (choices.includes(obj[key]) ? obj[key] : fallback) : (obj[key] ?? fallback);
   };
-  const imageApplies = (obj, key) => !strokeDetail(key) || !!imageValue(obj, 'strokeStyle');
+  // Border details need a border; the crop position only exists while the image is cropped.
+  const imageApplies = (obj, key) => (!strokeDetail(key) || !!imageValue(obj, 'strokeStyle'))
+    && (key !== 'focus' || imageValue(obj, 'fit') === 'cover');
   function imageBatch() {
     const slide = selection();
     if (!slide || gesture || selectionLocked(slide)) return [];

@@ -116,7 +116,7 @@ items: [
 
 插入的新对象会自动放到页面上最空的位置，避开已有对象和母版内容（已隐藏对象不占位）；页面已满时会错开放置，不会完全叠在上一个对象下面。
 
-顶部「图片」分类可设置图片填充方式：「完整显示」（默认，可能留白）、「填满裁切」（铺满对象框，超出部分裁掉）或「拉伸」（铺满但可能变形）。还可设置 `0–80` 设计像素的圆角，以及边框线型、粗细和颜色。支持多选，混选的其他对象不受影响。CLI 对应 `fit`（`contain` / `cover` / `fill`）、`cornerRadius`、`strokeStyle`、`strokeWidth` 和 `strokeColor`。
+顶部「图片」分类可设置图片填充方式：「完整显示」（默认，可能留白）、「填满裁切」（铺满对象框，超出部分裁掉）或「拉伸」（铺满但可能变形）。选择「填满裁切」后，可用「裁切位置」指定保留图片的中间、上方、下方、左侧或右侧，避免裁掉人物头部或主体；切回其他填充方式时，这项设置会保留，再次裁切时继续生效。还可设置 `0–80` 设计像素的圆角，以及边框线型、粗细和颜色。支持多选，混选的其他对象不受影响。CLI 对应 `fit`（`contain` / `cover` / `fill`）、`focus`（`center` / `top` / `bottom` / `left` / `right`，仅 `cover` 时生效）、`cornerRadius`、`strokeStyle`、`strokeWidth` 和 `strokeColor`。
 
 「插入 → 形状」除矩形和椭圆外，还提供三角形、菱形、箭头、五角星和六边形，CLI 中写作 `{ type: 'shape', preset: 'triangle' | 'diamond' | 'arrow' | 'star' | 'hexagon' }`。这些形状同样支持下面的填充、描边、阴影，以及翻转、透明度和动画；圆角只用于矩形。
 
@@ -342,6 +342,7 @@ node test/insert-placement.js
 node test/align-page.js
 node test/match-size.js
 node test/image-style.js
+node test/image-focus.js
 ```
 
 修改播放器或编辑器源码后，运行 `node cli/pack-editor.js` 更新浏览器用的 `editor/assets.generated.js`。`node cli/pack-editor.js --check` 可检查生成文件是否同步。
