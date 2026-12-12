@@ -31,7 +31,7 @@ const LAYOUTS = {
   gallery: '图片/视频：{items:[{src,cap,type,poster}]}',
   table: '数据表：{columns:[..], rows:[[..],..]}',
   thankyou: '谢幕：{cn,en,tagline}',
-  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"shape"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶；layerName 为可选的编辑器图层名称。text: text/fontSize/fontFamily/lineHeight/letterSpacing（-8 至 40 设计像素）/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/cornerRadius（0–80 设计像素）/boxShadow（soft|strong）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/strikethrough/listStyle（bullet|number）；image: src/alt/fit（contain|cover|fill）/focus（cover 时保留的部分：center|top|bottom|left|right）/cornerRadius/strokeStyle/strokeWidth/strokeColor；shape: preset（triangle|diamond|arrow|star|hexagon），其余同 rect/ellipse；rect/ellipse: fill（CSS 色值或 none）/strokeStyle（solid|dashed|dotted）/strokeWidth（1–40 设计像素）/strokeColor/cornerRadius（仅 rect，0–80）/boxShadow（soft|strong）',
+  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"shape"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶；layerName 为可选的编辑器图层名称。text: text/fontSize/fontFamily/lineHeight/letterSpacing（-8 至 40 设计像素）/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/cornerRadius（0–80 设计像素）/boxShadow（soft|strong）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/strikethrough/listStyle（bullet|number）；image: src/alt/fit（contain|cover|fill）/focus（cover 时保留的部分：center|top|bottom|left|right）/cornerRadius/strokeStyle/strokeWidth/strokeColor；shape: preset（triangle|diamond|arrow|star|hexagon），其余同 rect/ellipse；rect/ellipse: fill（CSS 色值或 none）/strokeStyle（solid|dashed|dotted）/strokeWidth（1–40 设计像素）/strokeColor/cornerRadius（仅 rect，0–80）/boxShadow（soft|strong）；line: direction（h|v|down|up）/lineShape（elbow）/arrowStart/arrowEnd/strokeStyle/strokeWidth/strokeColor/fromId/toId（连接到带 id 的对象，随对象移动）；table: rows（二维数组，首行为表头）/header（false 取消表头）/fontSize；chart: chartType（bar|line）/labels/series:[{name,values}]（≤5）/title；diagram: layout（process|hierarchy|cycle）/text（每行一项，hierarchy 用两空格缩进）/fill；media: kind（video|audio）/src/loop/controls；任意对象 link: next|prev|first|last|slide:N|URL（放映时点击执行）',
   custom: '自定义 HTML：{html:"<div>..</div>"}',
 };
 
@@ -109,7 +109,30 @@ function validateConfig(config) {
     if (!Array.isArray(objects)) { err(at, '应为对象数组（可为空）'); return; }
     objects.forEach((obj, index) => {
       const loc = `${at}[${index}]`;
-      if (!obj || !['text', 'image', 'rect', 'ellipse', 'shape', 'scene3d'].includes(obj.type)) { err(loc, '对象类型应为 text、image、rect、ellipse、shape 或 scene3d'); return; }
+      const TYPES = ['text', 'image', 'rect', 'ellipse', 'shape', 'scene3d', 'line', 'table', 'chart', 'diagram', 'media'];
+      if (!obj || !TYPES.includes(obj.type)) { err(loc, `对象类型应为 ${TYPES.join('、')}`); return; }
+      if (obj.id != null && (typeof obj.id !== 'string' || !obj.id.trim())) err(`${loc}.id`, '对象 ID 应为非空字符串');
+      if (obj.link != null && !(typeof obj.link === 'string' && (/^(next|prev|first|last)$/.test(obj.link) || /^slide:\d{1,4}$/.test(obj.link) || /^(https?:\/\/|mailto:)\S+$/i.test(obj.link)))) {
+        err(`${loc}.link`, '应为 next、prev、first、last、slide:N 或 http(s)/mailto 地址');
+      }
+      if (obj.type === 'line') {
+        if (obj.direction != null && !['h', 'v', 'down', 'up'].includes(obj.direction)) err(`${loc}.direction`, '应为 h、v、down 或 up');
+        if (obj.lineShape != null && obj.lineShape !== 'elbow') err(`${loc}.lineShape`, '应为 elbow 或省略');
+        for (const key of ['arrowStart', 'arrowEnd']) if (obj[key] != null && typeof obj[key] !== 'boolean') err(`${loc}.${key}`, '应为布尔值');
+        for (const key of ['fromId', 'toId']) if (obj[key] != null && typeof obj[key] !== 'string') err(`${loc}.${key}`, '应为对象 ID 字符串');
+      }
+      if (obj.type === 'table' && obj.rows != null && (!Array.isArray(obj.rows) || obj.rows.some(r => !Array.isArray(r)))) err(`${loc}.rows`, '应为二维数组');
+      if (obj.type === 'chart') {
+        if (obj.chartType != null && !['bar', 'line'].includes(obj.chartType)) err(`${loc}.chartType`, '应为 bar 或 line');
+        if (obj.labels != null && !Array.isArray(obj.labels)) err(`${loc}.labels`, '应为数组');
+        if (obj.series != null && (!Array.isArray(obj.series) || obj.series.some(s => !s || !Array.isArray(s.values)))) err(`${loc}.series`, '应为 [{name, values:[数值]}] 数组');
+        else if (obj.series?.length > 5) warn(`${loc}.series`, '最多显示 5 个系列');
+      }
+      if (obj.type === 'diagram' && obj.layout != null && !['process', 'hierarchy', 'cycle'].includes(obj.layout)) err(`${loc}.layout`, '应为 process、hierarchy 或 cycle');
+      if (obj.type === 'media') {
+        if (obj.kind != null && !['video', 'audio'].includes(obj.kind)) err(`${loc}.kind`, '应为 video 或 audio');
+        if (typeof obj.src !== 'string' || !obj.src.trim()) warn(`${loc}.src`, '未填写媒体地址');
+      }
       if (obj.type === 'shape' && !['triangle', 'diamond', 'arrow', 'star', 'hexagon'].includes(obj.preset)) err(`${loc}.preset`, '应为 triangle、diamond、arrow、star 或 hexagon');
       for (const [key, min, max] of [['x', 0, 99], ['y', 0, 99], ['w', 1, 100], ['h', 1, 100], ['fontSize', 8, 180], ['rotation', -360, 360]]) {
         if (obj[key] != null && (!Number.isFinite(obj[key]) || obj[key] < min || obj[key] > max)) err(`${loc}.${key}`, `应为 ${min}–${max} 之间的数值`);
@@ -147,7 +170,7 @@ function validateConfig(config) {
         if (!['center', 'top', 'bottom', 'left', 'right'].includes(obj.focus)) err(`${loc}.focus`, '应为 center、top、bottom、left 或 right');
         else if (obj.fit !== 'cover') warn(`${loc}.focus`, '只有 fit: "cover" 会裁切，focus 将被忽略');
       }
-      if (obj.type === 'rect' || obj.type === 'ellipse' || obj.type === 'shape' || obj.type === 'image') {
+      if (['rect', 'ellipse', 'shape', 'image', 'line'].includes(obj.type)) {
         if (obj.strokeStyle != null && !['solid', 'dashed', 'dotted'].includes(obj.strokeStyle)) err(`${loc}.strokeStyle`, '应为 solid、dashed 或 dotted');
         if (obj.strokeWidth != null && (!Number.isFinite(obj.strokeWidth) || obj.strokeWidth < 1 || obj.strokeWidth > 40)) err(`${loc}.strokeWidth`, '应为 1–40 之间的数值');
         if (obj.strokeColor != null && (typeof obj.strokeColor !== 'string' || !obj.strokeColor.trim())) err(`${loc}.strokeColor`, '应为非空的 CSS 颜色字符串');

@@ -78,7 +78,7 @@ body.ed-body { margin: 0; background: var(--ed-bg); color: var(--ed-fg); font: 1
 .ed-file-menu { position: relative }
 .ed-file-menu summary { list-style: none }
 .ed-file-menu summary::-webkit-details-marker { display: none }
-.ed-file-actions { position: absolute; right: 0; top: calc(100% + 8px); display: grid; gap: 6px; min-width: 132px; padding: 8px; border: 1px solid var(--ed-line); border-radius: 12px; background: var(--ed-panel); box-shadow: 0 16px 32px #0004 }
+.ed-file-actions { position: absolute; z-index: 30; right: 0; top: calc(100% + 8px); display: grid; gap: 6px; min-width: 132px; padding: 8px; border: 1px solid var(--ed-line); border-radius: 12px; background: var(--ed-panel); box-shadow: 0 16px 32px #0004 }
 .ed-pane-toggle[aria-expanded="true"] { color: var(--ed-accent); border-color: var(--ed-accent) }
 
 .ed-btn {

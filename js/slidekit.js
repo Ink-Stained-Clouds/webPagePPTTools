@@ -61,6 +61,235 @@
     return svg;
   }
 
+  /* SVG drawn in canvas units: the canvas is 16:9, so 1600×900 units keep geometry undistorted
+     and one unit equals one design pixel. */
+  const svgNS = 'http://www.w3.org/2000/svg';
+  let svgSeq = 0;
+  function svgNode(tag, attrs, style) {
+    const node = document.createElementNS(svgNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
+    if (style) Object.assign(node.style, style);
+    return node;
+  }
+  function unitSvg(w, h, cls) {
+    const svg = svgNode('svg', { class: cls, viewBox: `0 0 ${w * 16} ${h * 9}`, preserveAspectRatio: 'none' });
+    return svg;
+  }
+  const OBJECT_TYPES = ['text', 'image', 'rect', 'ellipse', 'shape', 'scene3d', 'line', 'table', 'chart', 'diagram', 'media'];
+  const finite = (v, fallback, lo, hi) => clamp(Number.isFinite(v) ? v : fallback, lo, hi);
+
+  /* Line endpoints in canvas percent. Connected ends attach to the edge of the target object
+     facing the other end, so connectors follow objects whenever the slide re-renders. */
+  function lineGeometry(obj, rects) {
+    const w = finite(obj.w, 30, 1, 100), h = finite(obj.h, 20, 1, 100);
+    const x = finite(obj.x, 10, 0, 100 - w), y = finite(obj.y, 10, 0, 100 - h);
+    const dir = obj.direction;
+    let a = dir === 'h' ? [x, y + h / 2] : dir === 'v' ? [x + w / 2, y] : dir === 'up' ? [x, y + h] : [x, y];
+    let b = dir === 'h' ? [x + w, y + h / 2] : dir === 'v' ? [x + w / 2, y + h] : dir === 'up' ? [x + w, y] : [x + w, y + h];
+    const from = obj.fromId && rects.get(obj.fromId), to = obj.toId && rects.get(obj.toId);
+    const center = r => [r.x + r.w / 2, r.y + r.h / 2];
+    const edge = (r, toward) => {
+      const [cx, cy] = center(r);
+      const dx = (toward[0] - cx) * 16, dy = (toward[1] - cy) * 9;
+      if (!dx && !dy) return [cx, cy];
+      const t = Math.min(dx ? r.w * 8 / Math.abs(dx) : Infinity, dy ? r.h * 4.5 / Math.abs(dy) : Infinity, 1);
+      return [cx + dx * t / 16, cy + dy * t / 9];
+    };
+    if (from || to) {
+      const aim = [from ? center(from) : a, to ? center(to) : b];
+      if (from) a = edge(from, aim[1]);
+      if (to) b = edge(to, aim[0]);
+    }
+    let bx = Math.min(a[0], b[0]), by = Math.min(a[1], b[1]);
+    let bw = Math.abs(a[0] - b[0]), bh = Math.abs(a[1] - b[1]);
+    if (bw < 1) { bx = clamp(bx - (1 - bw) / 2, 0, 99); bw = 1; }
+    if (bh < 1) { by = clamp(by - (1 - bh) / 2, 0, 99); bh = 1; }
+    return { x: bx, y: by, w: bw, h: bh, a, b };
+  }
+  function lineSvg(obj, g) {
+    const svg = unitSvg(g.w, g.h, 'sk-line-svg');
+    const p = ([px, py]) => [(px - g.x) * 16, (py - g.y) * 9];
+    const [x1, y1] = p(g.a), [x2, y2] = p(g.b);
+    let d = `M${x1},${y1} L${x2},${y2}`;
+    if (obj.lineShape === 'elbow') {
+      d = Math.abs(x2 - x1) >= Math.abs(y2 - y1)
+        ? `M${x1},${y1} H${(x1 + x2) / 2} V${y2} H${x2}` : `M${x1},${y1} V${(y1 + y2) / 2} H${x2} V${y2}`;
+    }
+    const color = typeof obj.strokeColor === 'string' && obj.strokeColor ? obj.strokeColor : 'var(--sk-fg)';
+    const width = finite(obj.strokeWidth, 4, 1, 40);
+    const path = svgNode('path', { d, fill: 'none' }, { stroke: color, strokeWidth: width, strokeLinecap: 'round', strokeLinejoin: 'round' });
+    if (obj.strokeStyle === 'dashed') path.style.strokeDasharray = `${width * 3} ${width * 2}`;
+    if (obj.strokeStyle === 'dotted') path.style.strokeDasharray = `0 ${width * 2}`;
+    if (obj.arrowStart === true || obj.arrowEnd === true) {
+      const id = `sk-arrow-${++svgSeq}`;
+      const marker = svgNode('marker', { id, viewBox: '0 0 10 10', refX: 7, refY: 5, markerWidth: 4, markerHeight: 4, orient: 'auto-start-reverse' });
+      marker.append(svgNode('path', { d: 'M0,0 L10,5 L0,10 z' }, { fill: color }));
+      const defs = svgNode('defs');
+      defs.append(marker);
+      svg.append(defs);
+      if (obj.arrowStart === true) path.setAttribute('marker-start', `url(#${id})`);
+      if (obj.arrowEnd === true) path.setAttribute('marker-end', `url(#${id})`);
+    }
+    // A wide transparent twin makes thin lines easy to click.
+    svg.append(svgNode('path', { d, fill: 'none', class: 'sk-line-hit' }, { stroke: 'transparent', strokeWidth: Math.max(24, width * 3) }), path);
+    return svg;
+  }
+
+  /* Series colors follow the theme accents in a fixed order; text stays in text inks. */
+  const SERIES_COLORS = ['var(--sk-cyan)', 'var(--sk-violet)', 'var(--sk-rose)', 'var(--sk-mint)', 'var(--sk-amber)'];
+  function chartSvg(obj, w, h) {
+    const W = w * 16, H = h * 9;
+    const svg = unitSvg(w, h, 'sk-chart-svg');
+    const fs = finite(obj.fontSize, 20, 8, 80);
+    const labels = Array.isArray(obj.labels) ? obj.labels.map(String) : [];
+    const series = (Array.isArray(obj.series) ? obj.series : []).slice(0, SERIES_COLORS.length)
+      .map(s => ({ name: String(s?.name ?? ''), values: labels.map((_, i) => Number(s?.values?.[i]) || 0) }));
+    const text = (x, y, value, anchor, extra) => {
+      const t = svgNode('text', { x, y, 'text-anchor': anchor, 'dominant-baseline': 'middle', 'font-size': fs, ...extra }, { fill: 'var(--sk-muted)' });
+      t.textContent = value;
+      return t;
+    };
+    const legendH = series.length > 1 ? fs * 2 : fs * 0.6;
+    if (series.length > 1) {
+      let lx = 0;
+      series.forEach((s, i) => {
+        svg.append(svgNode('rect', { x: lx, y: fs * 0.5, width: fs * 0.8, height: fs * 0.8, rx: 2 }, { fill: SERIES_COLORS[i] }));
+        const t = text(lx + fs * 1.1, fs * 0.9, s.name, 'start');
+        t.style.fill = 'var(--sk-fg)';
+        svg.append(t);
+        lx += fs * 1.6 + s.name.length * fs * 0.9 + fs;
+      });
+    }
+    const all = series.flatMap(s => s.values);
+    const lo = Math.min(0, ...all), hiRaw = Math.max(0, ...all);
+    const span = hiRaw - lo || 1;
+    const step = (() => { const raw = span / 4, mag = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw); })();
+    const min = Math.floor(lo / step) * step, max = Math.ceil(hiRaw / step) * step || step;
+    const fmt = v => Math.abs(v) >= 1000 ? `${+(v / 1000).toFixed(1)}k` : String(+v.toFixed(2));
+    const left = fs * 0.6 + Math.max(...[min, max].map(v => fmt(v).length)) * fs * 0.6, right = fs * 0.5;
+    const top = legendH + fs * 0.4, bottom = H - fs * 1.8;
+    const plotW = Math.max(1, W - left - right), plotH = Math.max(1, bottom - top);
+    const yOf = v => bottom - (v - min) / (max - min) * plotH;
+    for (let v = min; v <= max + step / 2; v += step) {
+      const yy = yOf(v);
+      svg.append(svgNode('line', { x1: left, x2: W - right, y1: yy, y2: yy }, { stroke: v === 0 ? 'var(--sk-muted)' : 'var(--sk-line)', strokeWidth: 1.5 }));
+      svg.append(text(left - fs * 0.4, yy, fmt(v), 'end'));
+    }
+    const band = plotW / Math.max(1, labels.length);
+    labels.forEach((label, i) => svg.append(text(left + band * (i + .5), bottom + fs * 0.95, label, 'middle')));
+    const tip = (node, s, i) => {
+      const title = svgNode('title');
+      title.textContent = `${s.name ? s.name + ' · ' : ''}${labels[i]}：${s.values[i]}`;
+      node.append(title);
+    };
+    if (obj.chartType === 'line') {
+      series.forEach((s, si) => {
+        const pts = s.values.map((v, i) => [left + band * (i + .5), yOf(v)]);
+        svg.append(svgNode('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none' }, { stroke: SERIES_COLORS[si], strokeWidth: 3, strokeLinejoin: 'round' }));
+        pts.forEach(([px, py], i) => {
+          const dot = svgNode('circle', { cx: px, cy: py, r: 6 }, { fill: SERIES_COLORS[si], stroke: 'var(--sk-bg)', strokeWidth: 2 });
+          tip(dot, s, i);
+          svg.append(dot);
+        });
+      });
+    } else {
+      const n = Math.max(1, series.length);
+      const groupW = band * 0.72, bw = Math.max(1, (groupW - 2 * (n - 1)) / n);
+      series.forEach((s, si) => s.values.forEach((v, i) => {
+        const bx = left + band * i + (band - groupW) / 2 + si * (bw + 2);
+        const y0 = yOf(0), y1 = yOf(v), hgt = Math.abs(y0 - y1);
+        const r = Math.min(4, bw / 2, hgt);
+        const up = v >= 0, edge = up ? y1 : y1;
+        const d = up
+          ? `M${bx},${y0} V${edge + r} Q${bx},${edge} ${bx + r},${edge} H${bx + bw - r} Q${bx + bw},${edge} ${bx + bw},${edge + r} V${y0} Z`
+          : `M${bx},${y0} V${edge - r} Q${bx},${edge} ${bx + r},${edge} H${bx + bw - r} Q${bx + bw},${edge} ${bx + bw},${edge - r} V${y0} Z`;
+        const bar = svgNode('path', { d }, { fill: SERIES_COLORS[si] });
+        tip(bar, s, i);
+        svg.append(bar);
+      }));
+    }
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', obj.title || '图表');
+    return svg;
+  }
+
+  function tableNode(obj) {
+    const table = el('table', 'sk-object-table-el');
+    const rows = Array.isArray(obj.rows) ? obj.rows : [];
+    rows.forEach((row, r) => {
+      const tr = el('tr');
+      (Array.isArray(row) ? row : []).forEach(cell => tr.append(el(r === 0 && obj.header !== false ? 'th' : 'td', null, String(cell ?? ''))));
+      table.append(tr);
+    });
+    return table;
+  }
+
+  /* Diagram items come from text lines; leading spaces (2 per level) nest hierarchy items. */
+  function diagramNode(obj) {
+    const layout = ['process', 'cycle', 'hierarchy'].includes(obj.layout) ? obj.layout : 'process';
+    const root = el('div', `sk-diagram sk-diagram-${layout}`);
+    const lines = String(obj.text ?? '').split(/\r\n?|\n/).filter(line => line.trim());
+    const node = label => el('div', 'sk-dg-node', label.trim());
+    if (layout === 'process') {
+      lines.forEach((line, i) => {
+        if (i) root.append(el('span', 'sk-dg-arrow', '➜'));
+        root.append(node(line));
+      });
+    } else if (layout === 'cycle') {
+      root.append(el('div', 'sk-dg-ring'));
+      lines.forEach((line, i) => {
+        const angle = -Math.PI / 2 + i * 2 * Math.PI / lines.length;
+        const item = node(line);
+        item.style.left = `${50 + Math.cos(angle) * 36}%`;
+        item.style.top = `${50 + Math.sin(angle) * 36}%`;
+        root.append(item);
+      });
+    } else {
+      const top = el('ul');
+      const stack = [{ depth: -1, list: top }];
+      for (const line of lines) {
+        const depth = Math.floor(line.match(/^\s*/)[0].replace(/\t/g, '  ').length / 2);
+        while (stack.length > 1 && stack.at(-1).depth >= depth) stack.pop();
+        const parent = stack.at(-1);
+        let list = parent.list;
+        if (parent.li) {
+          list = parent.li.querySelector(':scope > ul') || parent.li.appendChild(el('ul'));
+        }
+        const li = el('li');
+        li.append(node(line));
+        list.append(li);
+        stack.push({ depth, li, list });
+      }
+      root.append(top);
+    }
+    return root;
+  }
+
+  function mediaNode(obj) {
+    const kind = obj.kind === 'audio' ? 'audio' : 'video';
+    const media = el(kind);
+    media.controls = obj.controls !== false;
+    media.loop = obj.loop === true;
+    media.preload = 'metadata';
+    if (kind === 'video') media.playsInline = true;
+    const src = typeof obj.src === 'string' ? obj.src.trim() : '';
+    if (src) {
+      try {
+        const url = new URL(src, document.baseURI);
+        if (['http:', 'https:', 'file:'].includes(url.protocol) || /^data:(video|audio)\/[\w.+-]+;base64,/i.test(src)) media.src = src;
+      } catch (_) { /* Invalid source: leave the player empty. */ }
+    }
+    return media;
+  }
+
+  /* Links: next | prev | first | last | slide:N | http(s)/mailto URL. */
+  function validLink(link) {
+    if (typeof link !== 'string') return '';
+    const value = link.trim();
+    if (/^(next|prev|first|last)$/.test(value) || /^slide:\d{1,4}$/.test(value)) return value;
+    return /^(https?:\/\/|mailto:)\S+$/i.test(value) ? value : '';
+  }
+
   /* ---------------- 小工具 ---------------- */
   function renderObjectText(box, obj) {
     // Only replace authored text, not the editor's handles or input overlay.
@@ -422,9 +651,16 @@
       if (cfg.fill || master?.fill) frame.style.backgroundColor = cfg.fill || master.fill;
       const lower = Array.isArray(master?.objects) ? master.objects : [];
       const upper = Array.isArray(cfg.objects) ? cfg.objects : [];
+      const rects = new Map();
+      for (const obj of [...lower, ...upper]) {
+        if (!obj || typeof obj.id !== 'string' || obj.type === 'line' || obj.hidden === true) continue;
+        const w = finite(obj.w, 30, 1, 100), h = finite(obj.h, 20, 1, 100);
+        rects.set(obj.id, { x: finite(obj.x, 10, 0, 100 - w), y: finite(obj.y, 10, 0, 100 - h), w, h });
+      }
       [...lower, ...upper].forEach((obj, index) => {
         const inherited = index < lower.length;
-        if (!obj || !['text', 'image', 'rect', 'ellipse', 'shape', 'scene3d'].includes(obj.type)) return;
+        if (!obj || !OBJECT_TYPES.includes(obj.type)) return;
+        const geometry = obj.type === 'line' ? lineGeometry(obj, rects) : obj;
         const layer = inherited ? ' sk-object-inherit' : '';
         const box = el('div', 'sk-object sk-object-' + obj.type + layer);
         if (!inherited) {
@@ -434,10 +670,10 @@
           else bindEntrance(box, obj);
         }
         const size = (val, fallback, min, max) => clamp(Number.isFinite(val) ? val : fallback, min, max);
-        const w = size(obj.w, 30, 1, 100);
-        const h = size(obj.h, 20, 1, 100);
+        const w = size(geometry.w, 30, 1, 100);
+        const h = size(geometry.h, 20, 1, 100);
         Object.assign(box.style, {
-          left: `${size(obj.x, 10, 0, 100 - w)}%`, top: `${size(obj.y, 10, 0, 100 - h)}%`,
+          left: `${size(geometry.x, 10, 0, 100 - w)}%`, top: `${size(geometry.y, 10, 0, 100 - h)}%`,
           width: `${w}%`, height: `${h}%`,
           // Separate the authored angle from the timeline's animated transform.
           rotate: Number.isFinite(obj.rotation) && obj.rotation % 360 !== 0 ? `${obj.rotation % 360}deg` : '',
@@ -511,6 +747,20 @@
             } catch (_) { /* Invalid source: leave the image empty. */ }
           }
           box.append(img);
+        } else if (obj.type === 'line') {
+          box.append(lineSvg(obj, geometry));
+          box.setAttribute('aria-hidden', 'true');
+        } else if (obj.type === 'table') {
+          box.append(tableNode(obj));
+          box.style.fontSize = `${size(obj.fontSize, 22, 8, 80) / 10}cqw`;
+        } else if (obj.type === 'chart') {
+          box.append(chartSvg(obj, w, h));
+        } else if (obj.type === 'diagram') {
+          box.append(diagramNode(obj));
+          box.style.fontSize = `${size(obj.fontSize, 24, 8, 80) / 10}cqw`;
+          if (typeof obj.fill === 'string' && obj.fill) box.style.setProperty('--sk-dg-fill', obj.fill);
+        } else if (obj.type === 'media') {
+          box.append(mediaNode(obj));
         } else if (obj.type === 'scene3d') {
           if (global.SlideKitScene) global.SlideKitScene(box, obj);
           else box.append(el('span', 'sk-3d-fallback', obj.label || '3D 场景'));
@@ -533,6 +783,12 @@
           if (['soft', 'strong'].includes(obj.boxShadow)) box.dataset.boxShadow = obj.boxShadow;
           box.append(shape);
           box.setAttribute('aria-hidden', 'true');
+        }
+        const link = validLink(obj.link);
+        if (link && !inherited) {
+          box.dataset.link = link;
+          box.classList.add('sk-object-link');
+          box.title = obj.linkTitle || (/^(https?|mailto):/i.test(link) ? link : '跳转');
         }
         frame.append(box);
       });
@@ -1077,8 +1333,21 @@
 
     /* 点击空白处翻到下一页（类 WPS 放映；可关闭） */
     deck.addEventListener('click', event => {
-      if (!clickAdvance) return;
       if (!(event.target instanceof Element)) return;
+      const linked = event.target.closest('.sk-object-link[data-link]');
+      if (linked && !(options.embedded && !previewing) && !event.target.closest('audio,video')) {
+        event.preventDefault();
+        const link = linked.dataset.link;
+        if (link === 'next') goTo(current + 1);
+        else if (link === 'prev') goTo(current - 1);
+        else if (link === 'first') goTo(0);
+        else if (link === 'last') goTo(slides.length - 1);
+        else if (link.startsWith('slide:')) goTo(Number(link.slice(6)) - 1);
+        else global.open(link, '_blank', 'noopener');
+        return;
+      }
+      if (!clickAdvance) return;
+      if (event.target.closest('audio,video')) return;
       if (options.embedded && !previewing && event.target.closest('.sk-canvas-slide,.sk-template-objects')) return;
       if (event.target.closest('a,button,input,textarea,select,.sk-expand-card,.sk-thumb,.sk-object-scene3d,.sk-table-scroll,.sk-preview,.sk-preview-backdrop,.sk-toolbar,.sk-dots')) return;
       if (document.body.classList.contains('sk-has-preview')) return;
@@ -1365,5 +1634,5 @@
     return deck;
   }
 
-  global.SlideKit = { create, render, layouts, renderObjectText, version: '1.1.0' };
+  global.SlideKit = { create, render, layouts, renderObjectText, objectTypes: OBJECT_TYPES, version: '1.1.0' };
 })(window);

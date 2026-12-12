@@ -1,6 +1,11 @@
 /* Freeform object editing. The runtime renders the same object data without these controls. */
 window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel, saveText, saveLayerName, masterOf }) {
-  const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', shape: '形状', scene3d: '3D 场景' };
+  const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', shape: '形状', line: '线条', table: '表格', chart: '图表', diagram: '图示', media: '音视频', scene3d: '3D 场景' };
+  const lineNames = { straight: '直线', arrow: '箭头线', elbow: '肘形连接线' };
+  const chartNames = { bar: '柱状图', line: '折线图' };
+  const diagramNames = { process: '流程图', hierarchy: '层级图', cycle: '循环图' };
+  const mediaNames = { video: '视频', audio: '音频' };
+  const variants = { line: lineNames, chart: chartNames, diagram: diagramNames, media: mediaNames, shape: null };
   const presetNames = { triangle: '三角形', diamond: '菱形', arrow: '箭头', star: '五角星', hexagon: '六边形' };
   let selectedSlide, selected = -1, gesture;
   let selectedIndices = new Set();
@@ -958,12 +963,21 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const slide = selection();
     if (!slide || !Object.hasOwn(types, type) || gesture) return;
     if (type === 'shape' && !Object.hasOwn(presetNames, preset)) return;
+    if (variants[type] && !Object.hasOwn(variants[type], preset)) preset = Object.keys(variants[type])[0];
     finishTextEdit();
     const objects = slide.objects ?? (slide.objects = []);
     const obj = { type, w: 32, h: 22 };
     if (type === 'text') Object.assign(obj, { text: '输入文字', fontSize: 36 });
     if (type === 'image') Object.assign(obj, { src: '', alt: '' });
     if (type === 'shape') Object.assign(obj, { preset, w: 22, h: 30 });
+    if (type === 'line') Object.assign(obj, { w: 30, h: 1, direction: 'h', strokeWidth: 4 },
+      preset === 'arrow' ? { arrowEnd: true } : preset === 'elbow' ? { lineShape: 'elbow', arrowEnd: true, direction: 'down', h: 20 } : {});
+    if (type === 'table') Object.assign(obj, { w: 48, h: 28, rows: [['项目', '数值', '备注'], ['A', '12', ''], ['B', '20', '']] });
+    if (type === 'chart') Object.assign(obj, { chartType: preset, w: 44, h: 36, labels: ['一月', '二月', '三月', '四月'],
+      series: [{ name: '系列 1', values: [12, 19, 15, 24] }, { name: '系列 2', values: [8, 11, 18, 14] }] });
+    if (type === 'diagram') Object.assign(obj, { layout: preset, w: 56, h: 30,
+      text: preset === 'hierarchy' ? '总负责人\n  部门 A\n    小组 1\n  部门 B' : '计划\n执行\n检查\n改进' });
+    if (type === 'media') Object.assign(obj, { kind: preset, src: '', w: preset === 'audio' ? 30 : 40, h: preset === 'audio' ? 8 : 34 });
     Object.assign(obj, freeSpot(slide, obj.w, obj.h));
     objects.push(obj);
     choose(slide, objects.length - 1);
@@ -983,9 +997,11 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     section.append(el('p', 'canvas-help', '拖动移动，拖右下角缩放。Shift 或 Ctrl 单击可多选；拖动任一选中对象可一起移动。'));
     const inserts = el('div', 'canvas-buttons');
     for (const [type, name] of Object.entries(types)) {
-      if (type !== 'shape') inserts.append(button('＋' + name, () => insertObject(type)));
+      if (!Object.hasOwn(variants, type)) inserts.append(button('＋' + name, () => insertObject(type)));
     }
-    for (const [preset, name] of Object.entries(presetNames)) inserts.append(button('＋' + name, () => insertObject('shape', preset)));
+    for (const [type, names] of Object.entries(variants)) {
+      for (const [preset, name] of Object.entries(names || presetNames)) inserts.append(button('＋' + name, () => insertObject(type, preset)));
+    }
     section.append(inserts);
     if (slide.type === 'canvas') {
       section.append(masterFields(slide));
@@ -994,7 +1010,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const keys = ['', ...objects.map((_, i) => String(i))];
     const locked = lockedIndices(slide);
     const layerName = obj => typeof obj.layerName === 'string' ? obj.layerName.trim() : '';
-    const layerTitle = obj => (obj.type === 'shape' && presetNames[obj.preset]) || types[obj.type] || obj.type;
+    const layerTitle = obj => (obj.type === 'shape' && presetNames[obj.preset]) || (obj.type === 'chart' && chartNames[obj.chartType])
+      || (obj.type === 'diagram' && diagramNames[obj.layout]) || (obj.type === 'media' && mediaNames[obj.kind]) || types[obj.type] || obj.type;
     const optionLabel = (obj, i) => `${i + 1} · ${layerTitle(obj)}${layerName(obj) ? ' · ' + layerName(obj) : ''}${locked.has(i) ? '（已锁定）' : ''}`;
     const rowLabel = (obj, i) => {
       const label = layerName(obj) || String(obj.text || obj.alt || obj.label || '').trim().replace(/\s+/g, ' ').slice(0, 28);
@@ -1220,6 +1237,23 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       rotation.append(flipH, flipV);
     }
     section.append(fieldRow('画布旋转（度）', angle), rotation);
+    // Hyperlink / action button: works while presenting, never while editing.
+    const linkKind = !obj.link ? '' : /^(next|prev|first|last)$/.test(obj.link) ? obj.link : obj.link.startsWith('slide:') ? 'slide' : 'url';
+    const linkNames = { '': '无', next: '下一页', prev: '上一页', first: '第一页', last: '最后一页', slide: '指定页', url: '网址' };
+    section.append(fieldRow('点击动作', selectInput(linkKind, Object.keys(linkNames), linkNames, v => {
+      if (!v) delete obj.link;
+      else obj.link = v === 'slide' ? 'slide:1' : v === 'url' ? 'https://' : v;
+      changed();
+    })));
+    if (linkKind === 'slide') {
+      const page = el('input', 'sk-input');
+      Object.assign(page, { type: 'number', min: 1, max: 9999, step: 1, value: Number(obj.link.slice(6)) || 1 });
+      page.addEventListener('change', () => { if (page.validity.valid && page.value) { obj.link = `slide:${page.valueAsNumber}`; refresh(); } });
+      section.append(fieldRow('跳转到第几页', page));
+    }
+    if (linkKind === 'url') {
+      section.append(fieldRow('链接地址', textInput(obj.link, 'https://example.com', v => { obj.link = v.trim(); refresh(); })));
+    }
     if (obj.type === 'text') {
       section.append(fieldRow('文字', textArea(obj.text, '', v => { obj.text = v; refresh(); })));
       section.append(fieldRow('文字颜色', textInput(obj.color, '跟随主题', v => { obj.color = v; refresh(); })));
@@ -1254,6 +1288,72 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
         reader.readAsDataURL(file);
       });
       section.append(fieldRow('嵌入本地图片', upload), message);
+    } else if (obj.type === 'line') {
+      lineFields(obj, slide, { el, fieldRow, selectInput, textInput, button, section });
+    } else if (obj.type === 'table') {
+      const rows = Array.isArray(obj.rows) ? obj.rows : [];
+      section.append(el('p', 'canvas-help', '每行一行表格，单元格用 | 或 Tab 分隔；第一行作表头。'));
+      section.append(fieldRow('表格内容', textArea(rows.map(r => r.join(' | ')).join('\n'), '', v => {
+        obj.rows = v.split(/\r\n?|\n/).filter(line => line.trim()).map(line => line.split(/\t|\|/).map(cell => cell.trim()));
+        refresh();
+      }, 6)));
+      section.append(fieldRow('首行表头', selectInput(obj.header === false ? 'no' : 'yes', ['yes', 'no'], { yes: '是', no: '否' }, v => {
+        if (v === 'no') obj.header = false; else delete obj.header; refresh();
+      })));
+      section.append(numberField('字号', obj, 'fontSize', 22, 8, 80, fieldRow, el));
+    } else if (obj.type === 'chart') {
+      section.append(fieldRow('图表类型', selectInput(obj.chartType || 'bar', Object.keys(chartNames), chartNames, v => { obj.chartType = v; changed(); })));
+      section.append(fieldRow('分类（逗号分隔）', textInput((obj.labels || []).join(', '), '一月, 二月', v => {
+        obj.labels = v.split(/[,，]/).map(s => s.trim()).filter(Boolean); refresh();
+      })));
+      section.append(el('p', 'canvas-help', '每行一个系列：名称: 数值, 数值, …（最多 5 个系列）'));
+      section.append(fieldRow('数据系列', textArea((obj.series || []).map(s => `${s.name}: ${(s.values || []).join(', ')}`).join('\n'), '', v => {
+        obj.series = v.split(/\r\n?|\n/).filter(line => line.trim()).slice(0, 5).map(line => {
+          const [name, values = ''] = line.includes(':') || line.includes('：') ? line.split(/[:：]/, 2) : ['', line];
+          return { name: name.trim(), values: values.split(/[,，\s]+/).filter(Boolean).map(Number).map(n => Number.isFinite(n) ? n : 0) };
+        });
+        refresh();
+      }, 4)));
+      section.append(fieldRow('图表标题（读屏）', textInput(obj.title, '', v => { obj.title = v; refresh(); })));
+      section.append(numberField('字号', obj, 'fontSize', 20, 8, 80, fieldRow, el));
+    } else if (obj.type === 'diagram') {
+      section.append(fieldRow('图示类型', selectInput(obj.layout || 'process', Object.keys(diagramNames), diagramNames, v => { obj.layout = v; changed(); })));
+      section.append(el('p', 'canvas-help', obj.layout === 'hierarchy' ? '每行一个节点，行首每两个空格缩进一级。' : '每行一个步骤。'));
+      section.append(fieldRow('图示内容', textArea(obj.text, '', v => { obj.text = v; refresh(); }, 6)));
+      section.append(fieldRow('节点填充色', textInput(obj.fill, '跟随主题', v => { obj.fill = v; refresh(); })));
+      section.append(numberField('字号', obj, 'fontSize', 24, 8, 80, fieldRow, el));
+    } else if (obj.type === 'media') {
+      section.append(fieldRow('类型', selectInput(obj.kind || 'video', Object.keys(mediaNames), mediaNames, v => { obj.kind = v; changed(); })));
+      section.append(fieldRow('媒体地址', textInput(obj.src, 'HTTPS 地址、相对路径或 data URL', v => { obj.src = v; refresh(); })));
+      const upload = el('input', 'sk-input');
+      upload.type = 'file';
+      upload.accept = obj.kind === 'audio' ? 'audio/*' : 'video/*';
+      const message = el('p', 'canvas-help');
+      message.setAttribute('role', 'status');
+      upload.addEventListener('change', () => {
+        const file = upload.files[0];
+        if (!file) return;
+        if (!/^(audio|video)\//.test(file.type) || file.size > 20 * 1024 * 1024) {
+          message.textContent = '请选择不超过 20 MB 的音频或视频文件。';
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (!upload.isConnected || slide !== activeSlide() || objects[selected] !== obj) return;
+          obj.src = reader.result;
+          obj.kind = file.type.startsWith('audio/') ? 'audio' : 'video';
+          changed();
+        };
+        reader.onerror = () => { message.textContent = '无法读取该文件。'; };
+        reader.readAsDataURL(file);
+      });
+      section.append(fieldRow('嵌入本地文件', upload), message);
+      section.append(fieldRow('循环播放', selectInput(obj.loop === true ? 'yes' : 'no', ['no', 'yes'], { no: '否', yes: '是' }, v => {
+        if (v === 'yes') obj.loop = true; else delete obj.loop; refresh();
+      })));
+      section.append(fieldRow('播放控件', selectInput(obj.controls === false ? 'no' : 'yes', ['yes', 'no'], { yes: '显示', no: '隐藏' }, v => {
+        if (v === 'no') obj.controls = false; else delete obj.controls; refresh();
+      })));
     } else if (obj.type === 'scene3d') {
       section.append(fieldRow('模型形状', selectInput(obj.shape || 'box', ['box', 'sphere', 'cone', 'torus'], { box: '立方体', sphere: '球体', cone: '圆锥', torus: '圆环' }, v => { obj.shape = v; refresh(); })));
       section.append(fieldRow('模型颜色', textInput(obj.color, '#4b92ff', v => { obj.color = v; refresh(); })));
@@ -1275,6 +1375,55 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     );
     section.append(actions);
     return section;
+  }
+  function numberField(label, obj, key, fallback, min, max, fieldRow, el) {
+    const input = el('input', 'sk-input');
+    Object.assign(input, { type: 'number', value: obj[key] ?? fallback, min, max, step: 'any' });
+    input.addEventListener('change', () => { if (input.value && input.validity.valid) { obj[key] = input.valueAsNumber; refresh(); } });
+    return fieldRow(label, input);
+  }
+  function objectId(slide, obj) {
+    if (typeof obj.id === 'string' && obj.id) return obj.id;
+    const used = new Set((slide.objects || []).map(o => o.id));
+    let n = 1;
+    while (used.has(`obj-${n}`)) n++;
+    return (obj.id = `obj-${n}`);
+  }
+  const connectable = o => o && o.type !== 'line' && o.hidden !== true;
+  function lineFields(obj, slide, { el, fieldRow, selectInput, button, section }) {
+    section.append(fieldRow('线型', selectInput(obj.lineShape === 'elbow' ? 'elbow' : 'straight', ['straight', 'elbow'], { straight: '直线', elbow: '肘形' }, v => {
+      if (v === 'elbow') obj.lineShape = 'elbow'; else delete obj.lineShape; changed();
+    })));
+    const dirs = { h: '水平', v: '垂直', down: '左上→右下', up: '左下→右上' };
+    section.append(fieldRow('方向（未连接时）', selectInput(obj.direction || 'down', Object.keys(dirs), dirs, v => { obj.direction = v; changed(); })));
+    const ends = { none: '无', end: '终点', start: '起点', both: '两端' };
+    const endValue = obj.arrowStart === true ? (obj.arrowEnd === true ? 'both' : 'start') : obj.arrowEnd === true ? 'end' : 'none';
+    section.append(fieldRow('箭头', selectInput(endValue, Object.keys(ends), ends, v => {
+      if (v === 'start' || v === 'both') obj.arrowStart = true; else delete obj.arrowStart;
+      if (v === 'end' || v === 'both') obj.arrowEnd = true; else delete obj.arrowEnd;
+      changed();
+    })));
+    const styles = { '': '实线', dashed: '虚线', dotted: '点线' };
+    section.append(fieldRow('线条样式', selectInput(obj.strokeStyle || '', Object.keys(styles), styles, v => {
+      if (v) obj.strokeStyle = v; else delete obj.strokeStyle; changed();
+    })));
+    section.append(numberField('线条粗细', obj, 'strokeWidth', 4, 1, 40, fieldRow, el));
+    const color = el('input', 'sk-input');
+    Object.assign(color, { type: 'color', value: /^#[0-9a-f]{6}$/i.test(obj.strokeColor || '') ? obj.strokeColor : '#75e6ff' });
+    color.addEventListener('change', () => { obj.strokeColor = color.value; changed(); });
+    section.append(fieldRow('线条颜色', color));
+    const others = (slide.objects || []).filter(o => o !== obj && connectable(o));
+    const keys = ['', ...others.map((_, i) => String(i))];
+    const names = { '': '不连接', ...Object.fromEntries(others.map((o, i) => [String(i),
+      `${(slide.objects.indexOf(o)) + 1} · ${o.layerName || types[o.type] || o.type}${o.text ? ' · ' + String(o.text).slice(0, 12) : ''}`])) };
+    for (const [key, label] of [['fromId', '起点连接到'], ['toId', '终点连接到']]) {
+      const current = others.findIndex(o => o.id && o.id === obj[key]);
+      section.append(fieldRow(label, selectInput(current < 0 ? '' : String(current), keys, names, v => {
+        if (v === '') delete obj[key]; else obj[key] = objectId(slide, others[Number(v)]);
+        changed();
+      })));
+    }
+    if (obj.fromId || obj.toId) section.append(el('p', 'canvas-help', '连接线会跟随所连对象移动。'));
   }
   let clipboard;
   function snapshotSelection() {
@@ -1301,7 +1450,18 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const { x, y, w, h } = boundsOf(copies);
     const offset = (start, length) => 100 - start - length >= 2 ? 2 : start >= 2 ? -2 : 0;
     const dx = offset(x, w), dy = offset(y, h);
+    // Copies get fresh IDs; connectors copied with their targets follow the copies.
+    const usedIds = new Set(objects.map(o => o.id).filter(Boolean));
+    const ids = new Map();
+    let nextId = 1;
     for (const obj of copies) {
+      if (!obj.id) continue;
+      while (usedIds.has(`obj-${nextId}`)) nextId++;
+      ids.set(obj.id, `obj-${nextId}`);
+      usedIds.add(obj.id = `obj-${nextId}`);
+    }
+    for (const obj of copies) {
+      for (const key of ['fromId', 'toId']) if (ids.has(obj[key])) obj[key] = ids.get(obj[key]);
       delete obj.animationOrder;
       obj.x = clamp(Math.round((obj.x + dx) * 10000) / 10000, 0, 100 - obj.w);
       obj.y = clamp(Math.round((obj.y + dy) * 10000) / 10000, 0, 100 - obj.h);
