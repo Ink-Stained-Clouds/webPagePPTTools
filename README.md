@@ -112,6 +112,8 @@ items: [
 
 「排列 → 对齐与分布」也可相对页面对齐：只选一个对象或一个组合时，自动对齐到页面左、中、右或上、中、下。多选时勾选「相对页面」，选区会作为整体移动，保留内部间距；「横向／纵向等距」则把各对象从页面一侧铺到另一侧。不勾选时仍是对象之间互相对齐。
 
+多选后，「排列 → 统一尺寸」可把所选对象设为与参照对象等宽、等高或同尺寸。参照对象是最后选中的那个，画布上以双线框标出。各对象保持左上角不动；放大后若超出画布，会自动移回画布内。选区含锁定对象时不可用，每次操作可一步撤销。
+
 插入的新对象会自动放到页面上最空的位置，避开已有对象和母版内容（已隐藏对象不占位）；页面已满时会错开放置，不会完全叠在上一个对象下面。
 
 「插入 → 形状」除矩形和椭圆外，还提供三角形、菱形、箭头、五角星和六边形，CLI 中写作 `{ type: 'shape', preset: 'triangle' | 'diamond' | 'arrow' | 'star' | 'hexagon' }`。这些形状同样支持下面的填充、描边、阴影，以及翻转、透明度和动画；圆角只用于矩形。
@@ -336,6 +338,7 @@ node test/shape-style.js
 node test/shape-presets.js
 node test/insert-placement.js
 node test/align-page.js
+node test/match-size.js
 ```
 
 修改播放器或编辑器源码后，运行 `node cli/pack-editor.js` 更新浏览器用的 `editor/assets.generated.js`。`node cli/pack-editor.js --check` 可检查生成文件是否同步。

@@ -254,6 +254,7 @@ html[data-slidekit-theme="light"] .ed-body { --ed-scroll-thumb: #a3b5ca; }
 .canvas-masters .btn-mini { margin: 3px; }
 .ed-btn:disabled, .btn-mini:disabled { opacity: .45; cursor: default; }
 .ed-preview-host .sk-object.is-selected { outline: 2px solid #4b92ff; outline-offset: -2px; }
+.ed-preview-host .sk-object.is-selected.is-primary { outline-width: 3px; outline-style: double; }
 .ed-preview-host .sk-object.is-editing-text { z-index: 6; color: transparent !important; }
 .is-editing-text .object-resize,
 .sk-canvas:has(.is-editing-text) .object-rotate { display: none; }

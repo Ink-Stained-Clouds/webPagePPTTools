@@ -80,6 +80,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const index = Number(box.dataset.object);
       box.classList.toggle('is-locked', locked.has(index));
       box.classList.toggle('is-selected', selectedIndices.has(index));
+      // The primary pick is the reference for "match size" when several objects are selected.
+      box.classList.toggle('is-primary', selectedIndices.size > 1 && index === selected);
     }
     frame.querySelector('.selection-bounds')?.remove();
     frame.querySelector('.object-resize')?.remove();
@@ -618,6 +620,29 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       items.forEach(o => { o.group = `group-${id}`; });
     } else items.forEach(o => { delete o.group; });
     changed();
+  }
+  // Match sizes to the primary (most recently picked) object, keeping each top-left corner.
+  function matchSize(dimension) {
+    const slide = selection();
+    if (!slide || gesture || selectedIndices.size < 2 || selectionLocked(slide)) return;
+    const reference = slide.objects[selected];
+    if (!reference) return;
+    const keys = dimension === 'both' ? ['w', 'h'] : [dimension];
+    const fallback = { w: 30, h: 20 };
+    let modified = false;
+    for (const index of selectedIndices) {
+      if (index === selected) continue;
+      const obj = slide.objects[index];
+      for (const key of keys) {
+        const pos = key === 'w' ? 'x' : 'y';
+        const size = clamp(reference[key] ?? fallback[key], 1, 100);
+        if ((obj[key] ?? fallback[key]) === size) continue;
+        obj[key] = size;
+        obj[pos] = clamp(obj[pos] ?? 10, 0, 100 - size);
+        modified = true;
+      }
+    }
+    if (modified) changed();
   }
   function alignObjects(axis, mode, toPage = false) {
     const slide = selection();
@@ -1288,6 +1313,6 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   }
   return { mark, panel, removeSelection, nudge, finishTextEdit, lockedIndices,
     toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, applyTextStyle, clearTextFormatting,
-    insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, flipSelection, shapeState, setShapeField, previewOpacity, setOpacity, selectionOpacity, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
+    insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, flipSelection, matchSize, shapeState, setShapeField, previewOpacity, setOpacity, selectionOpacity, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };
