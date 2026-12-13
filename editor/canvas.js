@@ -1440,13 +1440,30 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     section.append(fieldRow('画布旋转（度）', angle), rotation);
     // Hyperlink / action button: works while presenting, never while editing.
-    const linkKind = !obj.link ? '' : /^(next|prev|first|last)$/.test(obj.link) ? obj.link : obj.link.startsWith('slide:') ? 'slide' : 'url';
-    const linkNames = { '': '无', next: '下一页', prev: '上一页', first: '第一页', last: '最后一页', slide: '指定页', url: '网址' };
-    section.append(fieldRow('点击动作', selectInput(linkKind, Object.keys(linkNames), linkNames, v => {
+    const scenes = objects.filter(o => o.type === 'scene3d' && o !== obj);
+    const sceneMatch = /^scene(?:@([\w-]+))?:(\w+)(?::(\d+))?$/.exec(obj.link || '');
+    const linkKind = !obj.link ? '' : /^(next|prev|first|last)$/.test(obj.link) ? obj.link : obj.link.startsWith('slide:') ? 'slide'
+      : sceneMatch ? `scene-${sceneMatch[2]}` : 'url';
+    const linkNames = { '': '无', next: '下一页', prev: '上一页', first: '第一页', last: '最后一页', slide: '指定页', url: '网址',
+      ...(scenes.length ? { 'scene-toggle': '3D · 播放/暂停', 'scene-play': '3D · 播放', 'scene-pause': '3D · 暂停', 'scene-next': '3D · 下一章节',
+        'scene-prev': '3D · 上一章节', 'scene-chapter': '3D · 跳到指定章节', 'scene-reset': '3D · 重新开始' } : {}) };
+    const sceneScope = () => scenes.length > 1 ? `@${objectId(slide, scenes.find(s => s.id === sceneMatch?.[1]) || scenes[0])}` : '';
+    section.append(fieldRow('点击动作', selectInput(linkNames[linkKind] ? linkKind : '', Object.keys(linkNames), linkNames, v => {
       if (!v) delete obj.link;
+      else if (v.startsWith('scene-')) obj.link = `scene${sceneScope()}:${v.slice(6)}${v === 'scene-chapter' ? ':1' : ''}`;
       else obj.link = v === 'slide' ? 'slide:1' : v === 'url' ? 'https://' : v;
       changed();
     })));
+    if (sceneMatch?.[2] === 'chapter') {
+      const n = el('input', 'sk-input');
+      Object.assign(n, { type: 'number', min: 1, max: 999, step: 1, value: Number(sceneMatch[3]) || 1 });
+      n.addEventListener('change', () => { if (n.validity.valid && n.value) { obj.link = obj.link.replace(/:\d+$/, `:${n.valueAsNumber}`); refresh(); } });
+      section.append(fieldRow('章节序号', n));
+    }
+    if (sceneMatch && obj.type === 'text' && sceneMatch[2] === 'toggle') {
+      section.append(fieldRow('按钮文字（播放中|暂停时）', textInput(obj.toggleLabels, '暂停|播放', v => { if (v.includes('|')) obj.toggleLabels = v; else delete obj.toggleLabels; refresh(); })));
+    }
+    if (scenes.length && obj.type !== 'scene3d') section.append(sceneFollowFields(obj, slide, scenes, { el, fieldRow, textInput, selectInput }));
     if (linkKind === 'slide') {
       const page = el('input', 'sk-input');
       Object.assign(page, { type: 'number', min: 1, max: 9999, step: 1, value: Number(obj.link.slice(6)) || 1 });
@@ -1583,6 +1600,53 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     while (used.has(`obj-${n}`)) n++;
     return (obj.id = `obj-${n}`);
   }
+  /* Page objects following a 3D scene: show the chapter name, or appear only in some chapters. */
+  function sceneFollowFields(obj, slide, scenes, { el, fieldRow, textInput, selectInput }) {
+    const box = el('details', 'canvas-masters scene-follow');
+    box.open = !!(obj.sceneText || obj.sceneChapters || obj.sceneTarget);
+    box.append(el('summary', null, '跟随 3D 场景'));
+    if (scenes.length > 1) {
+      const names = { '': '本页第一个 3D 场景', ...Object.fromEntries(scenes.map((s, i) => [s.id || `__${i}`, `${objects3dLabel(s, i)}`])) };
+      box.append(fieldRow('对应场景', selectInput(obj.sceneTarget || '', Object.keys(names), names, v => {
+        if (v.startsWith('__')) obj.sceneTarget = objectId(slide, scenes[Number(v.slice(2))]);
+        else if (v) obj.sceneTarget = v; else delete obj.sceneTarget;
+        changed();
+      })));
+    }
+    const target = scenes.find(s => s.id === obj.sceneTarget) || scenes[0];
+    const chapters = Array.isArray(target.chapters) ? target.chapters : [];
+    if (obj.type === 'text') {
+      box.append(fieldRow('显示章节名', textInput(obj.sceneText, '如：当前：{scene}（{n}）', v => { if (v.trim()) obj.sceneText = v; else delete obj.sceneText; refresh(); })));
+      box.append(el('p', 'canvas-help', '{scene} 替换为当前章节名，{n} 替换为章节序号；放映时随 3D 动画实时更新。'));
+    }
+    if (!chapters.length) {
+      box.append(el('p', 'canvas-help', '该 3D 场景还没有章节。在 3D 场景的「章节」里添加后，可让本对象只在某些章节出现或高亮。'));
+      return box;
+    }
+    const picks = el('div', 'canvas-buttons');
+    const current = new Set(obj.sceneChapters || []);
+    chapters.forEach((c, i) => {
+      const label = el('label', 'ribbon-check');
+      const check = el('input');
+      check.type = 'checkbox';
+      check.checked = current.has(i + 1);
+      check.addEventListener('change', () => {
+        if (check.checked) current.add(i + 1); else current.delete(i + 1);
+        if (current.size) obj.sceneChapters = [...current].sort((a, b) => a - b); else { delete obj.sceneChapters; delete obj.sceneMode; }
+        changed();
+      });
+      label.append(check, `${i + 1}. ${c.name || '未命名'}`);
+      picks.append(label);
+    });
+    box.append(el('p', 'field-label', '在这些章节显示'), picks);
+    if (obj.sceneChapters) {
+      box.append(fieldRow('其他章节', selectInput(obj.sceneMode === 'dim' ? 'dim' : 'hide', ['hide', 'dim'], { hide: '隐藏', dim: '变暗（当前章节高亮）' }, v => {
+        if (v === 'dim') obj.sceneMode = 'dim'; else delete obj.sceneMode; refresh();
+      })));
+    }
+    return box;
+  }
+  const objects3dLabel = (s, i) => `3D 场景 ${i + 1}${s.layerName ? ' · ' + s.layerName : ''}`;
   const connectable = o => o && o.type !== 'line' && o.hidden !== true;
   function lineFields(obj, slide, { el, fieldRow, selectInput, button, section }) {
     section.append(fieldRow('线型', selectInput(obj.lineShape === 'elbow' ? 'elbow' : 'straight', ['straight', 'elbow'], { straight: '直线', elbow: '肘形' }, v => {

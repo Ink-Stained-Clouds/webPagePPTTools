@@ -51,6 +51,7 @@ window.createSceneEditor = function ({ host, changed, refresh, setOrbit }) {
     labels.forEach((list, k) => list.push({ t: 4 * SEG, opacity: k === 0 ? 1 : 0 }));
     const names = ['α-螺旋 · i → i+4 链内氢键', 'β-片层 · 相邻链段间氢键', 'β-转角 · 第 1 与第 4 残基', '卷曲 · 无周期性氢键'];
     return { lights: 'lab', duration: 4 * SEG, camera: { dist: 17, rx: 20, ry: -35 }, autoRotate: .3,
+      chapters: names.map((name, i) => ({ t: i * SEG, name })),
       nodes: [
         { id: 'backbone', kind: 'tube', beads: true, points: states[0], radius: .07, color: '#bfe9ff', beadColor: '#75e6ff', keyframes: backbone },
         { id: 'hbonds', kind: 'dashed', points: bonds[0], color: '#ff8db3', dash: .18, gap: .1, keyframes: hb },
@@ -61,6 +62,7 @@ window.createSceneEditor = function ({ host, changed, refresh, setOrbit }) {
   /* Ready-made scenes that show what the engine can do. */
   const TEMPLATES = {
     secondary: { name: '蛋白质二级结构（构象变换）', get config() { return secondaryStructure(); } },
+    secondaryPage: { name: '蛋白质二级结构 + 页面卡片与按钮', get config() { return secondaryStructure(); }, page: true },
     molecule: { name: '分子结构', config: { lights: 'lab', autoRotate: .4, camera: { dist: 9, rx: 15, ry: -20 },
       nodes: [{ id: 'm', kind: 'molecule', preset: 'glucose', label: '葡萄糖（吡喃环）', labelOffset: 2.4 }] } },
     dna: { name: 'DNA 双螺旋', config: { lights: 'lab', autoRotate: .5, camera: { dist: 11, rx: 8, ry: 0 },
@@ -87,7 +89,7 @@ window.createSceneEditor = function ({ host, changed, refresh, setOrbit }) {
   };
 
   let selectedNode = 0;
-  let keysOpen = false, sceneOpen = false;
+  let keysOpen = false, sceneOpen = false, chaptersOpen = false;
   let stamp = null; // remember which scene object the node index belongs to
   const live = () => host.querySelector('.is-active .sk-object-scene3d.is-selected')?.slidekitScene;
 
@@ -141,6 +143,7 @@ window.createSceneEditor = function ({ host, changed, refresh, setOrbit }) {
       for (const k of Object.keys(obj)) if (!['type', 'x', 'y', 'w', 'h', 'id', 'layerName', 'group', 'effects', 'anim', 'locked', 'hidden', 'rotation', 'opacity'].includes(k)) delete obj[k];
       Object.assign(obj, structuredClone(TEMPLATES[v].config), keep);
       selectedNode = 0;
+      if (TEMPLATES[v].page) addPageControls(obj, slide);
       changed();
     });
     template.setAttribute('aria-label', '套用场景模板');
@@ -199,6 +202,33 @@ window.createSceneEditor = function ({ host, changed, refresh, setOrbit }) {
     );
     scene.append(el('p', 'canvas-help', '进入视角调整后，在画布上左键拖动旋转、右键或 Shift 拖动平移、滚轮缩放；保存后放映从此视角开始。'), camRow);
     root.append(scene);
+
+    /* Chapters: named time points that page objects can follow or jump to. */
+    const chap = el('details', 'canvas-masters scene-chapters');
+    chap.open = chaptersOpen;
+    chap.addEventListener('toggle', () => { if (chap.isConnected) chaptersOpen = chap.open; });
+    const chapters = Array.isArray(obj.chapters) ? obj.chapters : [];
+    chap.append(el('summary', null, `章节（${chapters.length}）`));
+    chap.append(el('p', 'canvas-help', '给动画的时间段命名。页面上的文本框、按钮可以显示当前章节名、跳到某一章节，或只在某些章节出现。'));
+    chapters.forEach((c, k) => {
+      const row = el('div', 'scene-key');
+      const t = numberInput(el, c.t, 0, 600, .1, v => { c.t = v; obj.chapters.sort((a, b) => a.t - b.t); changed(); });
+      t.setAttribute('aria-label', `章节 ${k + 1} 开始时刻`);
+      const name = el('input', 'sk-input');
+      Object.assign(name, { type: 'text', value: c.name || '', placeholder: '章节名称' });
+      name.setAttribute('aria-label', `章节 ${k + 1} 名称`);
+      name.addEventListener('change', () => { c.name = name.value; refresh(); });
+      row.append(el('span', null, `${k + 1}.`), t, name,
+        button('预览', () => { const api = live(); if (api) { api.playing = false; api.time = c.t + 1e-3; } }),
+        button('删除', () => { obj.chapters.splice(k, 1); if (!obj.chapters.length) delete obj.chapters; changed(); }));
+      chap.append(row);
+    });
+    chap.append(button('＋ 在当前时刻添加章节', () => {
+      const t = Math.round((live()?.time || 0) * 10) / 10;
+      obj.chapters = [...chapters.filter(c => Math.abs(c.t - t) > 1e-3), { t, name: `章节 ${chapters.length + 1}` }].sort((a, b) => a.t - b.t);
+      changed();
+    }));
+    root.append(chap);
 
     /* Node list */
     const list = el('div', 'layer-list scene-nodes');
@@ -352,6 +382,33 @@ window.createSceneEditor = function ({ host, changed, refresh, setOrbit }) {
     nodeBox.append(ops);
     root.append(nodeBox);
     return root;
+  }
+
+  /* Lays out the reference slide's left column: one card per chapter, a live caption, and buttons. */
+  function addPageControls(obj, slide) {
+    const objects = slide.objects;
+    const used = new Set(objects.map(o => o.id));
+    let n = 1;
+    while (used.has(`scene-${n}`)) n++;
+    obj.id = obj.id || `scene-${n}`;
+    Object.assign(obj, { x: 46, y: 6, w: 52, h: 82, playbar: false });
+    const cards = [
+      ['α-螺旋', '链内 i → i+4 氢键：残基 i 的 C=O 与 i+4 的 N–H 配对，每圈约 3.6 个残基。'],
+      ['β-片层', '伸展链段之间的主链氢键；相邻链段可平行或反平行。'],
+      ['β-转角', '四残基链段局部转向，第 1 与第 4 个残基常形成氢键。'],
+      ['卷曲', '缺少周期性氢键配对，但仍可形成有序的环区。'],
+    ];
+    const group = `scene-cards-${obj.id}`;
+    const add = o => objects.push({ sceneTarget: obj.id, ...o });
+    add({ type: 'text', text: '四种常见局部构象', x: 3, y: 6, w: 40, h: 8, fontSize: 44, bold: true });
+    cards.forEach(([title, body], i) => add({ type: 'text', text: `${title}\n${body}`, x: 3 + (i % 2) * 20.5, y: 17 + Math.floor(i / 2) * 27, w: 19.5, h: 25,
+      fontSize: 15, lineHeight: 1.35, padding: 14, cornerRadius: 16, fill: '#0e2233', borderStyle: 'solid', borderWidth: 2, borderColor: '#2b4a63', group,
+      sceneChapters: [i + 1], sceneMode: 'dim', link: `scene@${obj.id}:chapter:${i + 1}` }));
+    add({ type: 'text', text: '', sceneText: '当前：{scene}', x: 46, y: 89, w: 36, h: 7, fontSize: 24, color: '#75e6ff' });
+    add({ type: 'text', text: '暂停', toggleLabels: '暂停|播放', link: `scene@${obj.id}:toggle`, x: 3, y: 74, w: 9, h: 7, fontSize: 22, align: 'center', verticalAlign: 'middle', padding: 6, cornerRadius: 30, borderStyle: 'solid', borderWidth: 2 });
+    add({ type: 'text', text: '下一种', link: `scene@${obj.id}:next`, x: 13, y: 74, w: 10, h: 7, fontSize: 22, align: 'center', verticalAlign: 'middle', padding: 6, cornerRadius: 30, borderStyle: 'solid', borderWidth: 2 });
+    // Hide the in-scene captions: the page caption replaces them.
+    obj.nodes = obj.nodes.filter(nd => nd.kind !== 'text');
   }
 
   function numberInput(el, value, min, max, step, onchange) {

@@ -369,7 +369,18 @@
     const home = { ...cam };
     const view = { rx: cam.rx * RAD, ry: cam.ry * RAD, vx: 0, vy: 0, dist: cam.dist, target: cam.dist, px: cam.panX, py: cam.panY, tx: cam.panX, ty: cam.panY, drag: null };
     const duration = sceneDuration(config);
-    const state = { t: 0, playing: !reducedMotion || options.forcePlay, spin: 0 };
+    const state = { t: 0, playing: !reducedMotion || options.forcePlay, spin: 0, chapter: -1 };
+    // Chapters name time ranges so page objects can follow along: [{ t, name }].
+    const chapters = (Array.isArray(config.chapters) ? config.chapters : [])
+      .filter(c => c && Number.isFinite(c.t)).map(c => ({ t: Math.max(0, c.t), name: String(c.name ?? '') })).sort((a, b) => a.t - b.t);
+    const chapterAt = t => { let k = chapters.length ? 0 : -1; chapters.forEach((c, i) => { if (t >= c.t) k = i; }); return k; };
+    function announce(force) {
+      const k = chapterAt(state.t);
+      if (k === state.chapter && !force) return;
+      state.chapter = k;
+      box.dispatchEvent(new CustomEvent('slidekit:scene', { bubbles: true, detail: {
+        id: config.id || '', chapter: k, name: chapters[k]?.name || '', count: chapters.length, playing: state.playing } }));
+    }
 
     function applyLights() {
       for (const [type, a, b, c, d] of LIGHTS[config.lights] || LIGHTS.studio) {
@@ -541,6 +552,7 @@
       pose(state.playing && moving ? dt : 0);
       draw();
       syncUI();
+      announce();
       frame = requestAnimationFrame(tick);
     }
 
@@ -642,11 +654,29 @@
       observer.observe(box);
       pose(0);
       draw();
+      announce(true);
       frame = requestAnimationFrame(tick);
     }
     const api = {
       get time() { return state.t; }, set time(v) { state.t = v; pose(0); draw(); },
-      get playing() { return state.playing; }, set playing(v) { state.playing = !!v; syncUI(); },
+      get playing() { return state.playing; }, set playing(v) { state.playing = !!v; syncUI(); announce(true); },
+      get chapter() { return chapterAt(state.t); }, chapters,
+      goChapter(k) {
+        if (!chapters.length) return;
+        const i = ((k % chapters.length) + chapters.length) % chapters.length;
+        // Land just inside the chapter so float error never shows the previous one.
+        state.t = chapters[i].t + 1e-3; pose(0); draw(); announce(true);
+      },
+      command(action, arg) {
+        if (action === 'play') api.playing = true;
+        else if (action === 'pause') api.playing = false;
+        else if (action === 'toggle') api.playing = !state.playing;
+        else if (action === 'reset') { state.t = 0; state.spin = 0; pose(0); draw(); announce(true); }
+        else if (action === 'next') api.goChapter(chapterAt(state.t) + 1);
+        else if (action === 'prev') api.goChapter(chapterAt(state.t) - 1);
+        else if (action === 'chapter') api.goChapter(Number(arg) - 1);
+        else if (action === 'seek' && Number.isFinite(+arg)) { state.t = Math.max(0, +arg); pose(0); draw(); announce(true); }
+      },
       duration, camera: () => ({ dist: +view.target.toFixed(2), rx: +(view.rx / RAD).toFixed(1), ry: +((view.ry) / RAD).toFixed(1), panX: +view.tx.toFixed(2), panY: +view.ty.toFixed(2) }),
       setView(next) { Object.assign(view, { rx: (next.rx ?? 0) * RAD, ry: (next.ry ?? 0) * RAD, target: next.dist ?? view.target, dist: next.dist ?? view.dist, tx: next.panX ?? 0, ty: next.panY ?? 0, px: next.panX ?? 0, py: next.panY ?? 0, vx: 0, vy: 0 }); draw(); },
       orbit(dx, dy) { view.ry += dx * RAD; view.rx += dy * RAD; draw(); },

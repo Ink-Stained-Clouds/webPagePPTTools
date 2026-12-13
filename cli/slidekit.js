@@ -124,9 +124,13 @@ function validateConfig(config) {
       const TYPES = ['text', 'image', 'rect', 'ellipse', 'shape', 'scene3d', 'line', 'table', 'chart', 'diagram', 'media'];
       if (!obj || !TYPES.includes(obj.type)) { err(loc, `对象类型应为 ${TYPES.join('、')}`); return; }
       if (obj.id != null && (typeof obj.id !== 'string' || !obj.id.trim())) err(`${loc}.id`, '对象 ID 应为非空字符串');
-      if (obj.link != null && !(typeof obj.link === 'string' && (/^(next|prev|first|last)$/.test(obj.link) || /^slide:\d{1,4}$/.test(obj.link) || /^(https?:\/\/|mailto:)\S+$/i.test(obj.link)))) {
+      if (obj.link != null && !(typeof obj.link === 'string' && (/^(next|prev|first|last)$/.test(obj.link) || /^scene(@[\w-]{1,40})?:(play|pause|toggle|reset|next|prev|chapter:\d{1,3})$/.test(obj.link) || /^slide:\d{1,4}$/.test(obj.link) || /^(https?:\/\/|mailto:)\S+$/i.test(obj.link)))) {
         err(`${loc}.link`, '应为 next、prev、first、last、slide:N 或 http(s)/mailto 地址');
       }
+      if (obj.sceneChapters != null && (!Array.isArray(obj.sceneChapters) || !obj.sceneChapters.every(n => Number.isInteger(n) && n >= 1))) err(`${loc}.sceneChapters`, '应为章节序号数组（从 1 开始）');
+      if (obj.sceneMode != null && !['hide', 'dim'].includes(obj.sceneMode)) err(`${loc}.sceneMode`, '应为 hide 或 dim');
+      for (const key of ['sceneText', 'sceneTarget', 'toggleLabels']) if (obj[key] != null && typeof obj[key] !== 'string') err(`${loc}.${key}`, '应为字符串');
+      if (obj.type === 'scene3d' && obj.chapters != null && (!Array.isArray(obj.chapters) || obj.chapters.some(ch => !ch || !Number.isFinite(ch.t)))) err(`${loc}.chapters`, '应为 [{t(秒), name}]');
       if (obj.type === 'line') {
         if (obj.direction != null && !['h', 'v', 'down', 'up'].includes(obj.direction)) err(`${loc}.direction`, '应为 h、v、down 或 up');
         if (obj.lineShape != null && obj.lineShape !== 'elbow') err(`${loc}.lineShape`, '应为 elbow 或省略');
@@ -334,6 +338,7 @@ function schemaText() {
   kind: box|sphere|cone|cylinder|torus|torusKnot|plane|capsule|icosahedron|ring；molecule（preset:water|co2|methane|ammonia|ethanol|benzene|glucose|aminoAcid，
   或 atoms:[{el,p:[x,y,z]}]+bonds:[[i,j,键级]]，style:ballstick|spacefill|stick）；helix(turns,radius,pitch,tube)；dna(turns,radius,pitch,color2)；
   tube(points,radius,closed,beads)；dashed(points 两两成段，dash,gap，如氢键)；关键帧可含 points 让 tube/dashed 变形；text(text,size)；gltf(src 为 .glb 的 data URL 或地址，clip 选择动画片段)。放映时左键旋转、右键平移、滚轮缩放、双击复位。
+  chapters:[{t,name}] 为动画章节。页面对象联动：link:"scene:toggle|play|pause|reset|next|prev|chapter:N"（多个场景时写 scene@场景id:...）；text 的 sceneText 含 {scene}/{n} 显示当前章节名/序号；sceneChapters:[章节序号] 让对象只在这些章节显示，sceneMode:"dim" 改为其余章节变暗；sceneTarget 指定场景 id；toggleLabels:"暂停|播放"。
   旧写法 shape/color/rx/ry/camera(数值)/wireframe 仍然兼容。
 画布对象可用 effects:[{anim,trigger,durationMs,delayMs,pathX,pathY,order}] 覆盖旧单效果字段。可选 order 为 1–9999 的全页顺序，未编号效果排在后面。
 画布对象的 rotation 为绕中心旋转的角度（-360 到 360，正值顺时针）；路径仍按画布坐标移动。画布的 group 为页内分组 ID。全局 masters:[{id,name,fill,objects}] 定义静态底层，画布页通过 masterId 引用。

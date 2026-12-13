@@ -331,6 +331,8 @@
     if (typeof link !== 'string') return '';
     const value = link.trim();
     if (/^(next|prev|first|last)$/.test(value) || /^slide:\d{1,4}$/.test(value)) return value;
+    // 3D scene control: scene:<action>[:<arg>], optionally scoped as scene@<id>:<action>.
+    if (/^scene(@[\w-]{1,40})?:(play|pause|toggle|reset|next|prev|chapter:\d{1,3})$/.test(value)) return value;
     return /^(https?:\/\/|mailto:)\S+$/i.test(value) ? value : '';
   }
 
@@ -839,6 +841,16 @@
           if (['soft', 'strong'].includes(obj.boxShadow)) box.dataset.boxShadow = obj.boxShadow;
           box.append(shape);
           box.setAttribute('aria-hidden', 'true');
+        }
+        if (!inherited) {
+          if (obj.type === 'scene3d' && typeof obj.id === 'string') box.dataset.sceneId = obj.id;
+          if (typeof obj.sceneTarget === 'string' && obj.sceneTarget) box.dataset.sceneTarget = obj.sceneTarget;
+          if (obj.type === 'text' && typeof obj.sceneText === 'string' && obj.sceneText.trim()) box.dataset.sceneBind = obj.sceneText;
+          if (Array.isArray(obj.sceneChapters) && obj.sceneChapters.length) {
+            box.dataset.sceneChapters = obj.sceneChapters.filter(Number.isInteger).join(',');
+            box.dataset.sceneMode = obj.sceneMode === 'dim' ? 'dim' : 'hide';
+          }
+          if (obj.type === 'text' && typeof obj.toggleLabels === 'string' && obj.toggleLabels.includes('|')) box.dataset.sceneToggleLabels = obj.toggleLabels;
         }
         const link = validLink(obj.link);
         if (link && !inherited) {
@@ -1410,6 +1422,40 @@
       });
     }, { passive: true });
 
+    /* 3D scene ↔ page objects. A page object finds its scene by id, else the first scene on its slide. */
+    function sceneOf(node, id) {
+      const slide = node.closest('.sk-slide');
+      const boxes = [...(slide?.querySelectorAll('.sk-object-scene3d') || [])];
+      const box = id ? boxes.find(b => b.dataset.sceneId === id) : boxes[0];
+      return box?.slidekitScene || null;
+    }
+    deck.addEventListener('slidekit:scene', event => {
+      const slide = event.target.closest('.sk-slide');
+      if (!slide) return;
+      const { id, chapter, name, playing } = event.detail;
+      for (const node of slide.querySelectorAll('[data-scene-bind], [data-scene-chapters], [data-link^="scene"]')) {
+        const target = node.dataset.sceneTarget || '';
+        if (target && target !== id) continue;
+        if (node.dataset.sceneBind) {
+          // Text bound to the scene shows the chapter name (or its number) in place of {scene}.
+          const text = node.dataset.sceneBind.replace(/\{scene\}/g, name).replace(/\{n\}/g, chapter + 1);
+          for (const child of [...node.childNodes]) if (child.nodeType === 3) child.remove();
+          node.prepend(document.createTextNode(text));
+        }
+        if (node.dataset.sceneChapters) {
+          const on = node.dataset.sceneChapters.split(',').map(Number).includes(chapter + 1);
+          node.classList.toggle('sk-scene-off', !on);
+          node.classList.toggle('sk-scene-on', on);
+        }
+        if (/:(toggle|play|pause)$/.test(node.dataset.link || '')) node.setAttribute('aria-pressed', String(playing));
+        if (/:toggle$/.test(node.dataset.link || '') && node.dataset.sceneToggleLabels) {
+          const [onLabel, offLabel] = node.dataset.sceneToggleLabels.split('|');
+          for (const child of [...node.childNodes]) if (child.nodeType === 3) child.remove();
+          node.prepend(document.createTextNode(playing ? onLabel : offLabel));
+        }
+      }
+    });
+
     /* 点击空白处翻到下一页（类 WPS 放映；可关闭） */
     deck.addEventListener('click', event => {
       if (!(event.target instanceof Element)) return;
@@ -1422,6 +1468,10 @@
         else if (link === 'first') goTo(0);
         else if (link === 'last') goTo(slides.length - 1);
         else if (link.startsWith('slide:')) goTo(Number(link.slice(6)) - 1);
+        else if (link.startsWith('scene')) {
+          const [, id, action, arg] = /^scene(?:@([\w-]+))?:(\w+)(?::(\d+))?$/.exec(link) || [];
+          sceneOf(linked, id)?.command(action, arg);
+        }
         else global.open(link, '_blank', 'noopener');
         return;
       }
