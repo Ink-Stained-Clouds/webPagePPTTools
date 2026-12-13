@@ -336,19 +336,115 @@
     return /^(https?:\/\/|mailto:)\S+$/i.test(value) ? value : '';
   }
 
+  /* ---------------- 段内混排 ----------------
+     A text object may carry runs: [{ text, bold?, italic?, underline?, strikethrough?, color?, fontSize?, fontFamily? }].
+     obj.text stays the plain text. If runs drift from it (edited elsewhere), they are re-aligned by
+     keeping the unchanged prefix and suffix, so formatting survives ordinary text edits. */
+  const FONT_STACKS = {
+    sans: '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif',
+    serif: 'SimSun, "Songti SC", "Noto Serif CJK SC", serif',
+    kai: 'KaiTi, "Kaiti SC", "STKaiti", serif',
+    mono: 'Consolas, "SFMono-Regular", monospace',
+  };
+  const RUN_KEYS = ['bold', 'italic', 'underline', 'strikethrough', 'color', 'fontSize', 'fontFamily'];
+  function cleanRun(run) {
+    const out = { text: String(run?.text ?? '') };
+    for (const key of RUN_KEYS) {
+      const v = run?.[key];
+      if (['bold', 'italic', 'underline', 'strikethrough'].includes(key) ? typeof v === 'boolean'
+        : key === 'fontSize' ? Number.isFinite(v) : key === 'fontFamily' ? Object.hasOwn(FONT_STACKS, v) : typeof v === 'string' && v !== '') out[key] = v;
+    }
+    return out;
+  }
+  const runStyleKey = run => JSON.stringify(RUN_KEYS.map(key => run[key] ?? null));
+  const isStyled = run => RUN_KEYS.some(key => run[key] != null);
+  function mergeRuns(runs) {
+    const out = [];
+    for (const run of runs) {
+      if (!run.text) continue;
+      const last = out[out.length - 1];
+      if (last && runStyleKey(last) === runStyleKey(run)) last.text += run.text;
+      else out.push({ ...run });
+    }
+    return out;
+  }
+  function sliceRuns(runs, from, to) {
+    const out = [];
+    let pos = 0;
+    for (const run of runs) {
+      const start = pos, end = pos + run.text.length;
+      pos = end;
+      const lo = Math.max(from, start), hi = Math.min(to, end);
+      if (hi > lo) out.push({ ...run, text: run.text.slice(lo - start, hi - start) });
+    }
+    return out;
+  }
+  function textRuns(obj) {
+    const text = String(obj?.text ?? '');
+    if (!Array.isArray(obj?.runs) || !obj.runs.length) return [{ text }];
+    const runs = mergeRuns(obj.runs.map(cleanRun));
+    const old = runs.map(r => r.text).join('');
+    if (old === text) return runs.length ? runs : [{ text }];
+    let p = 0;
+    while (p < old.length && p < text.length && old[p] === text[p]) p++;
+    let s = 0;
+    while (s < old.length - p && s < text.length - p && old[old.length - 1 - s] === text[text.length - 1 - s]) s++;
+    const head = sliceRuns(runs, 0, p), tail = sliceRuns(runs, old.length - s, old.length);
+    // New characters take the style of the text just before them.
+    const style = head[head.length - 1] || tail[0] || { text: '' };
+    const merged = mergeRuns([...head, { ...style, text: text.slice(p, text.length - s) }, ...tail]);
+    return merged.length ? merged : [{ text }];
+  }
+  function styleRun(span, run, obj, decorated) {
+    if (run.bold != null) span.style.fontWeight = run.bold ? '700' : '400';
+    if (run.italic != null) span.style.fontStyle = run.italic ? 'italic' : 'normal';
+    if (decorated) {
+      // CSS can't remove a parent's underline, so when runs decorate, every run carries its own.
+      const u = run.underline ?? obj.underline === true, s = run.strikethrough ?? obj.strikethrough === true;
+      span.style.textDecoration = [u && 'underline', s && 'line-through'].filter(Boolean).join(' ') || 'none';
+    }
+    if (run.color) span.style.color = run.color;
+    if (Number.isFinite(run.fontSize)) span.style.fontSize = `${clamp(run.fontSize, 8, 180) / 10}cqw`;
+    if (FONT_STACKS[run.fontFamily]) span.style.fontFamily = FONT_STACKS[run.fontFamily];
+  }
+  const runsDecorate = runs => runs.some(r => r.underline != null || r.strikethrough != null);
+
   /* ---------------- 小工具 ---------------- */
   function renderObjectText(box, obj) {
     // Only replace authored text, not the editor's handles or input overlay.
     for (const child of [...box.childNodes]) {
-      if (child.nodeType === 3 || child.classList?.contains('sk-text-list')) child.remove();
+      if (child.nodeType === 3 || child.classList?.contains('sk-text-list') || child.classList?.contains('sk-text-runs')) child.remove();
     }
-    const text = String(obj.text ?? '');
+    const runs = textRuns(obj);
+    const styled = runs.some(isStyled), decorated = runsDecorate(runs);
+    const fill = (parent, list) => {
+      for (const run of list) {
+        if (!styled) { parent.append(run.text); continue; }
+        const span = el('span', 'sk-run', run.text);
+        styleRun(span, run, obj, decorated);
+        parent.append(span);
+      }
+    };
     if (!['bullet', 'number'].includes(obj.listStyle)) {
-      box.prepend(document.createTextNode(text));
+      const wrap = el('span', 'sk-text-runs');
+      fill(wrap, runs);
+      box.prepend(wrap);
       return;
     }
+    const lines = [[]];
+    for (const run of runs) {
+      run.text.split(/\r\n?|\n/).forEach((part, i) => {
+        if (i) lines.push([]);
+        if (part) lines[lines.length - 1].push({ ...run, text: part });
+      });
+    }
     const list = el(obj.listStyle === 'bullet' ? 'ul' : 'ol', 'sk-text-list');
-    for (const line of text.split(/\r\n?|\n/)) if (line.trim()) list.append(el('li', null, line));
+    for (const line of lines) {
+      if (!line.map(r => r.text).join('').trim()) continue;
+      const li = el('li');
+      fill(li, line);
+      list.append(li);
+    }
     box.prepend(list);
   }
 
@@ -760,17 +856,11 @@
           const decorations = [];
           if (obj.underline === true) decorations.push('underline');
           if (obj.strikethrough === true) decorations.push('line-through');
-          if (decorations.length) box.style.textDecoration = decorations.join(' ');
+          if (decorations.length && !runsDecorate(textRuns(obj))) box.style.textDecoration = decorations.join(' ');
           if (Number.isFinite(obj.letterSpacing) && obj.letterSpacing !== 0) {
             box.style.letterSpacing = `${clamp(obj.letterSpacing, -8, 40) / 10}cqw`;
           }
-          const font = {
-            sans: '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif',
-            serif: 'SimSun, "Songti SC", "Noto Serif CJK SC", serif',
-            kai: 'KaiTi, "Kaiti SC", "STKaiti", serif',
-            mono: 'Consolas, "SFMono-Regular", monospace',
-          };
-          if (Object.hasOwn(font, obj.fontFamily)) box.style.fontFamily = font[obj.fontFamily];
+          if (Object.hasOwn(FONT_STACKS, obj.fontFamily)) box.style.fontFamily = FONT_STACKS[obj.fontFamily];
           if (Number.isFinite(obj.lineHeight)) box.style.lineHeight = String(clamp(obj.lineHeight, 1, 3));
         } else if (obj.type === 'image') {
           const img = el('img');
@@ -1763,5 +1853,5 @@
     return deck;
   }
 
-  global.SlideKit = { create, render, layouts, renderObjectText, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, version: '1.1.0' };
+  global.SlideKit = { create, render, layouts, renderObjectText, textRuns, mergeRuns, sliceRuns, styleRun, runKeys: RUN_KEYS, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, version: '1.1.0' };
 })(window);

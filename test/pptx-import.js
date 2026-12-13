@@ -49,7 +49,7 @@ function fixture() {
     <p:sp><p:nvSpPr><p:cNvPr id="2" name="标题 1"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr/>
       <p:txBody><a:bodyPr anchor="ctr"/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="4400" b="1"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:rPr><a:t>导入测试</a:t></a:r></a:p></p:txBody></p:sp>
     <p:sp><p:nvSpPr><p:cNvPr id="3" name="要点"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(W * .1, H * .4, W * .4, H * .3)}<a:prstGeom prst="rect"/></p:spPr>
-      <p:txBody><a:bodyPr/><a:p><a:pPr><a:buChar char="•"/></a:pPr><a:r><a:rPr sz="2000"/><a:t>第一点</a:t></a:r></a:p><a:p><a:pPr><a:buChar char="•"/></a:pPr><a:r><a:rPr sz="2000"/><a:t>第二点</a:t></a:r></a:p></p:txBody></p:sp>
+      <p:txBody><a:bodyPr/><a:p><a:pPr><a:buChar char="•"/></a:pPr><a:r><a:rPr sz="2000"/><a:t>第一点</a:t></a:r></a:p><a:p><a:pPr><a:buChar char="•"/></a:pPr><a:r><a:rPr sz="2000"/><a:t>第二点</a:t></a:r><a:r><a:rPr sz="2000" b="1"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:rPr><a:t>重点</a:t></a:r></a:p></p:txBody></p:sp>
     <p:sp><p:nvSpPr><p:cNvPr id="4" name="星"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(W * .6, H * .1, W * .1, H * .15, ' rot="2700000"')}<a:prstGeom prst="star5"/><a:solidFill><a:srgbClr val="FF8800"/></a:solidFill></p:spPr></p:sp>
     <p:sp><p:nvSpPr><p:cNvPr id="5" name="渐变框"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(W * .75, H * .1, W * .2, H * .15)}<a:prstGeom prst="roundRect"/>
       <a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="00AAFF"/></a:gs><a:gs pos="100000"><a:srgbClr val="AA00FF"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill></p:spPr></p:sp>
@@ -140,6 +140,9 @@ function fixture() {
     assert.equal(s1.notes, '这是备注');
     assert.equal(s1.transition, 'fade');
     assert.equal(s1.title, '导入测试');
+    const points = s1.objects.find(o => o.layerName === '要点');
+    assert.equal(points.text, '第一点\n第二点重点');
+    assert.deepEqual(points.runs, [{ text: '第一点\n第二点' }, { text: '重点', bold: true, color: '#ff0000' }]);
     const star = s1.objects.find(o => o.preset === 'star');
     assert.equal(star.rotation, 45);
     const grad = s1.objects.find(o => o.layerName === '渐变框');

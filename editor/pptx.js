@@ -516,9 +516,41 @@
     const lIns = int(attr(bodyPr, 'lIns'), 91440);
     box.padding = Math.min(80, Math.max(0, round(px(lIns / 12700), 1)));
     if (!box.padding) delete box.padding;
-    if (runs.length > 1 && new Set(runs.map(r => JSON.stringify([attr(kid(r, 'rPr'), 'sz'), attr(kid(r, 'rPr'), 'b'), color(kid(kid(r, 'rPr'), 'solidFill'))?.hex]))).size > 1) {
-      ctx.warn('同一文本框内的混排格式（局部加粗、变色、改字号）已统一为主要文字的格式。');
+    // Mixed formatting: each run keeps what differs from the box's main format.
+    const out = [];
+    paragraphs.forEach((p, pi) => {
+      if (pi) out.push({ text: '\n' });
+      for (const r of p.children) {
+        if (r.localName === 'br') { out.push({ text: '\n' }); continue; }
+        if (r.localName !== 'r' && r.localName !== 'fld') continue;
+        const text = kid(r, 't')?.textContent || '';
+        if (!text) continue;
+        const rPr = kid(r, 'rPr');
+        const run = { text };
+        const b = attr(rPr, 'b'), i = attr(rPr, 'i'), u = attr(rPr, 'u'), s = attr(rPr, 'strike');
+        if (b != null && (b === '1') !== !!box.bold) run.bold = b === '1';
+        if (i != null && (i === '1') !== !!box.italic) run.italic = i === '1';
+        if (u != null && (u !== 'none') !== !!box.underline) run.underline = u !== 'none';
+        if (s != null && (s !== 'noStrike') !== !!box.strikethrough) run.strikethrough = s !== 'noStrike';
+        const rc = color(kid(rPr, 'solidFill'))?.hex;
+        if (rc && rc !== box.color) run.color = rc;
+        const rs = attr(rPr, 'sz');
+        if (rs) { const size = Math.max(8, Math.min(180, px(int(rs) / 100 * scale))); if (size !== box.fontSize) run.fontSize = size; }
+        let rf = attr(kid(rPr, 'ea'), 'typeface') || attr(kid(rPr, 'latin'), 'typeface');
+        if (rf === '+mj-ea' || rf === '+mj-lt') rf = fonts.major;
+        if (rf === '+mn-ea' || rf === '+mn-lt') rf = fonts.minor;
+        const ff = fontFamily(rf);
+        if (ff && ff !== (box.fontFamily || 'sans')) run.fontFamily = ff;
+        out.push(run);
+      }
+    });
+    const merged = [];
+    for (const run of out) {
+      const last = merged[merged.length - 1];
+      const key = r => JSON.stringify({ ...r, text: 0 });
+      if (last && key(last) === key(run)) last.text += run.text; else merged.push({ ...run });
     }
+    if (merged.some(r => Object.keys(r).length > 1) && merged.map(r => r.text).join('') === box.text) box.runs = merged;
   }
 
   async function readPicture(ctx, pic, tf, group, out) {

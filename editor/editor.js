@@ -549,6 +549,7 @@
     return state.config.guides;
   }
 
+  canvasEditor.setRibbonRefresh(() => updateRibbon());
   let overlayPanelOpen = false;
   function buildPanel() {
     const spec = state.config.slides[state.selected];
@@ -1408,9 +1409,24 @@
     fillToggle.title = clearFill ? '移除文本框填充色' : '应用当前色块作为填充色';
     const textHint = $('#ribbonTextHint');
     textHint.hidden = !!text || !quickStyle.disabled || !!brushMode;
+    // While characters are selected on the canvas, the character controls show and set only those.
+    const part = canvasEditor.selectionFormat();
+    $('#ribbonTextScope').textContent = part ? '仅设置选中的文字' : canvasEditor.editingText() ? '选中部分文字可单独设置格式' : '';
+    if (part) {
+      $$('[data-text-style]').forEach(button => { button.disabled = false; button.setAttribute('aria-pressed', part[button.dataset.textStyle]); });
+      const size = $('#ribbonFontSize');
+      size.disabled = false; size.value = part.fontSize ?? ''; size.placeholder = part.fontSize === null ? '混合' : '';
+      const family = $('#ribbonFontFamily');
+      family.disabled = false; family.value = part.fontFamily === null ? 'mixed' : part.fontFamily;
+      const picker = $('#ribbonTextColor');
+      picker.disabled = false;
+      if (/^#[0-9a-f]{6}$/i.test(part.color || '')) picker.value = part.color;
+      $('#ribbonTextColorHint').textContent = part.color === null ? '颜色混合' : '';
+      $('#ribbonResetTextColor').disabled = false;
+    }
     $$('[data-text-style]').forEach(button => {
       button.disabled = quickStyle.disabled;
-      button.setAttribute('aria-pressed', locked ? 'false' : textToggleStates[button.dataset.textStyle]);
+      button.setAttribute('aria-pressed', part ? part[button.dataset.textStyle] : locked ? 'false' : textToggleStates[button.dataset.textStyle]);
     });
     $$('[data-text-align], [data-text-list], [data-text-vertical]').forEach(button => {
       button.disabled = quickStyle.disabled;

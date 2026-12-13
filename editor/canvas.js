@@ -228,19 +228,96 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   function position(box, obj) {
     Object.assign(box.style, { left: `${obj.x}%`, top: `${obj.y}%`, width: `${obj.w}%`, height: `${obj.h}%` });
   }
+  /* ---- On-canvas rich text editing ----
+     The editor is a plaintext-only contenteditable holding one span per run, so typing keeps
+     each run's style while pasted HTML and browser shortcuts can't inject markup. */
   let textEdit;
+  const sameRuns = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function renderEditorRuns(input, runs, obj) {
+    input.replaceChildren();
+    const decorated = runs.some(r => r.underline != null || r.strikethrough != null);
+    for (const run of runs) {
+      const span = document.createElement('span');
+      span.textContent = run.text;
+      span.dataset.run = JSON.stringify(Object.fromEntries(SlideKit.runKeys.filter(k => run[k] != null).map(k => [k, run[k]])));
+      SlideKit.styleRun(span, run, obj, decorated);
+      input.append(span);
+    }
+  }
+  // Read the editor back into runs: each text node takes the style of its run span.
+  function readEditorRuns(input) {
+    const runs = [];
+    const walk = (node, style) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === 3) runs.push({ ...style, text: child.data });
+        else if (child.nodeName === 'BR') runs.push({ ...style, text: '\n' });
+        else if (child.nodeType === 1) {
+          const own = child.dataset?.run ? { ...style, ...JSON.parse(child.dataset.run) } : style;
+          if (/^(DIV|P)$/.test(child.nodeName) && runs.length && !runs[runs.length - 1].text.endsWith('\n')) runs.push({ ...style, text: '\n' });
+          walk(child, own);
+        }
+      }
+    };
+    walk(input, {});
+    return SlideKit.mergeRuns(runs);
+  }
+  const editorText = input => readEditorRuns(input).map(r => r.text).join('');
+  // Selection as plain-text offsets, so it survives re-rendering the editor.
+  function editorSelection(input) {
+    const sel = window.getSelection();
+    if (!sel.rangeCount || !input.contains(sel.anchorNode)) return null;
+    const offset = (node, off) => {
+      const range = document.createRange();
+      range.selectNodeContents(input);
+      range.setEnd(node, off);
+      const frag = range.cloneContents();
+      const probe = document.createElement('div');
+      probe.append(frag);
+      return readEditorRuns(probe).map(r => r.text).join('').length;
+    };
+    const a = offset(sel.anchorNode, sel.anchorOffset), f = offset(sel.focusNode, sel.focusOffset);
+    return { start: Math.min(a, f), end: Math.max(a, f) };
+  }
+  function restoreEditorSelection(input, { start, end }) {
+    const find = target => {
+      let pos = 0;
+      const walker = document.createTreeWalker(input, NodeFilter.SHOW_TEXT);
+      let node, last = null;
+      while ((node = walker.nextNode())) {
+        if (pos + node.data.length >= target) return [node, target - pos];
+        pos += node.data.length; last = node;
+      }
+      return last ? [last, last.data.length] : [input, 0];
+    };
+    const range = document.createRange();
+    range.setStart(...find(start));
+    range.setEnd(...find(end));
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
   function finishTextEdit(commit = true) {
     if (!textEdit) return;
-    const { input, box, slide, index, obj } = textEdit;
+    const { input, box, slide, index, obj, original } = textEdit;
     textEdit = null;
-    const value = input.value;
+    const runs = readEditorRuns(input);
     input.remove();
     box.classList.remove('is-editing-text');
-    if (commit && slide.objects[index] === obj && value !== (obj.text ?? '')) {
+    const value = runs.map(r => r.text).join('');
+    const styled = runs.some(r => SlideKit.runKeys.some(k => r[k] != null));
+    const nextRuns = styled ? runs : undefined;
+    const before = original;
+    if (commit && slide.objects[index] === obj && (value !== (obj.text ?? '') || !sameRuns(nextRuns ?? null, before ?? null))) {
       obj.text = value;
+      if (nextRuns) obj.runs = nextRuns; else delete obj.runs;
       SlideKit.renderObjectText(box, obj);
       saveText(slide, index, value);
+    } else {
+      // Cancelled or unchanged: put back what was there.
+      if (before) obj.runs = before; else delete obj.runs;
+      if (slide.objects[index] === obj) SlideKit.renderObjectText(box, obj);
     }
+    rebuildPanel();
   }
   function startTextEdit(box) {
     const slide = selection();
@@ -249,24 +326,95 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (textBrush || obj?.type !== 'text' || lockedIndices(slide).has(index) || box.classList.contains('sk-entrance-pending') || textEdit?.box === box) return;
     finishTextEdit();
     choose(slide, index);
-    const input = document.createElement('textarea');
+    const input = document.createElement('div');
     input.className = 'canvas-inline-text';
-    input.value = obj.text ?? '';
+    input.contentEditable = 'plaintext-only';
+    if (input.contentEditable !== 'plaintext-only') input.contentEditable = 'true';
+    input.setAttribute('role', 'textbox');
+    input.setAttribute('aria-multiline', 'true');
     input.setAttribute('aria-label', '画布文字编辑');
-    input.setAttribute('aria-description', 'Enter 换行，Ctrl 或 Command 加 Enter 保存，Escape 取消');
+    input.setAttribute('aria-description', 'Enter 换行，Ctrl 或 Command 加 Enter 保存，Escape 取消；选中部分文字后可用「文字」工具栏单独设置格式');
+    renderEditorRuns(input, SlideKit.textRuns(obj), obj);
     box.classList.add('is-editing-text');
     box.append(input);
-    textEdit = { input, box, slide, index, obj };
-    input.addEventListener('blur', () => finishTextEdit());
+    textEdit = { input, box, slide, index, obj, original: obj.runs ? structuredClone(obj.runs) : undefined, range: null };
+    input.addEventListener('blur', event => {
+      // Moving into the 文字 ribbon keeps the edit open so the control can format the selection.
+      if (event.relatedTarget?.closest?.('#ribbonText, .ribbon-tabs')) return;
+      setTimeout(() => { if (textEdit?.input === input && !document.activeElement?.closest?.('#ribbonText, .ribbon-tabs') && document.activeElement !== input) finishTextEdit(); });
+    });
+    const remember = () => { if (textEdit?.input === input) { const r = editorSelection(input); if (r) { textEdit.range = r; rebuildRibbon?.(); } } };
+    input.addEventListener('keyup', remember);
+    input.addEventListener('mouseup', remember);
+    input.addEventListener('input', remember);
+    input.addEventListener('paste', event => {
+      event.preventDefault();
+      document.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
+    });
     input.addEventListener('keydown', event => {
       if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) {
+        // A newline character, never a <div>, so the plain text stays the source of truth.
+        event.preventDefault();
+        document.execCommand('insertText', false, '\n');
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && ['b', 'i', 'u'].includes(event.key.toLowerCase())) {
+        event.preventDefault();
+        formatText({ b: 'bold', i: 'italic', u: 'underline' }[event.key.toLowerCase()]);
+        return;
+      }
       if (event.key !== 'Escape' && !(event.key === 'Enter' && (event.ctrlKey || event.metaKey))) return;
       event.preventDefault(); event.stopPropagation();
       finishTextEdit(event.key !== 'Escape');
       host.tabIndex = -1; host.focus({ preventScroll: true });
     });
     input.focus({ preventScroll: true });
-    input.setSelectionRange(input.value.length, input.value.length);
+    const length = editorText(input).length;
+    restoreEditorSelection(input, { start: length, end: length });
+    rebuildRibbon?.();
+  }
+  let rebuildRibbon = null;
+  /* Format part of the text being edited. Returns true when it handled the request. */
+  function formatSelection(key, value) {
+    if (!textEdit || !textEdit.range || textEdit.range.start === textEdit.range.end) return false;
+    if (!['bold', 'italic', 'underline', 'strikethrough', 'color', 'fontSize', 'fontFamily'].includes(key)) return false;
+    const { input, obj, range } = textEdit;
+    const runs = readEditorRuns(input);
+    const text = runs.map(r => r.text).join('');
+    const { start, end } = range;
+    const inside = SlideKit.sliceRuns(runs, start, end);
+    const effective = (run, k) => run[k] ?? (k === 'bold' ? !!obj.bold : obj[k] === true);
+    let next;
+    if (['bold', 'italic', 'underline', 'strikethrough'].includes(key)) {
+      const on = !inside.every(r => effective(r, key));
+      next = run => { const out = { ...run }; if (on === (key === 'bold' ? !!obj.bold : obj[key] === true)) delete out[key]; else out[key] = on; return out; };
+    } else {
+      next = run => { const out = { ...run }; if (value === '' || value == null || value === obj[key]) delete out[key]; else out[key] = value; return out; };
+    }
+    const updated = SlideKit.mergeRuns([...SlideKit.sliceRuns(runs, 0, start), ...inside.map(next), ...SlideKit.sliceRuns(runs, end, text.length)]);
+    renderEditorRuns(input, updated, obj);
+    input.focus({ preventScroll: true });
+    restoreEditorSelection(input, range);
+    rebuildRibbon?.();
+    return true;
+  }
+  /* What the ribbon should show for the selected characters. */
+  function selectionFormat() {
+    if (!textEdit?.range || textEdit.range.start === textEdit.range.end) return null;
+    const { input, obj, range } = textEdit;
+    const inside = SlideKit.sliceRuns(readEditorRuns(input), range.start, range.end);
+    const effective = (run, k) => run[k] ?? (k === 'bold' ? !!obj.bold : k === 'fontSize' ? obj.fontSize ?? 36 : ['color', 'fontFamily'].includes(k) ? obj[k] ?? '' : obj[k] === true);
+    const state = {};
+    for (const k of ['bold', 'italic', 'underline', 'strikethrough']) {
+      const on = inside.filter(r => effective(r, k)).length;
+      state[k] = on === 0 ? 'false' : on === inside.length ? 'true' : 'mixed';
+    }
+    for (const k of ['fontSize', 'color', 'fontFamily']) {
+      const values = new Set(inside.map(r => effective(r, k)));
+      state[k] = values.size === 1 ? [...values][0] : null;
+    }
+    return state;
   }
   host.addEventListener('wheel', event => {
     if (event.target.closest('.canvas-inline-text')) event.stopPropagation();
@@ -744,7 +892,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }));
     const textIndex = indices.find(i => isText(slide.objects[i]));
     const borderedIndex = indices.find(i => isText(slide.objects[i]) && hasTextBorder(slide.objects[i]));
-    const hasTextFormatting = texts.some(obj => textFormatKeys.some(key => Object.hasOwn(obj, key)));
+    const hasTextFormatting = texts.some(obj => obj.runs || textFormatKeys.some(key => Object.hasOwn(obj, key)));
     return { hasSlide: !!slide, count, locked, units, textCount, textToggleStates, textChoiceStates, textFieldValues, textIndex, borderedIndex, hasTextFormatting, grouped: items.some(o => o.group), moves: {
       up: indices.some(i => i < length - 1 && !selectedIndices.has(i + 1)),
       down: indices.some(i => i > 0 && !selectedIndices.has(i - 1)),
@@ -848,7 +996,11 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (Object.hasOwn(textStyles, style)) applyTextFormatBatch(textAppearanceKeys, textStyles[style]);
   }
   function clearTextFormatting() {
+    const texts = editableTextBatch();
+    let cleared = false;
+    for (const obj of texts) if (obj.runs) { delete obj.runs; cleared = true; }
     applyTextFormatBatch(textFormatKeys, {});
+    if (cleared) changed();
   }
   function applyTextFormatBatch(keys, format) {
     const texts = editableTextBatch();
@@ -868,6 +1020,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     for (const obj of texts) {
       if (!enable) delete obj[key];
       else if (!textToggleOn(obj, key)) obj[key] = true;
+      dropRunKey(obj, key);
     }
     changed();
   }
@@ -897,10 +1050,18 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     for (const obj of targets) {
       if ((value === '' || value === 0) && value === fallback) delete obj[key];
       else obj[key] = value;
+      dropRunKey(obj, key);
     }
     changed();
   }
+  // Setting a format on the whole box overrides the same format on parts of it.
+  function dropRunKey(obj, key) {
+    if (!Array.isArray(obj.runs) || !['bold', 'italic', 'underline', 'strikethrough', 'color', 'fontSize', 'fontFamily'].includes(key)) return;
+    const runs = SlideKit.mergeRuns(SlideKit.textRuns(obj).map(r => { const out = { ...r }; delete out[key]; return out; }));
+    if (runs.some(r => SlideKit.runKeys.some(k => r[k] != null))) obj.runs = runs; else delete obj.runs;
+  }
   function formatText(key, value) {
+    if (formatSelection(key, value)) return;
     if (textToggles.includes(key)) return toggleTextFormat(key);
     if (Object.hasOwn(textChoices, key)) return applyTextChoice(key, value);
     if (Object.hasOwn(textFields, key)) return applyTextField(key, value);
@@ -1781,7 +1942,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     selected = valid.includes(saved?.primary) ? saved.primary : (valid.at(-1) ?? -1);
     cropping = null;
   }
-  return { mark, panel, removeSelection, getSelection, restoreSelection, toggleCrop, isCropping, resetImageAdjustments, gradientState, setGradient, setView, viewState, nudge, finishTextEdit, lockedIndices,
+  return { selectionFormat, setRibbonRefresh: fn => { rebuildRibbon = fn; }, editingText: () => !!textEdit, mark, panel, removeSelection, getSelection, restoreSelection, toggleCrop, isCropping, resetImageAdjustments, gradientState, setGradient, setView, viewState, nudge, finishTextEdit, lockedIndices,
     toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, applyTextStyle, clearTextFormatting,
     insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, flipSelection, matchSize, shapeState, setShapeField, imageState, setImageField, previewOpacity, setOpacity, selectionOpacity, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
