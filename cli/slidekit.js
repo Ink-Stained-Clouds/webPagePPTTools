@@ -55,9 +55,9 @@ function projectAssets() {
   return {
     css: asset('css/slidekit.css'), core: asset('js/slidekit.js'),
     editorCss: asset('editor/editor.css'), editorBody,
-    canvas: asset('editor/canvas.js'), editor: asset('editor/editor.js'),
+    canvas: asset('editor/scene-editor.js') + '\n' + asset('editor/canvas.js'), editor: asset('editor/editor.js'),
     ink: asset('js/vendor/fluid-ink.js'), fluid: asset('js/slidekit-background.js'),
-    three: asset('js/vendor/three-0.160.1.min.js') + '\n/*\n' + asset('js/vendor/THREE-LICENSE') + '\n*/',
+    three: asset('js/vendor/three-0.160.1.min.js') + '\n/*\n' + asset('js/vendor/THREE-LICENSE') + '\n*/\n' + asset('js/vendor/three-gltf-loader-0.160.1.js'),
     scene: asset('js/slidekit-3d.js'),
   };
 }
@@ -162,9 +162,31 @@ function validateConfig(config) {
       if (obj.type === 'image' && (typeof obj.src !== 'string' || !obj.src.trim())) warn(`${loc}.src`, '未填写图片地址');
       if (obj.group != null && (typeof obj.group !== 'string' || !obj.group.trim())) err(`${loc}.group`, '分组 ID 应为非空字符串');
       if (obj.type === 'scene3d') {
+        const KINDS = ['box', 'sphere', 'cone', 'cylinder', 'torus', 'torusKnot', 'plane', 'capsule', 'icosahedron', 'ring', 'molecule', 'tube', 'dashed', 'helix', 'dna', 'text', 'gltf'];
         if (obj.shape != null && !['box', 'sphere', 'cone', 'torus'].includes(obj.shape)) err(`${loc}.shape`, '未知 3D 模型形状');
-        for (const [key, min, max] of [['rx', -360, 360], ['ry', -360, 360], ['camera', 3.5, 14]]) {
+        for (const [key, min, max] of [['rx', -360, 360], ['ry', -360, 360]]) {
           if (obj[key] != null && (!Number.isFinite(obj[key]) || obj[key] < min || obj[key] > max)) err(`${loc}.${key}`, `应为 ${min}–${max} 之间的数值`);
+        }
+        if (obj.camera != null && !(Number.isFinite(obj.camera) || (typeof obj.camera === 'object' && ['dist', 'rx', 'ry', 'panX', 'panY', 'fov'].every(k => obj.camera[k] == null || Number.isFinite(obj.camera[k]))))) {
+          err(`${loc}.camera`, '应为数值或 {dist,rx,ry,panX,panY,fov}');
+        }
+        if (obj.lights != null && !['studio', 'soft', 'night', 'lab'].includes(obj.lights)) err(`${loc}.lights`, '应为 studio、soft、night 或 lab');
+        for (const key of ['autoRotate', 'duration']) if (obj[key] != null && !Number.isFinite(obj[key])) err(`${loc}.${key}`, '应为数值');
+        if (obj.nodes != null) {
+          if (!Array.isArray(obj.nodes)) err(`${loc}.nodes`, '应为节点数组');
+          else {
+            const ids = new Set(obj.nodes.map(n => n?.id).filter(Boolean));
+            obj.nodes.forEach((n, i) => {
+              const at = `${loc}.nodes[${i}]`;
+              if (!n || typeof n !== 'object') { err(at, '应为对象'); return; }
+              if (!KINDS.includes(n.kind)) err(`${at}.kind`, `应为 ${KINDS.join('、')}`);
+              for (const key of ['position', 'rotation', 'spin']) if (n[key] != null && !(Array.isArray(n[key]) && n[key].length === 3 && n[key].every(Number.isFinite))) err(`${at}.${key}`, '应为 [x,y,z] 数值数组');
+              if (n.scale != null && !Number.isFinite(n.scale) && !(Array.isArray(n.scale) && n.scale.length === 3 && n.scale.every(Number.isFinite))) err(`${at}.scale`, '应为数值或 [x,y,z]');
+              if (n.parent != null && !ids.has(n.parent)) err(`${at}.parent`, '引用了不存在的节点 id');
+              if (n.keyframes != null && (!Array.isArray(n.keyframes) || n.keyframes.some(k => !k || !Number.isFinite(k.t) || k.t < 0))) err(`${at}.keyframes`, '应为 [{t(秒), position?, rotation?, scale?, opacity?, color?}]');
+              if (n.kind === 'gltf' && (typeof n.src !== 'string' || !n.src.trim())) warn(`${at}.src`, '未提供模型地址');
+            });
+          }
         }
       }
       if (obj.type === 'text') {
@@ -305,7 +327,14 @@ function schemaText() {
 条目字段: anim:"${ANIMS.join('"|"')}"(入场动画), detail:{label,title,more:"段1||段2",note,srcUrl,srcLabel}(悬浮放大阅读)
   trigger:"click"|"with"|"after"（单击 / 与上一效果同时 / 在上一效果之后），durationMs、delayMs（0–60000 毫秒；默认 500、0）。
   应用于 cards/angles/steps/gallery 的 items、quote 的 paragraphs、split 的 pro/con、canvas 的 objects。anim:"none" 不参与计时。
-路径 anim:"path" 使用 pathX/pathY（像素，-2000 到 2000）；可选 pathControls:[x1,y1,x2,y2] 启用三次贝塞尔曲线。坐标相对于对象原始位置。画布 scene3d 支持 shape:"box"|"sphere"|"cone"|"torus"、color、rx、ry、camera、wireframe。
+路径 anim:"path" 使用 pathX/pathY（像素，-2000 到 2000）；可选 pathControls:[x1,y1,x2,y2] 启用三次贝塞尔曲线。坐标相对于对象原始位置。画布 scene3d 是多节点 3D 场景：{lights:"studio"|"soft"|"night"|"lab", background, grid, fog, autoRotate(弧度/秒), duration(秒), loop, controls, playbar,
+  camera:{dist,rx,ry,panX,panY,fov}, nodes:[{id,name,kind,color,material:"standard"|"metal"|"glass"|"emissive"|"glow"|"basic"|"wireframe",opacity,
+  position:[x,y,z],rotation:[度,度,度],scale:n|[x,y,z],spin:[度/秒×3],bob,label,labelOffset,parent:"节点id",
+  keyframes:[{t,position,rotation,scale,opacity,color,ease:"linear"}]}]}。
+  kind: box|sphere|cone|cylinder|torus|torusKnot|plane|capsule|icosahedron|ring；molecule（preset:water|co2|methane|ammonia|ethanol|benzene|glucose|aminoAcid，
+  或 atoms:[{el,p:[x,y,z]}]+bonds:[[i,j,键级]]，style:ballstick|spacefill|stick）；helix(turns,radius,pitch,tube)；dna(turns,radius,pitch,color2)；
+  tube(points,radius,closed,beads)；dashed(points 两两成段，dash,gap，如氢键)；关键帧可含 points 让 tube/dashed 变形；text(text,size)；gltf(src 为 .glb 的 data URL 或地址，clip 选择动画片段)。放映时左键旋转、右键平移、滚轮缩放、双击复位。
+  旧写法 shape/color/rx/ry/camera(数值)/wireframe 仍然兼容。
 画布对象可用 effects:[{anim,trigger,durationMs,delayMs,pathX,pathY,order}] 覆盖旧单效果字段。可选 order 为 1–9999 的全页顺序，未编号效果排在后面。
 画布对象的 rotation 为绕中心旋转的角度（-360 到 360，正值顺时针）；路径仍按画布坐标移动。画布的 group 为页内分组 ID。全局 masters:[{id,name,fill,objects}] 定义静态底层，画布页通过 masterId 引用。
 

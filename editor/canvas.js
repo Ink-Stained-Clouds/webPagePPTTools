@@ -8,6 +8,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   const variants = { line: lineNames, chart: chartNames, diagram: diagramNames, media: mediaNames, shape: null };
   const presetNames = { triangle: '三角形', diamond: '菱形', arrow: '箭头', star: '五角星', hexagon: '六边形' };
   let selectedSlide, selected = -1, gesture;
+  let sceneOrbit = false;
+  const sceneEditor = createSceneEditor({ host, changed: () => changed(), refresh: () => refresh(), setOrbit: on => { sceneOrbit = on; } });
   let selectedIndices = new Set();
   let textBrush;
   const textToggles = ['bold', 'italic', 'underline', 'strikethrough'];
@@ -93,6 +95,10 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     frame.querySelector('.object-rotate')?.remove();
     paintAids(frame);
     markCrop(frame);
+    if (sceneOrbit) {
+      const box = frame.querySelector(`.sk-object-scene3d[data-object="${selected}"]`);
+      if (box && selectedIndices.size === 1) box.classList.add('sk-3d-editing'); else sceneOrbit = false;
+    }
     if (isCropping()) return;
     const boxes = [...frame.querySelectorAll('.is-selected[data-object]')];
     if (!boxes.length || boxes.some(box => box.classList.contains('is-locked'))) return;
@@ -326,6 +332,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (box) startTextEdit(box);
   });
   host.addEventListener('pointerdown', event => {
+    if (event.target.closest('.sk-3d-editing')) return; // the 3D scene handles its own camera drag
     if (event.button !== 0 || gesture || textBrush || event.target.closest('.canvas-inline-text')) return;
     const slideNode = event.target.closest('.sk-slide.is-active');
     const frame = event.target.closest('.sk-canvas') || (slideNode === event.target ? slideNode.querySelector('.sk-template-objects') : null);
@@ -1170,6 +1177,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       series: [{ name: '系列 1', values: [12, 19, 15, 24] }, { name: '系列 2', values: [8, 11, 18, 14] }] });
     if (type === 'diagram') Object.assign(obj, { layout: preset, w: 56, h: 30,
       text: preset === 'hierarchy' ? '总负责人\n  部门 A\n    小组 1\n  部门 B' : '计划\n执行\n检查\n改进' });
+    if (type === 'scene3d') Object.assign(obj, { w: 44, h: 52, lights: 'lab', autoRotate: .4, camera: { dist: 9, rx: 15, ry: -20 },
+      nodes: [{ id: 'molecule-1', kind: 'molecule', preset: 'glucose', label: '葡萄糖', labelOffset: 2.4 }] });
     if (type === 'media') Object.assign(obj, { kind: preset, src: '', w: preset === 'audio' ? 30 : 40, h: preset === 'audio' ? 8 : 34 });
     Object.assign(obj, freeSpot(slide, obj.w, obj.h));
     objects.push(obj);
@@ -1548,15 +1557,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
         if (v === 'no') obj.controls = false; else delete obj.controls; refresh();
       })));
     } else if (obj.type === 'scene3d') {
-      section.append(fieldRow('模型形状', selectInput(obj.shape || 'box', ['box', 'sphere', 'cone', 'torus'], { box: '立方体', sphere: '球体', cone: '圆锥', torus: '圆环' }, v => { obj.shape = v; refresh(); })));
-      section.append(fieldRow('模型颜色', textInput(obj.color, '#4b92ff', v => { obj.color = v; refresh(); })));
-      for (const [key, label, fallback, min, max] of [['rx', '旋转 X（度）', 25, -360, 360], ['ry', '旋转 Y（度）', 35, -360, 360], ['camera', '相机距离', 5.5, 3.5, 14]]) {
-        const input = el('input', 'sk-input');
-        Object.assign(input, { type: 'number', value: obj[key] ?? fallback, min, max, step: 'any' });
-        input.addEventListener('change', () => { if (input.value && input.validity.valid) { obj[key] = input.valueAsNumber; refresh(); } });
-        section.append(fieldRow(label, input));
-      }
-      section.append(fieldRow('材质', selectInput(obj.wireframe ? 'wire' : 'solid', ['solid', 'wire'], { solid: '实体', wire: '线框' }, v => { obj.wireframe = v === 'wire'; refresh(); })));
+      section.append(sceneEditor.panel(obj, slide, { el, fieldRow, textInput, textArea, selectInput, button }));
     } else {
       section.append(fieldRow('填充色', textInput(obj.fill, '如 #4f73e8', v => { obj.fill = v; refresh(); })));
     }
