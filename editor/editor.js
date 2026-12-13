@@ -1199,7 +1199,48 @@
     markExported();
   }
 
+  async function importPPTX(file) {
+    if (dirty && !confirm('打开 PPTX 会替换当前编辑内容（可撤销）。继续？')) return;
+    draftMessage.textContent = `正在读取 ${file.name}…`;
+    try {
+      const { config, warnings } = await SlideKitPPTX.read(await file.arrayBuffer(), { name: file.name });
+      canvasEditor.clearTextBrush();
+      state.config = config;
+      state.selected = 0;
+      applyGlobalSettings();
+      refreshAll();
+      selectSlide(0);
+      draftMessage.textContent = `已导入 ${config.slides.length} 页 · ${file.name}`;
+      showImportReport(file.name, config.slides.length, warnings);
+    } catch (err) {
+      draftMessage.textContent = '';
+      alert('PPTX 导入失败：' + err.message);
+    }
+  }
+  function showImportReport(name, count, warnings) {
+    const dialog = el('dialog', 'import-report');
+    dialog.setAttribute('aria-labelledby', 'importReportTitle');
+    const title = el('h2', null, `已导入 ${count} 页`);
+    title.id = 'importReportTitle';
+    dialog.append(title, el('p', 'canvas-help', `${name} 的每一页都转换为自由画布，可直接拖动和编辑。`));
+    if (warnings.length) {
+      dialog.append(el('p', 'field-label', '需要留意：'));
+      const list = el('ul');
+      for (const w of warnings) list.append(el('li', null, w));
+      dialog.append(list);
+    }
+    const ok = el('button', 'ed-btn primary', '知道了');
+    ok.type = 'button';
+    ok.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => dialog.remove());
+    dialog.append(ok);
+    document.body.append(dialog);
+    dialog.showModal();
+    ok.focus();
+  }
+
   function importProject(file) {
+    if (/\.pptx$/i.test(file.name)) { importPPTX(file); return; }
     const reader = new FileReader();
     reader.onload = () => {
       try {
