@@ -6,7 +6,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   const diagramNames = { process: '流程图', hierarchy: '层级图', cycle: '循环图' };
   const mediaNames = { video: '视频', audio: '音频' };
   const variants = { line: lineNames, chart: chartNames, diagram: diagramNames, media: mediaNames, shape: null };
-  const presetNames = { triangle: '三角形', diamond: '菱形', arrow: '箭头', star: '五角星', hexagon: '六边形' };
+  const presetNames = { triangle: '三角形', diamond: '菱形', arrow: '箭头', star: '五角星', hexagon: '六边形',
+    parallelogram: '平行四边形', trapezoid: '梯形', pentagon: '五边形', octagon: '八边形', rightTriangle: '直角三角形', chevron: 'V 形箭头',
+    homePlate: '五边形箭头', leftArrow: '左箭头', upArrow: '上箭头', downArrow: '下箭头', plus: '十字', star6: '六角星' };
   let selectedSlide, selected = -1, gesture;
   let sceneOrbit = false;
   let selectedNode = null; // { obj, i } — a node inside a diagram
@@ -1646,6 +1648,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     brightness: { fallback: 100, min: 0, max: 200 },
     contrast: { fallback: 100, min: 0, max: 200 },
     filter: { fallback: '', choices: ['', 'grayscale', 'sepia', 'blur', 'saturate'] },
+    mask: { fallback: '', choices: ['', 'ellipse'] },
   };
   const imageValue = (obj, key) => {
     const { fallback, choices } = imageFields[key];
@@ -1878,7 +1881,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       if (!Object.hasOwn(variants, type)) inserts.append(button('＋' + name, () => insertObject(type)));
     }
     for (const [type, names] of Object.entries(variants)) {
-      for (const [preset, name] of Object.entries(names || presetNames)) inserts.append(button('＋' + name, () => insertObject(type, preset)));
+      for (const [preset, name] of Object.entries(names || presetNames).slice(0, names ? 99 : 5)) inserts.append(button('＋' + name, () => insertObject(type, preset)));
     }
     section.append(inserts);
     if (slide.type === 'canvas') {

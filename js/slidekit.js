@@ -37,12 +37,26 @@
     arrow: '3,32 62,32 62,8 97,50 62,92 62,68 3,68',
     star: '50,4 61,38 97,38 68,59 79,94 50,73 21,94 32,59 3,38 39,38',
     hexagon: '26,5 74,5 97,50 74,95 26,95 3,50',
+    parallelogram: '25,5 97,5 75,95 3,95',
+    trapezoid: '22,5 78,5 97,95 3,95',
+    pentagon: '50,3 97,38 79,95 21,95 3,38',
+    octagon: '30,3 70,3 97,30 97,70 70,97 30,97 3,70 3,30',
+    rightTriangle: '3,3 3,97 97,97',
+    chevron: '3,5 70,5 97,50 70,95 3,95 30,50',
+    homePlate: '3,5 75,5 97,50 75,95 3,95',
+    leftArrow: '97,32 38,32 38,8 3,50 38,92 38,68 97,68',
+    upArrow: '32,97 32,38 8,38 50,3 92,38 68,38 68,97',
+    downArrow: '32,3 32,62 8,62 50,97 92,62 68,62 68,3',
+    plus: '35,3 65,3 65,35 97,35 97,65 65,65 65,97 35,97 35,65 3,65 3,35 35,35',
+    star6: '50,3 62,28 92,28 74,50 92,72 62,72 50,97 38,72 8,72 26,50 8,28 38,28',
   };
   /* Two-stop linear gradient: { from, to, angle } with CSS colors and degrees (0 = upward). */
   function gradientOf(obj) {
     const g = obj?.gradient;
     if (!g || typeof g.from !== 'string' || typeof g.to !== 'string' || !g.from.trim() || !g.to.trim()) return null;
-    return { from: g.from, to: g.to, angle: Number.isFinite(g.angle) ? ((g.angle % 360) + 360) % 360 : 180, radial: g.type === 'radial' };
+    // Optional extra stops between from/to: [{ pos: 0–100, color }].
+    const mids = Array.isArray(g.stops) ? g.stops.filter(s => s && Number.isFinite(s.pos) && typeof s.color === 'string' && s.color.trim()).map(s => ({ pos: clamp(s.pos, 0, 100), color: s.color })).sort((a, b) => a.pos - b.pos) : [];
+    return { from: g.from, to: g.to, mids, angle: Number.isFinite(g.angle) ? ((g.angle % 360) + 360) % 360 : 180, radial: g.type === 'radial' };
   }
   /* crop: {l,t,r,b} percent trimmed from each source edge; the rest of the image fills the box. */
   function cropValues(crop) {
@@ -65,7 +79,8 @@
     Object.assign(img.style, { position: 'absolute', objectFit: 'fill', maxWidth: 'none',
       width: `${10000 / vw}%`, height: `${10000 / vh}%`, left: `${-l * 100 / vw}%`, top: `${-t * 100 / vh}%` });
   }
-  const cssGradient = g => g.radial ? `radial-gradient(circle at center, ${g.from}, ${g.to})` : `linear-gradient(${g.angle}deg, ${g.from}, ${g.to})`;
+  const gradientStops = g => [`${g.from} 0%`, ...g.mids.map(s => `${s.color} ${s.pos}%`), `${g.to} 100%`].join(', ');
+  const cssGradient = g => g.radial ? `radial-gradient(circle at center, ${gradientStops(g)})` : `linear-gradient(${g.angle}deg, ${gradientStops(g)})`;
   function presetShape(obj) {
     const svg = document.createElementNS(svgNS, 'svg');
     svg.setAttribute('class', 'sk-object-shape sk-shape-svg');
@@ -80,7 +95,7 @@
       const def = document.createElementNS(svgNS, grad.radial ? 'radialGradient' : 'linearGradient');
       def.id = id;
       if (!grad.radial) def.setAttribute('gradientTransform', `rotate(${grad.angle - 90} .5 .5)`);
-      for (const [offset, color] of [[0, grad.from], [1, grad.to]]) {
+      for (const [offset, color] of [[0, grad.from], ...grad.mids.map(s => [s.pos / 100, s.color]), [1, grad.to]]) {
         const stop = document.createElementNS(svgNS, 'stop');
         stop.setAttribute('offset', offset);
         stop.style.stopColor = color;
@@ -925,6 +940,7 @@
           if (obj.fit === 'cover' && ['top', 'bottom', 'left', 'right'].includes(obj.focus)) img.style.objectPosition = obj.focus;
           // crop: {l,t,r,b} percent trimmed from each source edge; the remaining part fills the box.
           applyImageCrop(img, obj.crop);
+          if (obj.mask === 'ellipse') box.style.clipPath = 'ellipse(50% 50% at 50% 50%)';
           const filters = [];
           if (Number.isFinite(obj.brightness) && obj.brightness !== 100) filters.push(`brightness(${clamp(obj.brightness, 0, 200)}%)`);
           if (Number.isFinite(obj.contrast) && obj.contrast !== 100) filters.push(`contrast(${clamp(obj.contrast, 0, 200)}%)`);

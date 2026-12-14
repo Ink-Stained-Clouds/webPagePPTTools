@@ -59,7 +59,16 @@ function fixture() {
       <p:pic><p:nvPicPr><p:cNvPr id="8" name="图片" descr="示例图片"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdImg"/><a:srcRect l="10000" r="20000"/></p:blipFill><p:spPr>${xfrm(0, 0, W * .3, H * .6)}<a:prstGeom prst="rect"/></p:spPr></p:pic>
       <p:sp><p:nvSpPr><p:cNvPr id="9" name="圆"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(W * .3, 0, W * .3, H * .6)}<a:prstGeom prst="ellipse"/><a:solidFill><a:srgbClr val="33CC66"/></a:solidFill></p:spPr></p:sp>
     </p:grpSp>
-  </p:spTree></p:cSld><p:transition><p:fade/></p:transition></p:sld>`;
+    <p:sp><p:nvSpPr><p:cNvPr id="20" name="平行四边形"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(W * .02, H * .02, W * .05, H * .05)}<a:prstGeom prst="parallelogram"/>
+      <a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="50000"><a:srgbClr val="00FF00"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill></p:spPr></p:sp>
+    <p:sp><p:nvSpPr><p:cNvPr id="21" name="头像"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(W * .9, H * .9, W * .05, H * .05)}<a:prstGeom prst="ellipse"/><a:blipFill><a:blip r:embed="rIdImg"/><a:stretch/></a:blipFill></p:spPr></p:sp>
+  </p:spTree></p:cSld><p:transition><p:fade/></p:transition>
+  <p:timing><p:tnLst><p:par><p:cTn id="1" nodeType="tmRoot"><p:childTnLst><p:seq><p:cTn id="2" nodeType="mainSeq"><p:childTnLst>
+    <p:par><p:cTn id="3"><p:childTnLst><p:par><p:cTn id="4"><p:childTnLst>
+      <p:par><p:cTn id="5" presetID="2" presetClass="entr" presetSubtype="8" nodeType="clickEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:set><p:cBhvr><p:cTn id="6" dur="1"/><p:tgtEl><p:spTgt spid="3"/></p:tgtEl></p:cBhvr></p:set><p:anim><p:cBhvr><p:cTn id="7" dur="750"/><p:tgtEl><p:spTgt spid="3"/></p:tgtEl></p:cBhvr></p:anim></p:childTnLst></p:cTn></p:par>
+      <p:par><p:cTn id="8" presetID="10" presetClass="entr" nodeType="withEffect"><p:stCondLst><p:cond delay="250"/></p:stCondLst><p:childTnLst><p:animEffect><p:cBhvr><p:cTn id="9" dur="500"/><p:tgtEl><p:spTgt spid="7"/></p:tgtEl></p:cBhvr></p:animEffect></p:childTnLst></p:cTn></p:par>
+    </p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>
+  </p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing></p:sld>`;
   const slide2 = `<?xml version="1.0"?><p:sld ${NS}><p:cSld><p:spTree>
     <p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="2" name="表格"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>${xfrm(W * .05, H * .1, W * .4, H * .3).replace(/a:xfrm/g, 'p:xfrm')}
       <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1"/><a:tblGrid><a:gridCol w="1"/><a:gridCol w="1"/></a:tblGrid>
@@ -121,10 +130,10 @@ function fixture() {
     assert.deepEqual(await title.evaluate(n => [n.style.left, n.style.top, n.style.width, getComputedStyle(n).color, n.style.fontWeight, n.style.textAlign]),
       ['10%', '5%', '80%', 'rgb(68, 114, 196)', '700', 'center']);
     assert.equal(await frame.locator('.sk-text-list li').count(), 2);
-    assert.equal(await frame.locator('.sk-shape-svg polygon').evaluate(n => getComputedStyle(n).fill), 'rgb(255, 136, 0)');
+    assert.equal(await frame.locator('.sk-shape-svg polygon').first().evaluate(n => getComputedStyle(n).fill), 'rgb(255, 136, 0)');
     assert.equal(await frame.locator('.sk-object-line path[marker-end]').count(), 1);
     // Group children are mapped through the group's scale: image at 60%,50%, 15%×30%.
-    const img = frame.locator('.sk-object-image');
+    const img = frame.locator('.sk-object-image').first();
     assert.deepEqual(await img.evaluate(n => [n.style.left, n.style.top, n.style.width, n.style.height]), ['60%', '50%', '15%', '30%']);
 
     const pending = page.waitForEvent('download');
@@ -143,6 +152,15 @@ function fixture() {
     const points = s1.objects.find(o => o.layerName === '要点');
     assert.equal(points.text, '第一点\n第二点重点');
     assert.deepEqual(points.runs, [{ text: '第一点\n第二点' }, { text: '重点', bold: true, color: '#ff0000' }]);
+    // Animations: the bullet box flies in from the left on click; the group fades in with it, 250 ms later.
+    assert.deepEqual(points.effects, [{ anim: 'left', trigger: 'click', durationMs: 750, order: 1 }]);
+    const groupFx = s1.objects.filter(o => o.group && o.effects).map(o => o.effects[0]);
+    assert.equal(groupFx.length, 2);
+    assert.deepEqual(groupFx.map(e => [e.anim, e.trigger, e.delayMs]), [['fade', 'with', 250], ['fade', 'with', 250]]);
+    const para = s1.objects.find(o => o.preset === 'parallelogram');
+    assert.deepEqual(para.gradient.stops, [{ pos: 50, color: '#00ff00' }]);
+    const avatar = s1.objects.find(o => o.mask === 'ellipse');
+    assert.match(avatar.src, /^data:image\/png/);
     const star = s1.objects.find(o => o.preset === 'star');
     assert.equal(star.rotation, 45);
     const grad = s1.objects.find(o => o.layerName === '渐变框');

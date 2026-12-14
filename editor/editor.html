@@ -77,6 +77,21 @@
             <button class="ed-btn" type="button" data-insert="shape" data-preset="arrow">箭头</button>
             <button class="ed-btn" type="button" data-insert="shape" data-preset="star">五角星</button>
             <button class="ed-btn" type="button" data-insert="shape" data-preset="hexagon">六边形</button>
+            <select class="sk-input ribbon-align" id="ribbonMoreShapes" aria-label="更多形状">
+              <option value="">更多形状…</option>
+              <option value="parallelogram">平行四边形</option>
+              <option value="trapezoid">梯形</option>
+              <option value="pentagon">五边形</option>
+              <option value="octagon">八边形</option>
+              <option value="rightTriangle">直角三角形</option>
+              <option value="chevron">V 形箭头</option>
+              <option value="homePlate">五边形箭头</option>
+              <option value="leftArrow">左箭头</option>
+              <option value="upArrow">上箭头</option>
+              <option value="downArrow">下箭头</option>
+              <option value="plus">十字</option>
+              <option value="star6">六角星</option>
+            </select>
           </div>
           <div class="ribbon-group" role="group" aria-label="线条">
             <button class="ed-btn" type="button" data-insert="line" data-preset="straight">直线</button>
@@ -228,6 +243,7 @@
               <option value="saturate">鲜艳</option>
               <option value="blur">模糊</option>
             </select>
+            <select class="sk-input ribbon-align" id="ribbonImageMask" aria-label="图片形状"><option value="mixed" disabled hidden>混合</option><option value="">矩形</option><option value="ellipse">圆形 / 椭圆</option></select>
             <button class="ed-btn" type="button" id="ribbonImageReset" title="清除裁剪、亮度、对比度和滤镜">重设图片</button>
           </div>
           <span id="ribbonImageHint" class="ribbon-status">请选中未锁定的图片</span>

@@ -1664,6 +1664,9 @@
     imageFilter.disabled = !image.count;
     imageFilter.value = iv.filter === null ? 'mixed' : iv.filter ?? '';
     $('#ribbonImageReset').disabled = !image.count;
+    const imageMask = $('#ribbonImageMask');
+    imageMask.disabled = !image.count;
+    imageMask.value = iv.mask === null ? 'mixed' : iv.mask ?? '';
     const crop = $('#ribbonImageCrop');
     crop.disabled = image.count !== 1 || count !== 1;
     crop.setAttribute('aria-pressed', String(canvasEditor.isCropping()));
@@ -1706,6 +1709,13 @@
     if (type === 'image') revealPanel('properties', panelEl.querySelector('input[type="file"]'));
     else if (!narrow.matches) togglePane('properties', true);
   }));
+  $('#ribbonMoreShapes').addEventListener('change', e => {
+    const preset = e.currentTarget.value;
+    e.currentTarget.value = '';
+    if (!preset) return;
+    overlayPanelOpen = true;
+    canvasEditor.insertObject('shape', preset);
+  });
   $$('[data-arrange]').forEach(button => button.addEventListener('click', () => canvasEditor.moveSelectedLayers(button.dataset.arrange)));
   $('#ribbonLayers').addEventListener('click', () => {
     overlayPanelOpen = true;
@@ -1826,6 +1836,7 @@
   $('#ribbonImageCrop').addEventListener('click', () => canvasEditor.toggleCrop());
   $('#ribbonImageReset').addEventListener('click', () => canvasEditor.resetImageAdjustments());
   $('#ribbonImageFilter').addEventListener('change', e => canvasEditor.setImageField('filter', e.currentTarget.value));
+  $('#ribbonImageMask').addEventListener('change', e => canvasEditor.setImageField('mask', e.currentTarget.value));
   for (const [id, key] of [['ribbonImageBrightness', 'brightness'], ['ribbonImageContrast', 'contrast']]) {
     const input = document.getElementById(id);
     input.addEventListener('change', () => {

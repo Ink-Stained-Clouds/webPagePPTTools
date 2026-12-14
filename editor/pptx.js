@@ -122,7 +122,9 @@
   }
 
   /* ---------------- main ---------------- */
-  const PRESET_SHAPES = { triangle: 'triangle', diamond: 'diamond', rightArrow: 'arrow', star5: 'star', hexagon: 'hexagon' };
+  const PRESET_SHAPES = { triangle: 'triangle', diamond: 'diamond', rightArrow: 'arrow', star5: 'star', hexagon: 'hexagon', parallelogram: 'parallelogram',
+    trapezoid: 'trapezoid', pentagon: 'pentagon', octagon: 'octagon', rtTriangle: 'rightTriangle', chevron: 'chevron', homePlate: 'homePlate',
+    leftArrow: 'leftArrow', upArrow: 'upArrow', downArrow: 'downArrow', plus: 'plus', mathPlus: 'plus', star6: 'star6' };
   const LINE_SHAPES = new Set(['line', 'straightConnector1', 'bentConnector2', 'bentConnector3', 'bentConnector4', 'curvedConnector3']);
   const TRANSITIONS = { fade: 'fade', push: 'slideLeft', cover: 'slideLeft', pull: 'slideRight', wipe: 'wipe', split: 'wipe', zoom: 'zoom', flip: 'flip', cut: 'none', random: 'fade' };
   const MEDIA_LIMIT = 20 * 1024 * 1024;
@@ -239,10 +241,14 @@
     async function walk(node, tf, group) {
       for (const child of node.children) {
         const name = child.localName;
-        if (name === 'sp') await readShape(ctx, child, tf, group, out);
-        else if (name === 'cxnSp') await readShape(ctx, child, tf, group, out, true);
-        else if (name === 'pic') await readPicture(ctx, child, tf, group, out);
-        else if (name === 'graphicFrame') await readFrame(ctx, child, tf, group, out);
+        const before = out.objects.length;
+        // Remember the source shape id so animations can find the imported object.
+        const spid = attr(all(child, 'cNvPr')[0], 'id');
+        const tag = () => { for (let k = before; k < out.objects.length; k++) if (out.objects[k]._spid == null) out.objects[k]._spid = spid; };
+        if (name === 'sp') { await readShape(ctx, child, tf, group, out); tag(); }
+        else if (name === 'cxnSp') { await readShape(ctx, child, tf, group, out, true); tag(); }
+        else if (name === 'pic') { await readPicture(ctx, child, tf, group, out); tag(); }
+        else if (name === 'graphicFrame') { await readFrame(ctx, child, tf, group, out); tag(); }
         else if (name === 'grpSp') {
           const xfrm = kid(child, 'grpSpPr', 'xfrm');
           const off = kid(xfrm, 'off'), ext = kid(xfrm, 'ext'), chOff = kid(xfrm, 'chOff'), chExt = kid(xfrm, 'chExt');
@@ -253,6 +259,7 @@
           const local = { ox, oy, sx: ew / cw, sy: eh / chh, cx: int(attr(chOff, 'x')), cy: int(attr(chOff, 'y')) };
           const composed = { ox: tf.ox + (local.ox - tf.cx) * tf.sx, oy: tf.oy + (local.oy - tf.cy) * tf.sy, sx: tf.sx * local.sx, sy: tf.sy * local.sy, cx: local.cx, cy: local.cy };
           await walk(child, composed, group || `group-${++groupSeq}`);
+          for (let k = before; k < out.objects.length; k++) (out.objects[k]._gspid ||= []).push(spid);
         } else if (name === 'AlternateContent') {
           // Prefer the fallback branch; it holds plain DrawingML for newer features.
           const branch = kid(child, 'Fallback') || kid(child, 'Choice');
@@ -280,8 +287,59 @@
       const effect = [...tr.children].find(c => TRANSITIONS[c.localName]);
       if (effect) out.transition = TRANSITIONS[effect.localName];
     }
-    if (all(root, 'timing')[0] && all(all(root, 'timing')[0], 'par').length) warn('原文件的对象动画没有导入，可在编辑器中重新添加。');
+    importAnimations(root, out, warn);
+    for (const o of out.objects) { delete o._spid; delete o._gspid; }
     return out;
+  }
+
+  /* PowerPoint animations → SlideKit effects. Each <p:cTn presetClass presetID> under the main
+     sequence targets a shape id (<p:spTgt spid>). Click groups follow nodeType clickEffect /
+     withEffect / afterEffect. Presets without a close match fall back to a fade of the same class. */
+  const ENTRANCE = { 1: 'appear', 10: 'fade', 2: 'up', 3: 'wipeIn', 22: 'wipeIn', 53: 'zoom', 23: 'zoom', 21: 'wipeIn', 16: 'wipeIn', 12: 'up', 42: 'up', 47: 'fromTop', 26: 'zoom' };
+  const EMPHASIS = { 6: 'pulse', 8: 'spin', 26: 'pulse', 32: 'pulse', 34: 'shake', 35: 'pulse' };
+  const EXIT = { 1: 'fadeOut', 10: 'fadeOut', 2: 'flyOut', 3: 'wipeOut', 22: 'wipeOut', 53: 'zoomOut', 23: 'zoomOut', 21: 'wipeOut' };
+  // Fly-in direction (presetSubtype) picks which side it enters from.
+  const FLY_FROM = { 1: 'fromTop', 2: 'right', 4: 'up', 8: 'left' };
+  function importAnimations(root, out, warn) {
+    const timing = kid(root, 'timing');
+    if (!timing) return;
+    const seq = all(timing, 'cTn').find(c => attr(c, 'nodeType') === 'mainSeq');
+    if (!seq) return;
+    // A shape id maps to its object; a group id maps to every object inside the group.
+    const byShape = new Map();
+    out.objects.forEach((o, i) => {
+      if (o._spid != null) byShape.set(o._spid, [...(byShape.get(o._spid) || []), i]);
+      for (const g of o._gspid || []) byShape.set(g, [...(byShape.get(g) || []), i]);
+    });
+    let order = 0, skipped = 0, matched = 0;
+    for (const ctn of all(seq, 'cTn')) {
+      const cls = attr(ctn, 'presetClass');
+      if (!cls || !['entr', 'emph', 'exit'].includes(cls)) { if (cls && cls !== 'mediacall') skipped++; continue; }
+      const id = int(attr(ctn, 'presetID'));
+      const target = all(ctn, 'spTgt')[0];
+      const indices = byShape.get(attr(target, 'spid'));
+      if (!indices) { skipped++; continue; }
+      let anim = cls === 'entr' ? ENTRANCE[id] : cls === 'emph' ? EMPHASIS[id] : EXIT[id];
+      if (cls === 'entr' && id === 2) anim = FLY_FROM[int(attr(ctn, 'presetSubtype'))] || 'up';
+      if (!anim) { anim = cls === 'entr' ? 'fade' : cls === 'emph' ? 'pulse' : 'fadeOut'; skipped++; }
+      const node = attr(ctn, 'nodeType');
+      const trigger = node === 'withEffect' ? 'with' : node === 'afterEffect' ? 'after' : 'click';
+      // Inner behaviours include a 1 ms visibility switch; the effect's length is the longest one.
+      const durs = all(ctn, 'cTn').map(c => attr(c, 'dur')).filter(d => d && d !== 'indefinite').map(d => int(d)).filter(d => d > 1);
+      const dur = durs.length ? Math.max(...durs) : 500;
+      const delay = int(attr(kid(kid(ctn, 'stCondLst'), 'cond'), 'delay'), 0);
+      ++order;
+      indices.forEach((index, k) => {
+        const obj = out.objects[index];
+        obj.effects ||= [];
+        // Group members play together: only the first follows the original trigger.
+        obj.effects.push({ anim, trigger: k ? 'with' : trigger, durationMs: Math.min(60000, dur), ...(delay > 0 ? { delayMs: Math.min(60000, delay) } : {}), order });
+      });
+      matched++;
+    }
+    for (const o of out.objects) { delete o._spid; delete o._gspid; }
+    if (skipped) warn('部分动画（如路径动画、文字逐字动画或少见效果）已改为相近的效果或跳过。');
+    void matched;
   }
 
   function geometry(ctx, xfrm, tf) {
@@ -362,13 +420,32 @@
       if (stops.length >= 2) {
         const ang = int(attr(kid(fillNode, 'lin'), 'ang'), 5400000) / 60000;
         gradient = { from: stops[0].c.hex, to: stops.at(-1).c.hex, angle: round((ang + 90) % 360) };
-        if (stops.length > 2) warn('多段渐变只保留了首尾两种颜色。');
+        if (stops.length > 2) gradient.stops = stops.slice(1, -1).map(s => ({ pos: round(s.pos / 1000, 1), color: s.c.hex }));
+        if (kid(fillNode, 'path')) gradient.type = 'radial';
       }
     } else if (!fillNode && style && !connector) {
       const ref = kid(style, 'fillRef');
       if (ref && attr(ref, 'idx') !== '0') fill = color(ref);
     }
-    if (fillNode?.localName === 'blipFill') warn('图片填充的形状已改为纯色。');
+    // Picture-filled shape: becomes an image object shaped like the original where possible.
+    if (fillNode?.localName === 'blipFill') {
+      const blip = all(fillNode, 'blip')[0];
+      const rel = blip && ctx.slide.rels.get(rAttr(blip, 'embed'));
+      if (rel && /^image\/(png|jpeg|gif|webp)$/.test(mimeOf(rel.target))) {
+        const img = { type: 'image', ...g, alt: attr(kid(sp, 'nvSpPr', 'cNvPr'), 'descr') || '', fit: kid(fillNode, 'tile') ? 'cover' : 'fill', src: await dataURL(ctx.zip, rel.target), ...(group ? { group } : {}) };
+        const src = kid(fillNode, 'srcRect');
+        if (src) {
+          const crop = {};
+          for (const k of ['l', 't', 'r', 'b']) { const v = int(attr(src, k)) / 1000; if (v > 0) crop[k] = Math.min(95, round(v, 2)); }
+          if (Object.keys(crop).length) img.crop = crop;
+        }
+        if (prst === 'ellipse') img.mask = 'ellipse';
+        else if (prst === 'roundRect') img.cornerRadius = Math.min(80, round(Math.min(g.w * 10, g.h * 10 * 9 / 16) * .17, 1));
+        else if (!['rect', 'custom'].includes(prst)) warn(`图片填充的 ${prst} 形状已改为矩形图片。`);
+        out.objects.push(img);
+        if (!paragraphsText(sp).trim()) return;
+      } else warn('图片填充的形状已改为纯色。');
+    }
     const noFill = fillNode?.localName === 'noFill';
     // Line.
     let stroke = null;
@@ -603,7 +680,7 @@
     }
     const prst = attr(kid(kid(pic, 'spPr'), 'prstGeom'), 'prst');
     if (prst === 'roundRect') img.cornerRadius = Math.min(80, round(Math.min(g.w * 10, g.h * 10 * 9 / 16) * .17, 1));
-    if (prst === 'ellipse') img.cornerRadius = 80;
+    if (prst === 'ellipse') img.mask = 'ellipse';
     out.objects.push(img);
   }
 
