@@ -563,7 +563,7 @@
       const old = state.config.slides[state.selected];
       const fresh = blankSlide(v);
       if (old.kicker) fresh.kicker = old.kicker;
-      for (const key of ['objects', 'notes', 'advanceMs', 'transition', 'transitionMs']) {
+      for (const key of ['objects', 'notes', 'advanceMs', 'transition', 'transitionMs', 'section', 'hideFooter']) {
         if (old[key] != null) fresh[key] = old[key];
       }
       state.config.slides[state.selected] = fresh;
@@ -614,6 +614,22 @@
     objects.append(el('summary', null, '页面对象'), canvasEditor.panel({ el, fieldRow, textInput, textArea, selectInput, entranceFields: objectAnimations, masterFields }));
     panelEl.append(objects);
     canvasEditor.mark();
+
+    /* Template parts: drag on the canvas, reset here. */
+    const parts = el('div', 'canvas-buttons');
+    const partKey = canvasEditor.selectedPart();
+    const partHelp = el('p', 'canvas-help', partKey
+      ? `已选中版式内容「${partKey}」：拖动或用方向键（Shift 加速）移动。`
+      : '可直接在画布上拖动标题、卡片等版式内容。');
+    const resetOne = el('button', 'btn-mini', '复位选中内容');
+    const resetAll = el('button', 'btn-mini', '复位本页全部版式内容');
+    resetOne.type = resetAll.type = 'button';
+    resetOne.disabled = !partKey || !spec.offsets?.[partKey];
+    resetAll.disabled = !spec.offsets;
+    resetOne.addEventListener('click', () => canvasEditor.resetParts(false));
+    resetAll.addEventListener('click', () => canvasEditor.resetParts(true));
+    parts.append(resetOne, resetAll);
+    panelEl.append(partHelp, parts);
 
     /* kicker */
     panelEl.append(fieldRow('眉题 (kicker)', textInput(spec.kicker, '如：第一章 · 简介', v => { spec.kicker = v; refreshAll(); })));
@@ -1194,8 +1210,88 @@
     markExported();
   }
 
-  function exportHTML() {
+  /* Local references (relative paths, file:) are embedded on export; web addresses stay as links.
+     First try to load each one relative to this page; whatever is left can come from a folder the
+     author picks. Successfully embedded files also replace the reference in the open project. */
+  const blobToDataURL = blob => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); });
+  const MEDIA_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml',
+    mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/mp4', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', glb: 'model/gltf-binary', gltf: 'model/gltf+json' };
+  const typedBlob = (blob, ref) => {
+    const mime = MEDIA_MIME[ref.split(/[?#]/)[0].split('.').pop().toLowerCase()];
+    return mime && blob.type !== mime ? new Blob([blob], { type: mime }) : blob;
+  };
+  async function fetchRef(ref) {
+    try {
+      const res = await fetch(new URL(ref, location.href));
+      if (!res.ok) return null;
+      return blobToDataURL(typedBlob(await res.blob(), ref));
+    } catch (_) { return null; }
+  }
+  /* Asks for the folder holding missing files. The browser only opens a file picker from a
+     direct click, so this is a dialog with its own button rather than a confirm(). */
+  function pickFolder(missing) {
+    return new Promise(resolve => {
+      const dialog = el('dialog', 'import-report');
+      dialog.setAttribute('aria-labelledby', 'bundleTitle');
+      const title = el('h2', null, `${missing.length} 个引用文件需要定位`);
+      title.id = 'bundleTitle';
+      const list = el('ul');
+      missing.slice(0, 8).forEach(ref => list.append(el('li', null, ref)));
+      if (missing.length > 8) list.append(el('li', null, `…另 ${missing.length - 8} 个`));
+      const input = el('input');
+      Object.assign(input, { type: 'file', multiple: true, webkitdirectory: true });
+      input.setAttribute('aria-label', '选择引用文件所在的文件夹');
+      const choose = el('label', 'ed-btn primary');
+      choose.append('选择所在文件夹', input);
+      input.style.display = 'none';
+      const skip = el('button', 'ed-btn', '保留原引用继续导出');
+      skip.type = 'button';
+      let files = [];
+      input.addEventListener('change', () => { files = [...input.files]; dialog.close(); });
+      skip.addEventListener('click', () => dialog.close());
+      dialog.addEventListener('close', () => { dialog.remove(); resolve(files); });
+      const actions = el('div', 'canvas-buttons');
+      actions.append(choose, skip);
+      dialog.append(title, el('p', 'canvas-help', '浏览器不能直接读取电脑上的文件。选择这些文件所在的文件夹（通常是工程所在的文件夹），即可把它们嵌入导出的 HTML。'), list, actions);
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+  }
+  // Match a reference against picked files by the longest matching path tail.
+  function fileFor(files, ref) {
+    const parts = decodeURI(ref.replace(/^file:\/\/\/?/i, '').split(/[?#]/)[0]).replace(/\\/g, '/').split('/').filter(p => p && p !== '.' && p !== '..');
+    let best = null, score = 0;
+    for (const f of files) {
+      const path = (f.webkitRelativePath || f.name).split('/');
+      let k = 0;
+      while (k < parts.length && k < path.length && parts[parts.length - 1 - k] === path[path.length - 1 - k]) k++;
+      if (k > score) { score = k; best = f; }
+    }
+    return best;
+  }
+  async function embedLocalRefs() {
+    const refs = SlideKitPortable.localRefs(state.config);
+    if (!refs.length) return true;
+    draftMessage.textContent = `正在打包 ${refs.length} 个引用文件…`;
+    let { config, missing } = await SlideKitPortable.bundle(state.config, fetchRef);
+    if (missing.length) {
+      const files = await pickFolder(missing);
+      if (files.length) ({ config, missing } = await SlideKitPortable.bundle(config, async ref => {
+        const f = fileFor(files, ref);
+        return f ? blobToDataURL(typedBlob(f, ref)) : null;
+      }));
+    }
+    // Keep the embedded copies in the project, so the next export doesn't ask again.
+    state.config = config;
+    refreshAll();
+    buildPanel();
+    draftMessage.textContent = missing.length ? `已打包引用文件，${missing.length} 个未找到，保留原引用` : '引用文件已全部嵌入';
+    return true;
+  }
+
+  async function exportHTML() {
     canvasEditor.finishTextEdit();
+    await embedLocalRefs();
     download((state.config.brand || 'deck') + '.html', SlideKitPortable.build(state.config, SlideKitAssets), 'text/html');
     markExported();
   }
@@ -1288,12 +1384,51 @@
   $('#btnExportHTML').addEventListener('click', exportHTML);
   const fileMenu = $('.ed-file-menu');
   $('#btnOpenProject').addEventListener('click', () => { fileMenu.open = false; $('#importFile').click(); });
-  $('#btnExportAudience').addEventListener('click', () => {
+  $('#btnExportAudience').addEventListener('click', async () => {
     fileMenu.open = false;
     canvasEditor.finishTextEdit();
+    await embedLocalRefs();
     const html = SlideKitPortable.build(state.config, SlideKitAssets, { stripNotes: true });
     download((state.config.brand || 'deck') + '-无备注.html', html, 'text/html');
     // This copy cannot recover the full project, so keep its dirty state.
+  });
+  $('#btnExportPDF').addEventListener('click', () => {
+    fileMenu.open = false;
+    canvasEditor.finishTextEdit();
+    const dialog = el('dialog', 'import-report pdf-dialog');
+    dialog.setAttribute('aria-labelledby', 'pdfTitle');
+    const title = el('h2', null, '导出 PDF / 打印讲义');
+    title.id = 'pdfTitle';
+    const layout = selectInput('slides', ['slides', 'handout2', 'handout3', 'handout6', 'notes'], {
+      slides: '整页幻灯片（横向，每页一张）', handout2: '讲义 · 每页 2 张', handout3: '讲义 · 每页 3 张（带笔记线）', handout6: '讲义 · 每页 6 张', notes: '备注页（幻灯片 + 演讲者备注）',
+    }, () => { });
+    const range = selectInput('all', ['all', 'current', 'custom'], { all: '全部页面', current: `当前页（第 ${state.selected + 1} 页）`, custom: '指定页码' }, v => { custom.hidden = v !== 'custom'; });
+    const custom = el('input', 'sk-input');
+    Object.assign(custom, { type: 'text', placeholder: '如 1-3,5', hidden: true });
+    custom.setAttribute('aria-label', '页码范围');
+    const status = el('p', 'canvas-help');
+    status.setAttribute('role', 'status');
+    const go = el('button', 'ed-btn primary', '生成并打印');
+    const cancel = el('button', 'ed-btn', '取消');
+    go.type = cancel.type = 'button';
+    cancel.addEventListener('click', () => dialog.close());
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      try {
+        const result = await SlideKitPDF.open({ config: state.config, layout: layout.value,
+          range: range.value === 'custom' ? custom.value : range.value, current: state.selected, onStatus: text => { status.textContent = text; } });
+        status.textContent = `已生成 ${result.pages} 页。在打印窗口中选择「另存为 PDF」即可保存。`;
+        dialog.close();
+      } catch (err) { status.textContent = '生成失败：' + err.message; }
+      finally { go.disabled = false; }
+    });
+    const actions = el('div', 'canvas-buttons');
+    actions.append(go, cancel);
+    dialog.append(title, fieldRow('输出版式', layout), fieldRow('页面范围', range), custom,
+      el('p', 'canvas-help', '动画以播放完成后的样子输出；3D 场景按初始视角截图，视频显示封面。打印时请把「边距」设为「无」，并勾选「背景图形」。'), status, actions);
+    dialog.addEventListener('close', () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
   });
   $('#btnExportJSON').addEventListener('click', () => { fileMenu.open = false; exportJSON(); });
   document.addEventListener('click', e => { if (!fileMenu.contains(e.target)) fileMenu.open = false; });

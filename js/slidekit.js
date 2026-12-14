@@ -555,12 +555,24 @@
     }
   }
 
+  /* Template parts can be dragged in the editor. cfg.offsets = { partKey: [dx, dy] } in percent
+     of the slide (cqw/cqh), applied with the independent `translate` property so entrance
+     animations, which use `transform`, still work. */
+  function part(node, key, cfg) {
+    node.dataset.part = key;
+    const off = cfg?.offsets?.[key];
+    if (Array.isArray(off) && off.length === 2 && off.every(Number.isFinite) && (off[0] || off[1])) {
+      node.style.translate = `${clamp(off[0], -100, 100)}cqw ${clamp(off[1], -100, 100)}cqh`;
+    }
+    return node;
+  }
+
   function head(wrap, cfg) {
-    if (cfg.kicker) wrap.append(el('p', 'sk-kicker sk-reveal', cfg.kicker));
+    if (cfg.kicker) wrap.append(part(el('p', 'sk-kicker sk-reveal', cfg.kicker), 'kicker', cfg));
     const h2 = el('h2', 'sk-h2 sk-reveal');
     appendTitle(h2, cfg);
-    wrap.append(h2);
-    if (cfg.intro) wrap.append(el('p', 'sk-subtitle sk-reveal', cfg.intro));
+    wrap.append(part(h2, 'title', cfg));
+    if (cfg.intro) wrap.append(part(el('p', 'sk-subtitle sk-reveal', cfg.intro), 'intro', cfg));
   }
 
   const layouts = {
@@ -574,9 +586,9 @@
       title.append(el('span', 'cn', cfg.cn || cfg.title || ''), el('span', 'en', cfg.en || cfg.title || ''));
       mark.append(title);
       if (cfg.tagline) mark.append(el('p', 'sk-hero-tagline', cfg.tagline));
-      wrap.append(mark);
+      wrap.append(part(mark, 'hero', cfg));
       if (cfg.meta && cfg.meta.length) {
-        const meta = el('div', 'sk-hero-meta');
+        const meta = part(el('div', 'sk-hero-meta'), 'meta', cfg);
         cfg.meta.forEach(m => meta.append(el('span', null, m)));
         wrap.append(meta);
       }
@@ -588,7 +600,7 @@
       const sec = el('section', 'sk-slide');
       const wrap = el('div', 'sk-wrap');
       head(wrap, cfg);
-      if (cfg.subtitle) wrap.append(el('p', 'sk-subtitle sk-reveal', cfg.subtitle));
+      if (cfg.subtitle) wrap.append(part(el('p', 'sk-subtitle sk-reveal', cfg.subtitle), 'subtitle', cfg));
       sec.append(wrap);
       return { element: sec, config: cfg };
     },
@@ -602,8 +614,8 @@
       const grid = el('div', 'sk-cards sk-reveal');
       const cols = cfg.cols || (items.length <= 2 ? 2 : items.length <= 3 ? 3 : 4);
       grid.classList.add('sk-cards-' + clamp(Number(cols) || 4, 2, 4));
-      items.forEach(item => {
-        const card = el('article', 'sk-card');
+      items.forEach((item, i) => {
+        const card = part(el('article', 'sk-card'), 'item-' + i, cfg);
         applyDetail(card, item);
         if (item.ico) card.append(el('span', 'sk-ico', item.ico));
         if (item.title) card.append(el('h3', null, item.title));
@@ -611,7 +623,7 @@
         grid.append(card);
       });
       wrap.append(grid);
-      if (cfg.source) wrap.append(el('p', 'sk-source sk-reveal', cfg.source));
+      if (cfg.source) wrap.append(part(el('p', 'sk-source sk-reveal', cfg.source), 'source', cfg));
       sec.append(wrap);
       return { element: sec, config: cfg };
     },
@@ -624,7 +636,7 @@
       const box = el('div', 'sk-split sk-reveal');
       [['pro', cfg.pro, '支持的声音'], ['con', cfg.con, '反对的声音']].forEach(([kind, item, fallback]) => {
         if (!item) return;
-        const card = el('div', 'sk-card');
+        const card = part(el('div', 'sk-card'), kind, cfg);
         applyDetail(card, item);
         card.tabIndex = 0;
         card.append(el('span', 'sk-tag ' + kind, item.tag || fallback));
@@ -632,7 +644,7 @@
         box.append(card);
       });
       wrap.append(box);
-      if (cfg.source) wrap.append(el('p', 'sk-source sk-reveal', cfg.source));
+      if (cfg.source) wrap.append(part(el('p', 'sk-source sk-reveal', cfg.source), 'source', cfg));
       sec.append(wrap);
       return { element: sec, config: cfg };
     },
@@ -643,8 +655,8 @@
       const wrap = el('div', 'sk-wrap');
       head(wrap, cfg);
       const box = el('div', 'sk-angles sk-reveal');
-      (cfg.items || []).forEach(item => {
-        const card = el('article', 'sk-angle');
+      (cfg.items || []).forEach((item, i) => {
+        const card = part(el('article', 'sk-angle'), 'item-' + i, cfg);
         applyDetail(card, item);
         card.tabIndex = 0;
         card.append(el('h3', null, item.title));
@@ -654,7 +666,7 @@
         box.append(card);
       });
       wrap.append(box);
-      if (cfg.source) wrap.append(el('p', 'sk-source sk-reveal', cfg.source));
+      if (cfg.source) wrap.append(part(el('p', 'sk-source sk-reveal', cfg.source), 'source', cfg));
       sec.append(wrap);
       return { element: sec, config: cfg };
     },
@@ -665,8 +677,8 @@
       const wrap = el('div', 'sk-wrap');
       head(wrap, cfg);
       const box = el('div', 'sk-steps sk-reveal');
-      (cfg.items || []).forEach(item => {
-        const row = el('div', 'sk-step');
+      (cfg.items || []).forEach((item, i) => {
+        const row = part(el('div', 'sk-step'), 'item-' + i, cfg);
         applyDetail(row, item);
         row.tabIndex = 0;
         if (item.no != null) row.append(el('span', 'sk-step-no', item.no));
@@ -674,7 +686,7 @@
         box.append(row);
       });
       wrap.append(box);
-      if (cfg.source) wrap.append(el('p', 'sk-source sk-reveal', cfg.source));
+      if (cfg.source) wrap.append(part(el('p', 'sk-source sk-reveal', cfg.source), 'source', cfg));
       sec.append(wrap);
       return { element: sec, config: cfg };
     },
@@ -685,14 +697,14 @@
       const wrap = el('div', 'sk-wrap');
       head(wrap, cfg);
       const block = el('blockquote', 'sk-quote sk-reveal');
-      (cfg.paragraphs || []).forEach(item => {
-        const p = el('p', null, item.text);
+      (cfg.paragraphs || []).forEach((item, i) => {
+        const p = part(el('p', null, item.text), 'item-' + i, cfg);
         applyDetail(p, item);
         p.tabIndex = 0;
         block.append(p);
       });
       wrap.append(block);
-      if (cfg.source) wrap.append(el('p', 'sk-source sk-reveal', cfg.source));
+      if (cfg.source) wrap.append(part(el('p', 'sk-source sk-reveal', cfg.source), 'source', cfg));
       sec.append(wrap);
       return { element: sec, config: cfg };
     },
@@ -702,8 +714,8 @@
       const wrap = el('div', 'sk-wrap');
       head(wrap, cfg);
       const grid = el('div', 'sk-gallery sk-reveal');
-      (cfg.items || []).forEach(item => {
-        const fig = el('figure', 'sk-thumb sk-expand-card');
+      (cfg.items || []).forEach((item, i) => {
+        const fig = part(el('figure', 'sk-thumb sk-expand-card'), 'item-' + i, cfg);
         bindEntrance(fig, item);
         fig.tabIndex = 0;
         fig.dataset.img = item.src || '';
@@ -735,7 +747,7 @@
         grid.append(fig);
       });
       wrap.append(grid);
-      if (cfg.source) wrap.append(el('p', 'sk-source sk-reveal', cfg.source));
+      if (cfg.source) wrap.append(part(el('p', 'sk-source sk-reveal', cfg.source), 'source', cfg));
       sec.append(wrap);
       return { element: sec, config: cfg };
     },
@@ -745,7 +757,7 @@
       const wrap = el('div', 'sk-wrap');
       head(wrap, cfg);
       if (cfg.caption) wrap.append(el('p', 'sk-caption sk-reveal', cfg.caption));
-      const scroll = el('div', 'sk-table-scroll sk-reveal');
+      const scroll = part(el('div', 'sk-table-scroll sk-reveal'), 'table', cfg);
       scroll.tabIndex = 0;
       scroll.setAttribute('aria-label', cfg.ariaLabel || '数据表，可上下滚动');
       const table = el('table', 'sk-table');
@@ -780,7 +792,7 @@
       title.append(el('span', 'cn', cfg.cn || '感谢观看'), el('span', 'en', cfg.en || cfg.cn || '感谢观看'));
       mark.append(title);
       if (cfg.tagline) mark.append(el('p', 'sk-hero-tagline', cfg.tagline));
-      wrap.append(mark);
+      wrap.append(part(mark, 'hero', cfg));
       sec.append(wrap);
       return { element: sec, config: cfg };
     },
@@ -962,7 +974,7 @@
       if (typeof cfg.html === 'string') body.innerHTML = cfg.html;
       else if (cfg.node) body.append(cfg.node);
       wrap.append(body);
-      if (cfg.source) wrap.append(el('p', 'sk-source sk-reveal', cfg.source));
+      if (cfg.source) wrap.append(part(el('p', 'sk-source sk-reveal', cfg.source), 'source', cfg));
       sec.append(wrap);
       return { element: sec, config: cfg };
     },

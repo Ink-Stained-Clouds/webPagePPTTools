@@ -46,7 +46,11 @@ function readConfig(input) {
   return read(path.resolve(input));
 }
 
-const { build, readHTML } = require('../editor/portable');
+const { build, readHTML, bundle } = require('../editor/portable');
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/mp4', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg',
+  glb: 'model/gltf-binary', gltf: 'model/gltf+json' };
+const mimeOf = file => MIME[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream';
 const parseProject = raw => /^\s*</.test(raw) ? readHTML(raw) : JSON.parse(raw.replace(/^﻿/, ''));
 
 function projectAssets() {
@@ -55,7 +59,7 @@ function projectAssets() {
   return {
     css: asset('css/slidekit.css'), core: asset('js/slidekit.js'),
     editorCss: asset('editor/editor.css'), editorBody,
-    canvas: asset('editor/pptx.js') + '\n' + asset('editor/scene-editor.js') + '\n' + asset('editor/canvas.js'), editor: asset('editor/editor.js'),
+    canvas: asset('editor/pptx.js') + '\n' + asset('editor/pdf.js') + '\n' + asset('editor/scene-editor.js') + '\n' + asset('editor/canvas.js'), editor: asset('editor/editor.js'),
     ink: asset('js/vendor/fluid-ink.js'), fluid: asset('js/slidekit-background.js'),
     three: asset('js/vendor/three-0.160.1.min.js') + '\n/*\n' + asset('js/vendor/THREE-LICENSE') + '\n*/\n' + asset('js/vendor/three-gltf-loader-0.160.1.js'),
     scene: asset('js/slidekit-3d.js'),
@@ -267,6 +271,9 @@ function validateConfig(config) {
     if (s.notes != null && typeof s.notes !== 'string') err(`${at}.notes`, '演讲者备注应为文字');
     if (s.advanceMs != null && !validAutoDelay(s.advanceMs)) err(`${at}.advanceMs`, '应为 100–600000 之间的毫秒数');
     if (s.type !== 'canvas' && s.objects != null) validateObjects(s.objects, `${at}.objects`);
+    if (s.offsets != null && (typeof s.offsets !== 'object' || Object.values(s.offsets).some(v => !Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)))) {
+      err(`${at}.offsets`, '应为 {部件: [横向%, 纵向%]}');
+    }
     const hasTitleish = s.title || s.grad || s.cn || s.en || s.html || (s.items && s.items.length) || s.paragraphs || s.pro || s.type === 'canvas';
     if (!hasTitleish && s.type !== 'thankyou') warn(at, '没有任何标题/内容字段，页面上将只有空白骨架');
 
@@ -361,7 +368,7 @@ ${Object.values(LAYOUTS).map(l => '  ' + l).join('\n')}
     {"type":"thankyou","cn":"感谢观看"}]}
 
 命令:
-  build <config.json|project.html|-> [-o out.html] [--fluid] [--strip-notes] [--stdout]   生成可放映、可编辑的单文件 HTML
+  build <config.json|project.html|-> [-o out.html] [--fluid] [--strip-notes] [--no-bundle] [--stdout]   生成可放映、可编辑的单文件 HTML；相对路径引用的图片、音视频、模型自动嵌入（网址保持原样）
   validate <config.json|project.html|->                                 校验配置（错误退出码 1）
   schema                                                   本参考
   init [out.json]                                          写入起始配置`;
@@ -388,7 +395,7 @@ const STARTER = {
 };
 
 /* ---------------- 主入口 ---------------- */
-function main(argv) {
+async function main(argv) {
   const cmd = argv[0];
   const args = argv.slice(1);
   const flag = name => args.includes(name);
@@ -409,6 +416,17 @@ function main(argv) {
         if (issues.some(i => i.level === 'error')) process.exit(1);
         issues.filter(i => i.level === 'warn').forEach(i => console.warn(`[warn] ${i.at}: ${i.msg}`));
         const stripNotes = flag('--strip-notes');
+        // Bundle local files referenced by relative paths, resolved from the input file's folder.
+        if (!flag('--no-bundle')) {
+          const base = input && input !== '-' ? path.dirname(path.resolve(input)) : process.cwd();
+          const { config: bundled, missing } = await bundle(config, ref => {
+            const file = path.resolve(base, decodeURI(ref.replace(/^file:\/\//i, '').split(/[?#]/)[0]));
+            if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return null;
+            return `data:${mimeOf(file)};base64,${fs.readFileSync(file).toString('base64')}`;
+          });
+          config = bundled;
+          missing.forEach(ref => console.warn(`[bundle] 找不到 ${ref}，保留原引用`));
+        }
         const html = buildStandaloneHTML(config, { fluid: flag('--fluid'), stripNotes });
         const defaultOut = (input && input !== '-' ? input.replace(/\.(slidekit\.json|json|html?)$/i, '') + (/\.html?$/i.test(input) ? '.rebuilt' : '') : 'deck') + '.html';
         const out = optValue('-o') || (stripNotes ? defaultOut.replace(/(?:\.rebuilt)?\.html$/, '.audience.html') : defaultOut);
@@ -462,7 +480,7 @@ function main(argv) {
   }
 }
 
-if (require.main === module) main(process.argv.slice(2));
+if (require.main === module) main(process.argv.slice(2)).catch(e => { console.error(e); process.exit(1); });
 
 /* 供 Node 脚本 require：const { buildStandaloneHTML, validateConfig } = require('./cli/slidekit.js') */
 module.exports = { buildStandaloneHTML, validateConfig, schemaText, projectAssets, VERSION };

@@ -1435,6 +1435,10 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-object-media video, .sk-object-media audio { display: block; width: 100%; height: 100%; background: #000; }
 .sk-object-media audio { background: transparent; }
 .sk-object-link { cursor: pointer; }
+/* Template parts measure their drag offsets against the slide. */
+.sk-slide:not(.sk-canvas-slide) { container-type: size; }
+.sk-embedded [data-part] { cursor: move; }
+.sk-embedded [data-part].is-part-selected { outline: 2px dashed var(--sk-cyan); outline-offset: 4px; }
 /* Page objects that follow 3D scene chapters. The editor keeps them visible so they can be edited. */
 [data-scene-chapters] { transition: opacity .35s var(--sk-ease), filter .35s var(--sk-ease); }
 [data-scene-mode="hide"].sk-scene-off { opacity: 0; pointer-events: none; }

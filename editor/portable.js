@@ -9,6 +9,39 @@
   const bootstrap = () => code(`(${installPortable.toString()})(window);`);
   const getProject = doc => JSON.parse(doc.getElementById(dataId).textContent);
 
+  /* Every place a project refers to a media file. Web addresses (http/https) and data: URLs
+     are left alone; anything else is a local reference to bundle. */
+  function mediaSlots(config) {
+    const slots = [];
+    const add = (owner, key, kind) => { if (typeof owner?.[key] === 'string' && owner[key].trim()) slots.push({ owner, key, kind }); };
+    const objects = list => (Array.isArray(list) ? list : []).forEach(o => {
+      if (o?.type === 'image') add(o, 'src', 'image');
+      if (o?.type === 'media') add(o, 'src', 'media');
+      if (o?.type === 'scene3d') (o.nodes || []).forEach(n => { if (n?.kind === 'gltf') add(n, 'src', 'model'); });
+    });
+    for (const s of config.slides || []) {
+      objects(s.objects);
+      if (s.type === 'gallery') (s.items || []).forEach(item => { add(item, 'src', item?.type === 'video' ? 'media' : 'image'); add(item, 'poster', 'image'); });
+    }
+    for (const m of config.masters || []) objects(m.objects);
+    return slots;
+  }
+  const isLocalRef = src => !/^(https?:|data:|blob:|mailto:)/i.test(src.trim()) && !/^\/\//.test(src.trim());
+  const localRefs = config => mediaSlots(config).filter(s => isLocalRef(s.owner[s.key]));
+  /* Replace local references using a loader(path) → data URL | null; returns what was missing. */
+  async function bundle(config, load) {
+    const copy = JSON.parse(JSON.stringify(config));
+    const missing = new Set();
+    const cache = new Map();
+    for (const { owner, key } of localRefs(copy)) {
+      const ref = owner[key].trim();
+      if (!cache.has(ref)) cache.set(ref, Promise.resolve().then(() => load(ref)).catch(() => null));
+      const data = await cache.get(ref);
+      if (data) owner[key] = data; else missing.add(ref);
+    }
+    return { config: copy, missing: [...missing] };
+  }
+
   let popup;
   function closePresenter() {
     if (popup && !popup.closed) popup.close();
@@ -124,7 +157,7 @@
     if (!match) throw new Error('不是包含工程数据的 SlideKit HTML 文件');
     return JSON.parse(match[1]);
   }
-  const api = { build, getProject, readHTML, presenter, closePresenter };
+  const api = { build, getProject, readHTML, presenter, closePresenter, mediaSlots, localRefs, bundle };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SlideKitPortable = api;
 })(typeof window !== 'undefined' ? window : null);

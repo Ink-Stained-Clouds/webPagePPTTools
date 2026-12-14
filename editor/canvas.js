@@ -54,6 +54,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (toggle && indices.every(i => selectedIndices.has(i))) indices.forEach(i => selectedIndices.delete(i));
     else indices.forEach(i => selectedIndices.add(i));
     selected = selectedIndices.has(index) ? index : ([...selectedIndices].at(-1) ?? -1);
+    if (selectedIndices.size) selectedPart = null;
   }
   const selectedObjects = objects => objects.filter((_, i) => selectedIndices.has(i));
   function lockedIndices(slide) {
@@ -93,6 +94,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     frame.querySelector('.selection-bounds')?.remove();
     frame.querySelector('.object-resize')?.remove();
     frame.querySelector('.object-rotate')?.remove();
+    markParts();
     paintAids(frame);
     markCrop(frame);
     if (sceneOrbit) {
@@ -481,6 +483,25 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   });
   host.addEventListener('pointerdown', event => {
     if (event.target.closest('.sk-3d-editing')) return; // the 3D scene handles its own camera drag
+    const partNode = event.button === 0 && !gesture && !textBrush ? event.target.closest('.sk-slide.is-active:not(.sk-canvas-slide) [data-part]') : null;
+    if (partNode && !event.target.closest('.sk-object, .sk-template-objects')) {
+      const slide = selection();
+      const slideNode = partNode.closest('.sk-slide');
+      // cqw/cqh resolve against the slide's content box, so measure that.
+      const cs = getComputedStyle(slideNode);
+      const outer = slideNode.getBoundingClientRect();
+      const rect = { width: outer.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), height: outer.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) };
+      if (!slide || !rect.width) return;
+      event.preventDefault();
+      host.tabIndex = -1;
+      host.focus({ preventScroll: true });
+      const key = partNode.dataset.part;
+      const start = slide.offsets?.[key] || [0, 0];
+      gesture = { id: event.pointerId, part: { node: partNode, key, start, rect }, slide, x: event.clientX, y: event.clientY, capture: slideNode };
+      selectPart(key);
+      slideNode.setPointerCapture(event.pointerId);
+      return;
+    }
     if (event.button !== 0 || gesture || textBrush || event.target.closest('.canvas-inline-text')) return;
     const slideNode = event.target.closest('.sk-slide.is-active');
     const frame = event.target.closest('.sk-canvas') || (slideNode === event.target ? slideNode.querySelector('.sk-template-objects') : null);
@@ -580,6 +601,16 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   host.addEventListener('pointermove', event => {
     const g = gesture;
     if (!g || event.pointerId !== g.id) return;
+    if (g.part) {
+      const { node, start, rect } = g.part;
+      const dx = (event.clientX - g.x) * 100 / rect.width, dy = (event.clientY - g.y) * 100 / rect.height;
+      if (!g.part.moved && Math.hypot(event.clientX - g.x, event.clientY - g.y) < 3) return;
+      g.part.moved = true;
+      const step = v => Math.round(v * 10) / 10;
+      g.part.next = [step(clamp(start[0] + dx, -100, 100)), step(clamp(start[1] + dy, -100, 100))];
+      node.style.translate = `${g.part.next[0]}cqw ${g.part.next[1]}cqh`;
+      return;
+    }
     if (g.guide) {
       const { axis } = g.guide;
       const raw = axis === 'x' ? (event.clientX - g.bounds.left) / g.bounds.width : (event.clientY - g.bounds.top) / g.bounds.height;
@@ -730,6 +761,18 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const g = gesture;
     if (!g || g.id !== event.pointerId) return;
     gesture = null;
+    if (g.part) {
+      const { node, key, start, next, moved } = g.part;
+      if (!moved) { rebuildPanel(); return; }
+      // Swallow the click that follows a drag so it can't advance the slide.
+      host.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true });
+      if (event.type !== 'pointerup' || g.slide !== activeSlide()) {
+        node.style.translate = start[0] || start[1] ? `${start[0]}cqw ${start[1]}cqh` : '';
+        return;
+      }
+      setPartOffset(g.slide, key, next);
+      return;
+    }
     if (g.guide) {
       const { list, index, value, outside, isNew } = g.guide;
       if (event.type === 'pointerup' && value != null && !outside) list[index] = clamp(value, 0, 100);
@@ -1916,6 +1959,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     return slide.type === 'canvas' || selected >= 0;
   }
   function nudge(key, fast) {
+    if (!selectedIndices.size && nudgePart(key, fast)) return true;
     const slide = selection();
     const frame = host.querySelector('.is-active .sk-canvas');
     if (!slide || !frame || !selectedIndices.size || gesture) return false;
@@ -1932,6 +1976,41 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     return true;
   }
+  /* Template parts: drag offsets stored as slide.offsets[key] = [dx%, dy%]. */
+  let selectedPart = null;
+  function selectPart(key) {
+    selectedPart = key;
+    if (key) { selectedIndices.clear(); selected = -1; }
+    markParts();
+  }
+  function markParts() {
+    const slideNode = host.querySelector('.sk-slide.is-active');
+    slideNode?.querySelectorAll('[data-part]').forEach(n => n.classList.toggle('is-part-selected', n.dataset.part === selectedPart));
+  }
+  function setPartOffset(slide, key, value) {
+    const zero = !value || (!value[0] && !value[1]);
+    if (zero) { if (slide.offsets) delete slide.offsets[key]; }
+    else (slide.offsets ||= {})[key] = value;
+    if (slide.offsets && !Object.keys(slide.offsets).length) delete slide.offsets;
+    changed();
+    markParts();
+  }
+  function nudgePart(key, fast) {
+    const slide = selection();
+    if (!slide || !selectedPart || slide.type === 'canvas') return false;
+    const [x, y] = slide.offsets?.[selectedPart] || [0, 0];
+    const step = fast ? 1 : .1;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[key];
+    setPartOffset(slide, selectedPart, [Math.round((x + d[0]) * 10) / 10, Math.round((y + d[1]) * 10) / 10]);
+    return true;
+  }
+  function resetParts(all) {
+    const slide = selection();
+    if (!slide?.offsets) return;
+    if (all) { delete slide.offsets; changed(); markParts(); }
+    else if (selectedPart) setPartOffset(slide, selectedPart, null);
+  }
+
   // Undo/redo keep the selection: indices are saved with each history entry and restored when still valid.
   function getSelection() { selection(); return { indices: [...selectedIndices], primary: selected }; }
   function restoreSelection(saved) {
@@ -1942,7 +2021,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     selected = valid.includes(saved?.primary) ? saved.primary : (valid.at(-1) ?? -1);
     cropping = null;
   }
-  return { selectionFormat, setRibbonRefresh: fn => { rebuildRibbon = fn; }, editingText: () => !!textEdit, mark, panel, removeSelection, getSelection, restoreSelection, toggleCrop, isCropping, resetImageAdjustments, gradientState, setGradient, setView, viewState, nudge, finishTextEdit, lockedIndices,
+  return { selectedPart: () => selectedPart, resetParts, selectPart, selectionFormat, setRibbonRefresh: fn => { rebuildRibbon = fn; }, editingText: () => !!textEdit, mark, panel, removeSelection, getSelection, restoreSelection, toggleCrop, isCropping, resetImageAdjustments, gradientState, setGradient, setView, viewState, nudge, finishTextEdit, lockedIndices,
     toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, applyTextStyle, clearTextFormatting,
     insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, flipSelection, matchSize, shapeState, setShapeField, imageState, setImageField, previewOpacity, setOpacity, selectionOpacity, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
