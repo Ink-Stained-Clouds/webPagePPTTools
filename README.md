@@ -140,10 +140,10 @@ items: [
 
 「插入」还提供以下对象，选中后在右栏「页面对象」中编辑：
 
-- **线条与连接线**：直线、箭头线、肘形连接线。可设起点／终点箭头、实线／虚线／点线、粗细和颜色。「起点连接到」「终点连接到」可选本页其他对象，连接后线条贴住对象边缘，并随对象移动。CLI：`{ type: 'line', direction, lineShape: 'elbow', arrowStart, arrowEnd, fromId, toId }`，被连接对象需带 `id`。
-- **表格**：每行一行，单元格用 `|` 或 Tab 分隔，首行可作表头。CLI：`{ type: 'table', rows: [[...], ...], header }`。
-- **图表**：柱状图或折线图，最多 5 个系列，颜色按主题强调色固定顺序；悬停数据点可看数值。CLI：`{ type: 'chart', chartType: 'bar' | 'line', labels, series: [{ name, values }] }`。
-- **图示（SmartArt 类）**：流程图、层级图（行首两个空格缩进一级）、循环图，内容按行填写。CLI：`{ type: 'diagram', layout: 'process' | 'hierarchy' | 'cycle', text }`。
+- **线条与连接线**：直线、箭头线、肘形连接线。可设起点／终点箭头、实线／虚线／点线、粗细和颜色。「起点连接到」「终点连接到」可选本页其他对象，连接后线条贴住对象边缘，并随对象移动。CLI：`{ type: 'line', direction, lineShape: 'elbow', arrowStart, arrowEnd, fromId, toId }`，被连接对象需带 `id`。 选中线条后，两端会出现白色端点：拖到对象上即连接（对象高亮为黄框），按住 Alt 拖动则只移动端点、不连接。CLI：`start` / `end`（`[x%, y%]`）。
+- **表格**：每行一行，单元格用 `|` 或 Tab 分隔，首行可作表头。CLI：`{ type: 'table', rows: [[...], ...], header }`。 双击表格可直接在画布上逐格编辑，Enter 换行，可加减行列，Ctrl+Enter 或「完成」保存，Esc 取消。
+- **图表**：柱状图或折线图，最多 5 个系列，颜色按主题强调色固定顺序；悬停数据点可看数值。CLI：`{ type: 'chart', chartType: 'bar' | 'line', labels, series: [{ name, values }] }`。 双击图表可在画布上以表格形式编辑数据：首行是分类，每行一个系列。
+- **图示（SmartArt 类）**：流程图、层级图（行首两个空格缩进一级）、循环图，内容按行填写。CLI：`{ type: 'diagram', layout: 'process' | 'hierarchy' | 'cycle', text }`。 选中图示后，可直接拖动其中的单个节点，并在右栏单独设置该节点颜色或复位。CLI：`nodeOffsets`、`nodeColors`。
 - **音频与视频**：填写地址，或嵌入不超过 20 MB 的本地文件（会显著增大导出的 HTML）。可设循环和是否显示控件。CLI：`{ type: 'media', kind: 'video' | 'audio', src, loop, controls }`。
 - **超链接与动作按钮**：任意对象都可在「点击动作」中设为下一页、上一页、第一页、最后一页、指定页或网址。只在放映时生效，编辑时点击仍为选中。CLI：`link: 'next' | 'prev' | 'first' | 'last' | 'slide:3' | 'https://…'`。
 
@@ -164,17 +164,18 @@ items: [
 
 CLI 字段见 `node cli/slidekit.js schema`；旧的单模型写法（`shape`、`color`、`rx`、`ry`、数值 `camera`、`wireframe`）仍兼容。
 
-**段内混排**：双击文本框进入编辑，选中几个字后，「文字」工具栏的粗体、斜体、下划线、删除线、字体、字号和文字颜色只作用于选中的文字（状态栏提示「仅设置选中的文字」）；也可用 Ctrl+B / Ctrl+I / Ctrl+U。在已设格式的文字后面继续输入会沿用它的格式；在右栏改文字时，未改动部分的格式保留。对整个文本框设置同一项格式会覆盖局部设置，「清除全部格式」会一并清除。CLI：uns: [{ text, bold, italic, underline, strikethrough, color, fontSize, fontFamily }]，拼接后应等于 	ext。
+**段内混排**：双击文本框进入编辑，选中几个字后，「文字」工具栏的粗体、斜体、下划线、删除线、字体、字号和文字颜色只作用于选中的文字（状态栏提示「仅设置选中的文字」）；也可用 Ctrl+B / Ctrl+I / Ctrl+U。在已设格式的文字后面继续输入会沿用它的格式；在右栏改文字时，未改动部分的格式保留。对整个文本框设置同一项格式会覆盖局部设置，「清除全部格式」会一并清除。CLI： 光标所在段落可单独设置对齐方式（左/居中/右），CLI 为 `paragraphs: [{ align, lineHeight, spaceBefore, indent }]`，按行对应。编辑时选中文字再点「格式刷」，会复制这几个字的格式，之后在文本里选中其他文字即可刷上；对整个文本框用格式刷时，文字长度相同则连同混排一起复制。
+uns: [{ text, bold, italic, underline, strikethrough, color, fontSize, fontFamily }]，拼接后应等于 	ext。
 
 编辑效率工具：
 
 - **撤销／重做保留选区**：撤销或重做后回到改动所在页，并重新选中当时的对象。
-- **图片裁剪与调整**：「图片 → 裁剪」后拖动四边黄色手柄裁剪，Esc 或点画布空白处结束；可调亮度、对比度（0–200%），并套用黑白、怀旧、鲜艳、模糊滤镜。「重设图片」清除这些设置。CLI：`crop: { l, t, r, b }`（各边裁掉的百分比）、`brightness`、`contrast`、`filter`。
-- **渐变填充**：「形状 → 渐变填充」适用于形状和文本框，可选两种颜色和六个方向。CLI：`gradient: { from, to, angle }`。
+- **图片裁剪与调整**：「图片 → 裁剪」后拖动四边黄色手柄裁剪，Esc 或点画布空白处结束；可调亮度、对比度（0–200%），并套用黑白、怀旧、鲜艳、模糊滤镜。「重设图片」清除这些设置。CLI：`crop: { l, t, r, b }`（各边裁掉的百分比）、`brightness`、`contrast`、`filter`。 裁剪时在图片内拖动，可移动画面在裁剪框中的位置。
+- **渐变填充**：「形状 → 渐变填充」适用于形状和文本框，可选两种颜色和六个方向。CLI：`gradient: { from, to, angle }`。 方向中还有「径向（中心向外）」，CLI 为 `type: "radial"`。
 - **视图**：标尺、网格、吸附网格（三档间距）。从上方标尺向下拖出横向参考线，从左侧标尺拖出竖向参考线；拖动参考线可移动，拖出画布即删除。移动对象时会吸附到参考线。参考线随工程保存，但不会出现在放映中。
 - **查找替换**（Ctrl+F / Ctrl+H）：范围包括所有页的标题、条目、备注、表格和画布对象中的文字，支持区分大小写、逐个替换和全部替换。
-- **幻灯片浏览**（Ctrl+Shift+S）：以缩略图网格显示全部页面，可拖动排序；按住 Ctrl 或 Shift 多选后可一起拖动，双击或按 Enter 打开该页，Alt+方向键移动，Delete 删除。
-- **页眉页脚与章节**：「全局设置 → 页眉页脚与页码」可设页眉、页脚文字、自动页码（`n / 总页数`）、日期、页脚章节名，以及封面不显示。右栏「所属章节」从该页开始新章节，缩略图栏和浏览视图会按章节分组；「本页隐藏页眉页脚」可单独关闭某一页。CLI：`footer: { header, footer, pageNumber, date, showSection, skipFirst }`，页面字段 `section`、`hideFooter`。
+- **幻灯片浏览**（Ctrl+Shift+S）：以缩略图网格显示全部页面，可拖动排序；按住 Ctrl 或 Shift 多选后可一起拖动，双击或按 Enter 打开该页，Alt+方向键移动，Delete 删除。 3D 场景显示静态截图，视频显示封面或当前画面。
+- **页眉页脚与章节**：「全局设置 → 页眉页脚与页码」可设页眉、页脚文字、自动页码（`n / 总页数`）、日期、页脚章节名，以及封面不显示。右栏「所属章节」从该页开始新章节，缩略图栏和浏览视图会按章节分组；「本页隐藏页眉页脚」可单独关闭某一页。CLI：`footer: { header, footer, pageNumber, date, showSection, skipFirst }`，页面字段 `section`、`hideFooter`。 页码可选格式（`3 / 12`、`3`、`03`、`第 3 页`、`Page 3`）、位置（右下、底部居中、左下、右上、左上）、文字或圆角标签样式、字号和颜色；CLI 为 `footer.numberFormat`、`numberPosition`、`numberStyle`、`numberSize`、`numberColor`。
 
 「排列 → 翻转」可水平或垂直镜像图片、形状和 3D 对象，再点一次即可恢复。翻转可与旋转、透明度和动画叠加。文本框不翻转，以免文字变成镜像；多选时只翻转其中的非文本对象。CLI 对应 `objects[].flipX` / `flipY`（布尔值）。
 

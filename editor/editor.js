@@ -1193,7 +1193,15 @@
     foot.append(
       fieldRow('页眉文字', textInput(state.config.footer?.header, '留空不显示', v => { footer().header = v; saveFooter(); })),
       fieldRow('页脚文字', textInput(state.config.footer?.footer, '留空不显示', v => { footer().footer = v; saveFooter(); })),
-      check('显示页码', 'pageNumber'), check('显示今天日期', 'date'), check('页脚显示章节名', 'showSection'), check('封面页不显示', 'skipFirst'),
+      check('显示页码', 'pageNumber'),
+      fieldRow('页码格式', selectInput(state.config.footer?.numberFormat || 'total', ['total', 'plain', 'pad', 'cn', 'en'],
+        { total: '3 / 12', plain: '3', pad: '03', cn: '第 3 页', en: 'Page 3' }, v => { footer().numberFormat = v === 'total' ? '' : v; saveFooter(); })),
+      fieldRow('页码位置', selectInput(state.config.footer?.numberPosition || 'br', ['br', 'bc', 'bl', 'tr', 'tl'],
+        { br: '右下', bc: '底部居中', bl: '左下（与页脚文字同侧时请改位置）', tr: '右上', tl: '左上' }, v => { footer().numberPosition = v === 'br' ? '' : v; saveFooter(); })),
+      fieldRow('页码样式', selectInput(state.config.footer?.numberStyle || 'plain', ['plain', 'badge'], { plain: '文字', badge: '圆角标签' }, v => { footer().numberStyle = v === 'plain' ? '' : v; saveFooter(); })),
+      fieldRow('页码字号（设计像素，留空默认）', textInput(state.config.footer?.numberSize ?? '', '默认', v => { const n = Number(v); if (v.trim() && Number.isFinite(n)) footer().numberSize = Math.min(60, Math.max(8, n)); else delete footer().numberSize; saveFooter(); })),
+      fieldRow('页码颜色', textInput(state.config.footer?.numberColor, '跟随主题，如 #75e6ff', v => { footer().numberColor = v.trim(); saveFooter(); })),
+      check('显示今天日期', 'date'), check('页脚显示章节名', 'showSection'), check('封面页不显示', 'skipFirst'),
       el('p', 'canvas-help', '单页可在右栏勾选「本页隐藏页眉页脚」。章节在右栏「所属章节」设置。'),
     );
     g.append(foot);
@@ -1495,7 +1503,9 @@
       button.disabled = !text && !brushMode;
       button.setAttribute('aria-pressed', String(brushMode === button.dataset.brushMode));
     });
-    $('#ribbonTextBrushHint').textContent = brushMode === 'continuous' ? '可选多个目标 · Esc 结束'
+    const charBrush = canvasEditor.textBrushChars();
+    $('#ribbonTextBrushHint').textContent = charBrush ? '已复制文字格式：双击文本框后选中文字即可刷上 · Esc 结束'
+      : brushMode === 'continuous' ? '可选多个目标 · Esc 结束'
       : brushMode ? '选目标文本框 · Esc 取消' : '';
     for (const [id, key] of [['ribbonFontFamily', 'fontFamily'], ['ribbonTextBoxShadow', 'boxShadow'], ['ribbonTextBorderStyle', 'borderStyle']]) {
       const select = document.getElementById(id);
@@ -1566,10 +1576,14 @@
     $$('[data-text-align], [data-text-list], [data-text-vertical]').forEach(button => {
       button.disabled = quickStyle.disabled;
       const { textAlign, textList, textVertical } = button.dataset;
+      const paraAlign = canvasEditor.paragraphAlign();
       const pressed = textList ? textChoiceStates.listStyle[textList]
-        : textVertical ? textChoiceStates.verticalAlign[textVertical] : textChoiceStates.align[textAlign];
+        : textVertical ? textChoiceStates.verticalAlign[textVertical]
+        : paraAlign ? String(paraAlign === textAlign) : textChoiceStates.align[textAlign];
       button.setAttribute('aria-pressed', locked ? 'false' : pressed);
     });
+    // While editing, alignment applies to the current paragraph(s) only.
+    if (canvasEditor.editingText() && !part) $('#ribbonTextScope').textContent = '选中部分文字可单独设置格式；对齐只作用于光标所在段落';
     $$('[data-insert]').forEach(button => { button.disabled = !hasSlide; });
     $$('[data-arrange]').forEach(button => { button.disabled = locked || !count || !moves[button.dataset.arrange]; });
     $('#ribbonLayers').disabled = !hasSlide;
@@ -1651,7 +1665,7 @@
     if (grad.gradient) {
       $('#ribbonGradientFrom').value = grad.gradient.from;
       $('#ribbonGradientTo').value = grad.gradient.to;
-      $('#ribbonGradientAngle').value = String(grad.gradient.angle);
+      $('#ribbonGradientAngle').value = grad.gradient.type === 'radial' ? 'radial' : String(grad.gradient.angle);
     }
     const flippable = canvasEditor.selectedIndexList().some(i => slideObjects[i] && slideObjects[i].type !== 'text');
     $$('[data-flip]').forEach(button => { button.disabled = locked || !flippable; });
@@ -1809,7 +1823,8 @@
 
   /* ---- 渐变 ---- */
   function readGradient() {
-    return { from: $('#ribbonGradientFrom').value, to: $('#ribbonGradientTo').value, angle: Number($('#ribbonGradientAngle').value) };
+    const dir = $('#ribbonGradientAngle').value;
+    return { from: $('#ribbonGradientFrom').value, to: $('#ribbonGradientTo').value, angle: dir === 'radial' ? 0 : Number(dir), ...(dir === 'radial' ? { type: 'radial' } : {}) };
   }
   $('#ribbonGradient').addEventListener('click', () => {
     const { gradient } = canvasEditor.gradientState();
@@ -1868,7 +1883,47 @@
         const clone = source.cloneNode(true);
         clone.classList.add('is-active');
         clone.removeAttribute('id');
-        clone.querySelectorAll('video,audio,canvas,.canvas-grid,.canvas-guide,.canvas-ruler,.object-resize,.object-rotate,.selection-bounds,.crop-handle').forEach(n => n.remove());
+        // Live media can't be cloned: copy what's on screen, else show a labeled stand-in.
+        const liveCanvases = [...source.querySelectorAll('canvas')];
+        clone.querySelectorAll('canvas').forEach((canvas, k) => {
+          const live = liveCanvases[k];
+          const img = document.createElement('img');
+          img.className = canvas.className;
+          Object.assign(img.style, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
+          try { if (live?.width) img.src = live.toDataURL(); } catch (_) { /* unreadable canvas */ }
+          canvas.replaceWith(img);
+        });
+        for (const box of clone.querySelectorAll('.sk-object-scene3d')) {
+          if (box.querySelector('img[src]')) continue;
+          box.querySelectorAll('.sk-3d-fallback').forEach(n => { n.hidden = false; n.textContent = '◆ 3D 场景'; });
+          const obj = spec.objects?.[Number(box.dataset.object)];
+          if (obj) sceneSnapshot(obj).then(url => {
+            if (!url || !box.isConnected) return;
+            const img = document.createElement('img');
+            img.src = url;
+            Object.assign(img.style, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
+            box.querySelectorAll('.sk-3d-fallback').forEach(n => n.remove());
+            box.append(img);
+          });
+        }
+        const liveVideos = [...source.querySelectorAll('video')];
+        clone.querySelectorAll('video').forEach((video, k) => {
+          const still = document.createElement('div');
+          still.className = 'sorter-media';
+          const live = liveVideos[k];
+          if (video.poster) still.style.backgroundImage = `url("${video.poster}")`;
+          else if (live?.readyState >= 2) {
+            try {
+              const c = document.createElement('canvas');
+              c.width = live.videoWidth; c.height = live.videoHeight;
+              c.getContext('2d').drawImage(live, 0, 0);
+              still.style.backgroundImage = `url("${c.toDataURL('image/jpeg', .7)}")`;
+            } catch (_) { still.textContent = '▶ 视频'; }
+          } else still.textContent = '▶ 视频';
+          video.replaceWith(still);
+        });
+        clone.querySelectorAll('audio').forEach(a => { const s = document.createElement('div'); s.className = 'sorter-media sorter-audio'; s.textContent = '♪ 音频'; a.replaceWith(s); });
+        clone.querySelectorAll('.canvas-grid,.canvas-guide,.canvas-ruler,.object-resize,.object-rotate,.selection-bounds,.crop-handle,.line-end,.sk-3d-bar').forEach(n => n.remove());
         clone.querySelectorAll('.is-selected').forEach(n => n.classList.remove('is-selected'));
         clone.inert = true;
         shot.append(clone);
@@ -1909,6 +1964,31 @@
         shot.style.height = `${host.height * scale}px`;
       }
     });
+  }
+  /* One still frame of a 3D scene object, cached by its JSON. Scenes render one at a time
+     off-screen so the browser never holds many WebGL contexts at once. */
+  const snapshotCache = new Map();
+  let snapshotQueue = Promise.resolve();
+  function sceneSnapshot(obj) {
+    const key = JSON.stringify(obj);
+    if (snapshotCache.has(key)) return snapshotCache.get(key);
+    const job = snapshotQueue = snapshotQueue.then(() => new Promise(resolve => {
+      if (!window.SlideKitScene) { resolve(null); return; }
+      const holder = document.createElement('div');
+      Object.assign(holder.style, { position: 'fixed', left: '-2000px', top: '0', width: '480px', height: `${480 * (obj.h || 20) * 9 / ((obj.w || 30) * 16)}px` });
+      document.body.append(holder);
+      const api = window.SlideKitScene(holder, { ...obj, playbar: false }, { always: true, capture: true });
+      setTimeout(() => {
+        let url = null;
+        try { api?.render(); url = holder.querySelector('canvas')?.toDataURL('image/png') || null; } catch (_) { }
+        api?.unmount();
+        holder.remove();
+        resolve(url);
+      }, 400);
+    }));
+    snapshotCache.set(key, job);
+    if (snapshotCache.size > 40) snapshotCache.delete(snapshotCache.keys().next().value);
+    return job;
   }
   function moveSlides(indices, target) {
     indices = [...new Set(indices)].filter(i => state.config.slides[i]).sort((a, b) => a - b);

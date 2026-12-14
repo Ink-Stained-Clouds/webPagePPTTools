@@ -9,6 +9,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   const presetNames = { triangle: '三角形', diamond: '菱形', arrow: '箭头', star: '五角星', hexagon: '六边形' };
   let selectedSlide, selected = -1, gesture;
   let sceneOrbit = false;
+  let selectedNode = null; // { obj, i } — a node inside a diagram
   const sceneEditor = createSceneEditor({ host, changed: () => changed(), refresh: () => refresh(), setOrbit: on => { sceneOrbit = on; } });
   let selectedIndices = new Set();
   let textBrush;
@@ -101,9 +102,24 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const box = frame.querySelector(`.sk-object-scene3d[data-object="${selected}"]`);
       if (box && selectedIndices.size === 1) box.classList.add('sk-3d-editing'); else sceneOrbit = false;
     }
+    frame.querySelectorAll(':scope > .line-end').forEach(n => n.remove());
     if (isCropping()) return;
     const boxes = [...frame.querySelectorAll('.is-selected[data-object]')];
     if (!boxes.length || boxes.some(box => box.classList.contains('is-locked'))) return;
+    // A single line gets a handle on each end instead of the box handles.
+    const lineObj = boxes.length === 1 && selectedSlide.objects[selected]?.type === 'line' ? selectedSlide.objects[selected] : null;
+    if (lineObj) {
+      const g = SlideKit.lineGeometry(lineObj, objectRects(selectedSlide));
+      for (const [end, [x, y]] of [['start', g.a], ['end', g.b]]) {
+        const h = document.createElement('span');
+        h.className = 'line-end';
+        h.dataset.lineEnd = end;
+        h.title = '拖动端点；放到对象上即连接，按住 Alt 不连接';
+        Object.assign(h.style, { left: `${x}%`, top: `${y}%` });
+        frame.append(h);
+      }
+      return;
+    }
     const handle = document.createElement('span');
     handle.className = 'object-resize';
     handle.setAttribute('aria-hidden', 'true');
@@ -126,6 +142,17 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     placeRotateHandle(frame, anchor);
   }
   function changed() { refresh(); rebuildPanel(); }
+  // Same rectangles the runtime uses to attach connectors (master objects included).
+  function objectRects(slide) {
+    const rects = new Map();
+    const master = slide.type === 'canvas' ? (masterOf?.(slide)?.objects || []) : [];
+    for (const o of [...master, ...(slide.objects || [])]) {
+      if (!o || typeof o.id !== 'string' || o.type === 'line' || o.hidden === true) continue;
+      const w = clamp(o.w ?? 30, 1, 100), h = clamp(o.h ?? 20, 1, 100);
+      rects.set(o.id, { x: clamp(o.x ?? 10, 0, 100 - w), y: clamp(o.y ?? 10, 0, 100 - h), w, h });
+    }
+    return rects;
+  }
   function paintAids(frame) {
     frame.querySelectorAll(':scope > .canvas-grid, :scope > .canvas-guide, :scope > .canvas-ruler').forEach(n => n.remove());
     if (frame.classList.contains('sk-template-objects')) return;
@@ -245,6 +272,20 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       SlideKit.styleRun(span, run, obj, decorated);
       input.append(span);
     }
+    previewParagraphs(input);
+  }
+  // Paragraph formats can't live inside a plain-text editor, so the editor shows them by
+  // positioning: each line's alignment is previewed with a CSS highlight-free trick — we set
+  // text-align on the editor to the paragraph under the caret.
+  function previewParagraphs(input) {
+    if (!textEdit || textEdit.input !== input) return;
+    const paras = textEdit.paragraphs ?? textEdit.obj.paragraphs;
+    const r = textEdit.range;
+    if (!paras || !r) { input.style.textAlign = ''; input.style.lineHeight = ''; return; }
+    const text = editorText(input);
+    const line = text.slice(0, r.start).split('\n').length - 1;
+    input.style.textAlign = paras[line]?.align || '';
+    input.style.lineHeight = paras[line]?.lineHeight ? String(paras[line].lineHeight) : '';
   }
   // Read the editor back into runs: each text node takes the style of its run span.
   function readEditorRuns(input) {
@@ -299,17 +340,28 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     sel.addRange(range);
   }
   function finishTextEdit(commit = true) {
+    if (gridEdit && !gridEdit.finishing) { gridEdit.finishing = true; finishGridEdit(commit); }
     if (!textEdit) return;
-    const { input, box, slide, index, obj, original } = textEdit;
+    const { input, box, slide, index, obj, original, paragraphs } = textEdit;
     textEdit = null;
     const runs = readEditorRuns(input);
+    // Paragraph formats: drop empty entries; trailing paragraphs beyond the text are discarded.
+    let parasChanged = false;
+    if (commit && paragraphs && slide.objects[index] === obj) {
+      const count = runs.map(r => r.text).join('').split('\n').length;
+      const list = paragraphs.slice(0, count).map(p => Object.keys(p).length ? p : null);
+      while (list.length && !list[list.length - 1]) list.pop();
+      const next = list.length ? list.map(p => p || {}) : undefined;
+      parasChanged = JSON.stringify(next ?? null) !== JSON.stringify(obj.paragraphs ?? null);
+      if (next) obj.paragraphs = next; else delete obj.paragraphs;
+    }
     input.remove();
     box.classList.remove('is-editing-text');
     const value = runs.map(r => r.text).join('');
     const styled = runs.some(r => SlideKit.runKeys.some(k => r[k] != null));
     const nextRuns = styled ? runs : undefined;
     const before = original;
-    if (commit && slide.objects[index] === obj && (value !== (obj.text ?? '') || !sameRuns(nextRuns ?? null, before ?? null))) {
+    if (commit && slide.objects[index] === obj && (parasChanged || value !== (obj.text ?? '') || !sameRuns(nextRuns ?? null, before ?? null))) {
       obj.text = value;
       if (nextRuns) obj.runs = nextRuns; else delete obj.runs;
       SlideKit.renderObjectText(box, obj);
@@ -325,7 +377,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const slide = selection();
     const index = Number(box.dataset.object);
     const obj = slide?.objects?.[index];
-    if (textBrush || obj?.type !== 'text' || lockedIndices(slide).has(index) || box.classList.contains('sk-entrance-pending') || textEdit?.box === box) return;
+    if ((textBrush && !textBrush.chars) || obj?.type !== 'text' || lockedIndices(slide).has(index) || box.classList.contains('sk-entrance-pending') || textEdit?.box === box) return;
     finishTextEdit();
     choose(slide, index);
     const input = document.createElement('div');
@@ -345,7 +397,16 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       if (event.relatedTarget?.closest?.('#ribbonText, .ribbon-tabs')) return;
       setTimeout(() => { if (textEdit?.input === input && !document.activeElement?.closest?.('#ribbonText, .ribbon-tabs') && document.activeElement !== input) finishTextEdit(); });
     });
-    const remember = () => { if (textEdit?.input === input) { const r = editorSelection(input); if (r) { textEdit.range = r; rebuildRibbon?.(); } } };
+    const remember = event => {
+      if (textEdit?.input !== input) return;
+      const r = editorSelection(input);
+      if (!r) return;
+      textEdit.range = r;
+      previewParagraphs(input);
+      // With a character brush loaded, selecting text paints it.
+      if (event?.type === 'mouseup' && textBrush?.chars && r.start !== r.end && applyCharBrush()) return;
+      rebuildRibbon?.();
+    };
     input.addEventListener('keyup', remember);
     input.addEventListener('mouseup', remember);
     input.addEventListener('input', remember);
@@ -401,6 +462,27 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     rebuildRibbon?.();
     return true;
   }
+  /* Paragraph formatting while editing: the lines the caret/selection touches get their own
+     alignment or line height. The change is committed to obj.paragraphs right away and the
+     editor's own text-align previews the first touched line. */
+  function formatParagraphs(key, value) {
+    if (!textEdit?.range || !['align', 'lineHeight'].includes(key)) return false;
+    const { input, obj, range } = textEdit;
+    const text = editorText(input);
+    const lineOf = pos => text.slice(0, pos).split('\n').length - 1;
+    const first = lineOf(range.start);
+    const last = lineOf(range.end > range.start && text[range.end - 1] === '\n' ? range.end - 1 : range.end);
+    const count = text.split('\n').length;
+    const paras = Array.from({ length: count }, (_, i) => ({ ...(textEdit.paragraphs?.[i] ?? obj.paragraphs?.[i] ?? {}) }));
+    const boxValue = key === 'align' ? (obj.align || 'left') : obj.lineHeight;
+    for (let i = first; i <= last; i++) { if (value === '' || value == null || value === boxValue) delete paras[i][key]; else paras[i][key] = value; }
+    textEdit.paragraphs = paras;
+    previewParagraphs(input);
+    input.focus({ preventScroll: true });
+    restoreEditorSelection(input, range);
+    rebuildRibbon?.();
+    return true;
+  }
   /* What the ribbon should show for the selected characters. */
   function selectionFormat() {
     if (!textEdit?.range || textEdit.range.start === textEdit.range.end) return null;
@@ -439,6 +521,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   });
   host.addEventListener('click', event => {
     if (!textBrush || !event.target.closest('.sk-slide.is-active .sk-canvas')) return;
+    // A character brush paints inside text being edited; let those clicks through.
+    if (textBrush.chars && event.target.closest('.canvas-inline-text')) return;
     event.preventDefault();
     event.stopPropagation();
     const box = event.target.closest('.sk-slide.is-active .sk-object-text[data-object]');
@@ -476,6 +560,104 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const box = host.querySelector(`.is-active .sk-object-text[data-object="${selected}"]`);
     if (box) { event.preventDefault(); startTextEdit(box); }
   });
+  /* ---- In-place grid editing for tables and chart data ----
+     Both are edited as a grid of cells: a table edits its rows; a chart edits a sheet whose
+     first row is [ '', ...labels ] and each further row is [ seriesName, ...values ]. */
+  let gridEdit = null;
+  function chartSheet(obj) {
+    const labels = obj.labels || [];
+    return [['', ...labels], ...(obj.series || []).map(s => [s.name || '', ...labels.map((_, i) => String(s.values?.[i] ?? ''))])];
+  }
+  function sheetToChart(obj, rows) {
+    const [head = [''], ...rest] = rows;
+    obj.labels = head.slice(1).map(v => v.trim());
+    obj.series = rest.slice(0, 5).map(r => ({ name: r[0].trim(), values: obj.labels.map((_, i) => { const n = Number(r[i + 1]); return Number.isFinite(n) ? n : 0; }) }));
+  }
+  function startGridEdit(box) {
+    const slide = selection();
+    const index = Number(box.dataset.object);
+    const obj = slide?.objects?.[index];
+    if (!obj || !['table', 'chart'].includes(obj.type) || lockedIndices(slide).has(index) || gridEdit?.box === box) return;
+    finishTextEdit();
+    finishGridEdit();
+    choose(slide, index);
+    const rows = obj.type === 'table' ? (obj.rows || []).map(r => r.map(String)) : chartSheet(obj);
+    if (!rows.length) rows.push(['']);
+    const panel = document.createElement('div');
+    panel.className = `grid-editor grid-editor-${obj.type}`;
+    panel.setAttribute('role', 'group');
+    panel.setAttribute('aria-label', obj.type === 'table' ? '表格编辑' : '图表数据编辑');
+    const table = document.createElement('table');
+    const tools = document.createElement('div');
+    tools.className = 'grid-tools';
+    const render = focus => {
+      table.replaceChildren();
+      const width = Math.max(...rows.map(r => r.length));
+      rows.forEach((row, r) => {
+        const tr = document.createElement('tr');
+        for (let c = 0; c < width; c++) {
+          const td = document.createElement('td');
+          const input = document.createElement('input');
+          input.value = row[c] ?? '';
+          input.dataset.r = r; input.dataset.c = c;
+          input.setAttribute('aria-label', obj.type === 'chart'
+            ? (r === 0 ? (c === 0 ? '左上角（不使用）' : `分类 ${c}`) : c === 0 ? `系列 ${r} 名称` : `系列 ${r} · 分类 ${c} 数值`)
+            : `第 ${r + 1} 行第 ${c + 1} 列`);
+          if (obj.type === 'chart' && r === 0 && c === 0) input.disabled = true;
+          if (obj.type === 'chart' && r > 0 && c > 0) input.inputMode = 'decimal';
+          input.addEventListener('input', () => { rows[r][c] = input.value; });
+          td.append(input);
+          tr.append(td);
+        }
+        table.append(tr);
+      });
+      if (focus) table.querySelector(`input[data-r="${focus[0]}"][data-c="${focus[1]}"]`)?.focus();
+    };
+    const btn = (label, run) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', run); tools.append(b); return b; };
+    const current = () => { const a = document.activeElement; return a?.dataset?.r != null ? [Number(a.dataset.r), Number(a.dataset.c)] : [rows.length - 1, 0]; };
+    btn(obj.type === 'chart' ? '＋系列' : '＋行', () => { const [r] = current(); rows.splice(r + 1, 0, Array(rows[0].length).fill('')); render([r + 1, 0]); });
+    // Charts append categories at the end (the first column holds series names).
+    btn(obj.type === 'chart' ? '＋分类' : '＋列', () => { const [, cur] = current(); const c = obj.type === 'chart' ? rows[0].length - 1 : cur; rows.forEach(row => row.splice(c + 1, 0, '')); render([0, c + 1]); });
+    btn(obj.type === 'chart' ? '删系列' : '删行', () => { const [r] = current(); if (rows.length > (obj.type === 'chart' ? 2 : 1) && !(obj.type === 'chart' && r === 0)) { rows.splice(r, 1); render([Math.max(0, r - 1), 0]); } });
+    btn(obj.type === 'chart' ? '删分类' : '删列', () => { const [, c] = current(); if (rows[0].length > (obj.type === 'chart' ? 2 : 1) && !(obj.type === 'chart' && c === 0)) { rows.forEach(row => row.splice(c, 1)); render([0, Math.max(0, c - 1)]); } });
+    btn('完成', () => finishGridEdit(true)).className = 'grid-done';
+    panel.addEventListener('keydown', event => {
+      if (event.isComposing || event.keyCode === 229) return;
+      const t = event.target;
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finishGridEdit(false); return; }
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); finishGridEdit(true); return; }
+      if (t.dataset?.r == null) return;
+      const r = Number(t.dataset.r), c = Number(t.dataset.c);
+      if (event.key === 'Enter') { event.preventDefault(); if (r + 1 >= rows.length) rows.push(Array(rows[0].length).fill('')); render([r + 1, c]); }
+      event.stopPropagation();
+    });
+    panel.addEventListener('pointerdown', e => e.stopPropagation());
+    panel.addEventListener('focusout', () => setTimeout(() => { if (gridEdit?.panel === panel && !panel.contains(document.activeElement)) finishGridEdit(true); }));
+    panel.append(table, tools);
+    box.classList.add('is-editing-grid');
+    host.querySelector('.is-active .sk-canvas')?.append(panel);
+    // Sit over the object, inside the canvas.
+    const r = coordinates(box);
+    Object.assign(panel.style, { left: `${r.x}%`, top: `${r.y}%`, minWidth: `${r.w}%` });
+    gridEdit = { panel, box, slide, index, obj, rows };
+    render([obj.type === 'chart' ? 1 : 0, 0]);
+  }
+  function finishGridEdit(commit = true) {
+    if (!gridEdit) return;
+    const { panel, box, slide, index, obj, rows } = gridEdit;
+    gridEdit = null;
+    panel.remove();
+    box.classList.remove('is-editing-grid');
+    if (!commit || slide.objects[index] !== obj) return;
+    const before = JSON.stringify(obj.type === 'table' ? obj.rows : [obj.labels, obj.series]);
+    if (obj.type === 'table') obj.rows = rows.map(r => r.map(v => v.trim()));
+    else sheetToChart(obj, rows);
+    if (JSON.stringify(obj.type === 'table' ? obj.rows : [obj.labels, obj.series]) !== before) changed();
+  }
+  host.addEventListener('dblclick', event => {
+    const grid = event.target.closest('.is-active .sk-object-table[data-object], .is-active .sk-object-chart[data-object]');
+    if (grid) { startGridEdit(grid); return; }
+  });
   host.addEventListener('dblclick', event => {
     if (event.target.closest('.canvas-inline-text,.object-resize')) return;
     const box = event.target.closest('.is-active .sk-object-text[data-object]');
@@ -502,6 +684,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       slideNode.setPointerCapture(event.pointerId);
       return;
     }
+    if (event.target.closest('.grid-editor')) return;
     if (event.button !== 0 || gesture || textBrush || event.target.closest('.canvas-inline-text')) return;
     const slideNode = event.target.closest('.sk-slide.is-active');
     const frame = event.target.closest('.sk-canvas') || (slideNode === event.target ? slideNode.querySelector('.sk-template-objects') : null);
@@ -521,6 +704,32 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       frame.setPointerCapture(event.pointerId);
       return;
     }
+    // A node inside an already-selected diagram drags on its own.
+    const dgNode = event.target.closest('.sk-object-diagram.is-selected[data-object] .sk-dg-node');
+    if (dgNode && selectedIndices.size === 1 && !lockedIndices(slide).has(selected)) {
+      event.preventDefault();
+      host.tabIndex = -1;
+      host.focus({ preventScroll: true });
+      const diagram = dgNode.closest('.sk-object');
+      const obj = slide.objects[Number(diagram.dataset.object)];
+      const i = Number(dgNode.dataset.node);
+      const r = diagram.getBoundingClientRect();
+      gesture = { id: event.pointerId, dgNode: { node: dgNode, obj, i, rect: r, start: obj.nodeOffsets?.[i] || [0, 0] }, slide, x: event.clientX, y: event.clientY, capture: frame };
+      selectedNode = { obj, i };
+      diagram.querySelectorAll('.is-node-selected').forEach(n => n.classList.remove('is-node-selected'));
+      dgNode.classList.add('is-node-selected');
+      frame.setPointerCapture(event.pointerId);
+      return;
+    }
+    const lineEnd = event.target.closest('.line-end');
+    if (lineEnd) {
+      event.preventDefault();
+      host.tabIndex = -1;
+      host.focus({ preventScroll: true });
+      gesture = { id: event.pointerId, lineEnd: { end: lineEnd.dataset.lineEnd, node: lineEnd, obj: slide.objects[selected] }, frame, bounds, slide, capture: frame };
+      frame.setPointerCapture(event.pointerId);
+      return;
+    }
     const cropHandle = event.target.closest('.crop-handle');
     if (cropHandle && isCropping()) {
       event.preventDefault();
@@ -528,6 +737,16 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const node = cropHandle.closest('[data-object]');
       gesture = { id: event.pointerId, crop: { edge: cropHandle.dataset.cropEdge, obj, node, img: node.querySelector('img'),
         initial: { ...coordinates(node) }, start: SlideKit.cropValues(obj.crop) }, frame, bounds, slide, x: event.clientX, y: event.clientY, capture: frame };
+      frame.setPointerCapture(event.pointerId);
+      return;
+    }
+    // Dragging inside the image while cropping moves the picture within the crop window.
+    const cropBody = isCropping() && event.target.closest('.is-cropping');
+    if (cropBody) {
+      event.preventDefault();
+      const obj = cropping.obj;
+      gesture = { id: event.pointerId, cropPan: { obj, node: cropBody, img: cropBody.querySelector('img'), start: SlideKit.cropValues(obj.crop), rect: cropBody.getBoundingClientRect() },
+        slide, x: event.clientX, y: event.clientY, capture: frame };
       frame.setPointerCapture(event.pointerId);
       return;
     }
@@ -601,6 +820,41 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   host.addEventListener('pointermove', event => {
     const g = gesture;
     if (!g || event.pointerId !== g.id) return;
+    if (g.cropPan) {
+      const c = g.cropPan, s = c.start;
+      const vw = 100 - s.l - s.r, vh = 100 - s.t - s.b;
+      // Screen movement → percent of the full image (the visible window is vw% of it).
+      const dx = -(event.clientX - g.x) / c.rect.width * vw, dy = -(event.clientY - g.y) / c.rect.height * vh;
+      const mx = clamp(dx, -s.l, s.r), my = clamp(dy, -s.t, s.b);
+      c.next = { l: s.l + mx, r: s.r - mx, t: s.t + my, b: s.b - my };
+      if (c.img) SlideKit.applyImageCrop(c.img, c.next);
+      return;
+    }
+    if (g.dgNode) {
+      const d = g.dgNode;
+      if (!d.moved && Math.hypot(event.clientX - g.x, event.clientY - g.y) < 3) return;
+      d.moved = true;
+      const r1 = v => Math.round(v * 10) / 10;
+      d.next = [r1(clamp(d.start[0] + (event.clientX - g.x) * 100 / d.rect.width, -100, 100)), r1(clamp(d.start[1] + (event.clientY - g.y) * 100 / d.rect.height, -100, 100))];
+      d.node.style.translate = `${d.next[0]}cqw ${d.next[1]}cqh`;
+      return;
+    }
+    if (g.lineEnd) {
+      const L = g.lineEnd;
+      const x = clamp((event.clientX - g.bounds.left) * 100 / g.bounds.width, 0, 100);
+      const y = clamp((event.clientY - g.bounds.top) * 100 / g.bounds.height, 0, 100);
+      // Find an object under the pointer to connect to (never the line itself).
+      L.target = null;
+      g.frame.querySelectorAll('.line-target').forEach(n => n.classList.remove('line-target'));
+      if (!event.altKey) {
+        const hit = document.elementsFromPoint(event.clientX, event.clientY)
+          .map(n => n.closest?.('.sk-object[data-object]')).find(n => n && n.dataset.object !== String(selected) && !n.classList.contains('sk-object-line'));
+        if (hit) { L.target = Number(hit.dataset.object); hit.classList.add('line-target'); }
+      }
+      L.point = [Math.round(x * 100) / 100, Math.round(y * 100) / 100];
+      Object.assign(L.node.style, { left: `${x}%`, top: `${y}%` });
+      return;
+    }
     if (g.part) {
       const { node, start, rect } = g.part;
       const dx = (event.clientX - g.x) * 100 / rect.width, dy = (event.clientY - g.y) * 100 / rect.height;
@@ -761,6 +1015,48 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const g = gesture;
     if (!g || g.id !== event.pointerId) return;
     gesture = null;
+    if (g.cropPan) {
+      const { obj, next, img, start } = g.cropPan;
+      if (event.type !== 'pointerup' || !next) { if (img) SlideKit.applyImageCrop(img, start); return; }
+      const round = v => Math.round(v * 100) / 100;
+      const crop = Object.fromEntries(Object.entries(next).map(([k, v]) => [k, round(v)]).filter(([, v]) => v > 0));
+      if (Object.keys(crop).length) obj.crop = crop; else delete obj.crop;
+      changed();
+      return;
+    }
+    if (g.dgNode) {
+      const { obj, i, next, moved } = g.dgNode;
+      if (!moved) { rebuildPanel(); return; }
+      if (event.type !== 'pointerup' || g.slide !== activeSlide()) { refresh(); return; }
+      obj.nodeOffsets = Array.isArray(obj.nodeOffsets) ? obj.nodeOffsets : [];
+      obj.nodeOffsets[i] = next;
+      for (let k = 0; k < obj.nodeOffsets.length; k++) if (obj.nodeOffsets[k] == null) obj.nodeOffsets[k] = null;
+      changed();
+      return;
+    }
+    if (g.lineEnd) {
+      g.frame.querySelectorAll('.line-target').forEach(n => n.classList.remove('line-target'));
+      const { end, obj, point, target } = g.lineEnd;
+      if (event.type !== 'pointerup' || !point || g.slide !== activeSlide()) { mark(); return; }
+      const link = end === 'start' ? 'fromId' : 'toId';
+      if (target != null) {
+        obj[link] = objectId(g.slide, g.slide.objects[target]);
+        delete obj[end];
+      } else {
+        delete obj[link];
+        obj[end] = point;
+      }
+      // Freeze the other end where it is now, so moving one end never moves the other.
+      const other = end === 'start' ? 'end' : 'start', otherLink = end === 'start' ? 'toId' : 'fromId';
+      if (!obj[otherLink] && !obj[other]) {
+        const geo = SlideKit.lineGeometry({ ...obj, [end]: undefined, [link]: undefined }, objectRects(g.slide));
+        obj[other] = (end === 'start' ? geo.b : geo.a).map(v => Math.round(v * 100) / 100);
+      }
+      const geo = SlideKit.lineGeometry(obj, objectRects(g.slide));
+      Object.assign(obj, { x: geo.x, y: geo.y, w: geo.w, h: geo.h });
+      changed();
+      return;
+    }
     if (g.part) {
       const { node, key, start, next, moved } = g.part;
       if (!moved) { rebuildPanel(); return; }
@@ -831,7 +1127,11 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       }
       return;
     }
-    for (const { obj, draft } of g.entries) {
+    for (const { obj, draft, initial } of g.entries) {
+      // Lines with explicit endpoints carry them along when the line is moved.
+      if (obj.type === 'line' && !g.resize) for (const end of ['start', 'end']) {
+        if (Array.isArray(obj[end])) obj[end] = [clamp(obj[end][0] + draft.x - initial.x, 0, 100), clamp(obj[end][1] + draft.y - initial.y, 0, 100)].map(v => Math.round(v * 100) / 100);
+      }
       for (const key of ['x', 'y', 'w', 'h']) obj[key] = Math.round(draft[key] * 1000) / 1000;
     }
     changed();
@@ -1001,21 +1301,73 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   function toggleTextBrush(mode) {
     if (textBrush?.mode === mode) clearTextBrush();
     else if (textBrush) textBrush.mode = mode;
-    else {
+    else if (textEdit?.range && textEdit.range.start !== textEdit.range.end) {
+      // Character brush: copy the formatting of the selected characters (as they look, box format included).
+      const { input, obj, range } = textEdit;
+      const first = SlideKit.sliceRuns(readEditorRuns(input), range.start, range.end)[0] || {};
+      const effective = k => first[k] ?? (k === 'bold' ? !!obj.bold : ['color', 'fontSize', 'fontFamily'].includes(k) ? obj[k] : obj[k] === true);
+      const chars = Object.fromEntries(SlideKit.runKeys.map(k => [k, effective(k)]).filter(([, v]) => v != null && v !== ''));
+      textBrush = { mode, chars };
+      host.classList.add('is-format-brushing');
+    } else {
       const obj = selectedText();
       if (!obj || gesture) return;
       finishTextEdit();
       const format = Object.fromEntries(textFormatKeys.filter(key => Object.hasOwn(obj, key)).map(key => [key, obj[key]]));
-      textBrush = { mode, format };
+      // Carry the box's mixed formatting too, so a brushed box looks like the source.
+      textBrush = { mode, format, runs: obj.runs ? structuredClone(obj.runs) : null };
       host.classList.add('is-format-brushing');
     }
     rebuildPanel();
   }
+  /* Character brush into text being edited: apply to the current selection. */
+  function applyCharBrush() {
+    if (!textBrush?.chars || !textEdit?.range || textEdit.range.start === textEdit.range.end) return false;
+    const { input, obj, range } = textEdit;
+    const runs = readEditorRuns(input);
+    const text = runs.map(r => r.text).join('');
+    const boxValue = k => k === 'bold' ? !!obj.bold : ['color', 'fontSize', 'fontFamily'].includes(k) ? obj[k] : obj[k] === true;
+    const restyle = run => {
+      const out = { text: run.text };
+      for (const k of SlideKit.runKeys) {
+        const want = textBrush.chars[k] ?? (['bold', 'italic', 'underline', 'strikethrough'].includes(k) ? false : undefined);
+        if (want !== undefined && want !== boxValue(k)) out[k] = want;
+      }
+      return out;
+    };
+    const updated = SlideKit.mergeRuns([...SlideKit.sliceRuns(runs, 0, range.start), ...SlideKit.sliceRuns(runs, range.start, range.end).map(restyle), ...SlideKit.sliceRuns(runs, range.end, text.length)]);
+    renderEditorRuns(input, updated, obj);
+    restoreEditorSelection(input, range);
+    if (textBrush.mode === 'single') clearTextBrush();
+    rebuildRibbon?.();
+    return true;
+  }
   function applyTextBrush(slide, index) {
     const obj = slide.objects?.[index];
     if (!textBrush || obj?.type !== 'text' || lockedIndices(slide).has(index)) return;
-    const { mode, format } = textBrush;
-    const modified = replaceTextFormat(obj, textFormatKeys, format);
+    const { mode, format, chars, runs } = textBrush;
+    let modified;
+    if (chars) {
+      // Character brush on a whole box: every character gets that formatting.
+      const box = { ...obj };
+      for (const k of SlideKit.runKeys) {
+        const v = chars[k];
+        if (v === undefined || v === false || v === '') delete obj[k]; else obj[k] = v;
+      }
+      modified = JSON.stringify(box) !== JSON.stringify(obj) || !!obj.runs;
+      delete obj.runs;
+    } else {
+      modified = replaceTextFormat(obj, textFormatKeys, format);
+      // Mixed formatting follows only when the text is the same length (e.g. brushing between copies);
+      // otherwise positions wouldn't line up, so the target becomes uniform.
+      const fits = runs && runs.map(r => r.text).join('').length === String(obj.text ?? '').length;
+      if (fits) {
+        let pos = 0;
+        const textNow = String(obj.text ?? '');
+        obj.runs = runs.map(r => { const t = textNow.slice(pos, pos + r.text.length); pos += r.text.length; return { ...r, text: t }; });
+        modified = true;
+      } else if (obj.runs) { delete obj.runs; modified = true; }
+    }
     if (mode === 'single') clearTextBrush();
     choose(slide, index);
     if (modified) changed(); else rebuildPanel();
@@ -1041,7 +1393,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   function clearTextFormatting() {
     const texts = editableTextBatch();
     let cleared = false;
-    for (const obj of texts) if (obj.runs) { delete obj.runs; cleared = true; }
+    for (const obj of texts) { if (obj.runs) { delete obj.runs; cleared = true; } if (obj.paragraphs) { delete obj.paragraphs; cleared = true; } }
     applyTextFormatBatch(textFormatKeys, {});
     if (cleared) changed();
   }
@@ -1078,6 +1430,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     for (const obj of targets) {
       if (!value || (key === 'verticalAlign' && value === 'top')) delete obj[key];
       else obj[key] = value;
+      dropRunKey(obj, key);
     }
     changed();
   }
@@ -1099,12 +1452,17 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   }
   // Setting a format on the whole box overrides the same format on parts of it.
   function dropRunKey(obj, key) {
+    if ((key === 'align' || key === 'lineHeight') && Array.isArray(obj.paragraphs)) {
+      obj.paragraphs = obj.paragraphs.map(p => { const q = { ...(p || {}) }; delete q[key]; return q; });
+      if (obj.paragraphs.every(p => !Object.keys(p).length)) delete obj.paragraphs;
+    }
     if (!Array.isArray(obj.runs) || !['bold', 'italic', 'underline', 'strikethrough', 'color', 'fontSize', 'fontFamily'].includes(key)) return;
     const runs = SlideKit.mergeRuns(SlideKit.textRuns(obj).map(r => { const out = { ...r }; delete out[key]; return out; }));
     if (runs.some(r => SlideKit.runKeys.some(k => r[k] != null))) obj.runs = runs; else delete obj.runs;
   }
   function formatText(key, value) {
     if (formatSelection(key, value)) return;
+    if (formatParagraphs(key, value)) return;
     if (textToggles.includes(key)) return toggleTextFormat(key);
     if (Object.hasOwn(textChoices, key)) return applyTextChoice(key, value);
     if (Object.hasOwn(textFields, key)) return applyTextField(key, value);
@@ -1224,7 +1582,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const targets = gradientTargets();
     if (!targets.length) return;
     const valid = gradient && ['from', 'to'].every(k => /^#[0-9a-f]{6}$/i.test(gradient[k])) && Number.isFinite(gradient.angle);
-    for (const obj of targets) { if (valid) obj.gradient = { from: gradient.from, to: gradient.to, angle: gradient.angle }; else delete obj.gradient; }
+    for (const obj of targets) { if (valid) obj.gradient = { from: gradient.from, to: gradient.to, angle: gradient.angle, ...(gradient.type === 'radial' ? { type: 'radial' } : {}) }; else delete obj.gradient; }
     changed();
   }
   function resetImageAdjustments() {
@@ -1744,6 +2102,21 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       section.append(el('p', 'canvas-help', obj.layout === 'hierarchy' ? '每行一个节点，行首每两个空格缩进一级。' : '每行一个步骤。'));
       section.append(fieldRow('图示内容', textArea(obj.text, '', v => { obj.text = v; refresh(); }, 6)));
       section.append(fieldRow('节点填充色', textInput(obj.fill, '跟随主题', v => { obj.fill = v; refresh(); })));
+      section.append(el('p', 'canvas-help', '选中图示后，可直接拖动其中的单个节点。'));
+      const k = selectedNode?.obj === obj ? selectedNode.i : -1;
+      if (k >= 0) {
+        const color = el('input', 'sk-input');
+        Object.assign(color, { type: 'color', value: /^#[0-9a-f]{6}$/i.test(obj.nodeColors?.[k] || '') ? obj.nodeColors[k] : '#1b3a4f' });
+        color.addEventListener('change', () => { (obj.nodeColors ||= [])[k] = color.value; changed(); });
+        section.append(fieldRow(`节点 ${k + 1} 颜色`, color));
+        const ops = el('div', 'canvas-buttons');
+        ops.append(
+          button(`节点 ${k + 1} 复位位置`, () => { if (obj.nodeOffsets) { obj.nodeOffsets[k] = null; if (obj.nodeOffsets.every(v => !v)) delete obj.nodeOffsets; } changed(); }),
+          button(`节点 ${k + 1} 恢复颜色`, () => { if (obj.nodeColors) { obj.nodeColors[k] = null; if (obj.nodeColors.every(v => !v)) delete obj.nodeColors; } changed(); }),
+        );
+        section.append(ops);
+      }
+      if (obj.nodeOffsets) section.append(button('复位全部节点位置', () => { delete obj.nodeOffsets; changed(); }));
       section.append(numberField('字号', obj, 'fontSize', 24, 8, 80, fieldRow, el));
     } else if (obj.type === 'media') {
       section.append(fieldRow('类型', selectInput(obj.kind || 'video', Object.keys(mediaNames), mediaNames, v => { obj.kind = v; changed(); })));
@@ -2021,8 +2394,14 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     selected = valid.includes(saved?.primary) ? saved.primary : (valid.at(-1) ?? -1);
     cropping = null;
   }
-  return { selectedPart: () => selectedPart, resetParts, selectPart, selectionFormat, setRibbonRefresh: fn => { rebuildRibbon = fn; }, editingText: () => !!textEdit, mark, panel, removeSelection, getSelection, restoreSelection, toggleCrop, isCropping, resetImageAdjustments, gradientState, setGradient, setView, viewState, nudge, finishTextEdit, lockedIndices,
-    toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, applyTextStyle, clearTextFormatting,
+  function paragraphAlign() {
+    if (!textEdit?.range) return null;
+    const paras = textEdit.paragraphs ?? textEdit.obj.paragraphs;
+    const line = editorText(textEdit.input).slice(0, textEdit.range.start).split('\n').length - 1;
+    return paras?.[line]?.align || textEdit.obj.align || 'left';
+  }
+  return { paragraphAlign, finishGridEdit, selectedPart: () => selectedPart, resetParts, selectPart, selectionFormat, setRibbonRefresh: fn => { rebuildRibbon = fn; }, editingText: () => !!textEdit, mark, panel, removeSelection, getSelection, restoreSelection, toggleCrop, isCropping, resetImageAdjustments, gradientState, setGradient, setView, viewState, nudge, finishTextEdit, lockedIndices,
+    toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, textBrushChars: () => !!textBrush?.chars, applyTextStyle, clearTextFormatting,
     insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, flipSelection, matchSize, shapeState, setShapeField, imageState, setImageField, previewOpacity, setOpacity, selectionOpacity, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
 };

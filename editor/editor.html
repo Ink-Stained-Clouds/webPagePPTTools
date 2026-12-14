@@ -185,6 +185,7 @@
               <option value="45">左下到右上</option>
               <option value="0">从下到上</option>
               <option value="270">从右到左</option>
+              <option value="radial">径向（中心向外）</option>
             </select>
           </div>
           <span id="ribbonShapeHint" class="ribbon-status">请选中未锁定的形状</span>
@@ -216,7 +217,7 @@
             <input type="color" class="sk-input ribbon-text-color" id="ribbonImageStrokeColor" aria-label="图片边框颜色">
           </div>
           <div class="ribbon-group" role="group" aria-label="裁剪与调整">
-            <button class="ed-btn ribbon-format" type="button" id="ribbonImageCrop" aria-pressed="false" title="拖动图片四边的手柄裁剪；Esc 或点击画布空白处结束">裁剪</button>
+            <button class="ed-btn ribbon-format" type="button" id="ribbonImageCrop" aria-pressed="false" title="拖动四边的手柄裁剪，在图片内拖动可移动画面位置；Esc 或点击画布空白处结束">裁剪</button>
             <label class="ribbon-check" title="亮度（0–200%）">亮度<input type="number" class="sk-input ribbon-font-size" id="ribbonImageBrightness" aria-label="图片亮度" min="0" max="200" step="5"></label>
             <label class="ribbon-check" title="对比度（0–200%）">对比度<input type="number" class="sk-input ribbon-font-size" id="ribbonImageContrast" aria-label="图片对比度" min="0" max="200" step="5"></label>
             <select class="sk-input ribbon-align" id="ribbonImageFilter" aria-label="图片滤镜">

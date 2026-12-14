@@ -516,6 +516,14 @@
     const lIns = int(attr(bodyPr, 'lIns'), 91440);
     box.padding = Math.min(80, Math.max(0, round(px(lIns / 12700), 1)));
     if (!box.padding) delete box.padding;
+    // Paragraphs aligned differently from the first one keep their own alignment.
+    const alignOf = p => {
+      const v = attr(kid(p, 'pPr'), 'algn') || pChain.slice(1).map(n => attr(n, 'algn')).find(Boolean);
+      return v === 'ctr' ? 'center' : v === 'r' ? 'right' : v === 'just' ? 'justify' : 'left';
+    };
+    const boxAlign = box.align || 'left';
+    const paraFormats = paragraphs.map(p => alignOf(p) !== boxAlign ? { align: alignOf(p) } : {});
+    if (paraFormats.some(p => p.align)) box.paragraphs = paraFormats;
     // Mixed formatting: each run keeps what differs from the box's main format.
     const out = [];
     paragraphs.forEach((p, pi) => {

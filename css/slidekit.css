@@ -1419,6 +1419,11 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-footer-left { left: clamp(16px, 3vw, 40px); }
 .sk-footer-date { left: 50%; translate: -50% 0; }
 .sk-footer-num { right: clamp(16px, 3vw, 40px); font-variant-numeric: tabular-nums; }
+.sk-footer-num[data-pos="bc"] { right: auto; left: 50%; translate: -50% 0; }
+.sk-footer-num[data-pos="bl"] { right: auto; left: clamp(16px, 3vw, 40px); }
+.sk-footer-num[data-pos="tr"], .sk-footer-num[data-pos="tl"] { bottom: auto; top: clamp(10px, 2.2vh, 22px); }
+.sk-footer-num[data-pos="tl"] { right: auto; left: clamp(16px, 3vw, 40px); }
+.sk-footer-badge { padding: .2em .7em; border-radius: 999px; background: color-mix(in srgb, var(--sk-cyan) 22%, transparent); color: var(--sk-fg); }
 
 /* Lines draw past their box so arrowheads and thick strokes are never clipped. */
 .sk-object-line { overflow: visible; pointer-events: none; }
@@ -1435,6 +1440,8 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-object-media video, .sk-object-media audio { display: block; width: 100%; height: 100%; background: #000; }
 .sk-object-media audio { background: transparent; }
 .sk-object-link { cursor: pointer; }
+.sk-text-paras { display: block; }
+.sk-text-paras > .sk-para { display: block; }
 /* Template parts measure their drag offsets against the slide. */
 .sk-slide:not(.sk-canvas-slide) { container-type: size; }
 .sk-embedded [data-part] { cursor: move; }
@@ -1447,6 +1454,9 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-embedded [data-scene-mode].sk-scene-off { opacity: .45; pointer-events: auto; }
 .sk-object-link[aria-pressed="true"] { outline: 2px solid var(--sk-cyan); outline-offset: -2px; }
 .sk-object-link:not(.sk-object-line):hover { outline: 2px solid var(--sk-cyan); outline-offset: 2px; }
+.sk-object-diagram { container-type: size; }
+.sk-embedded .sk-object.is-selected .sk-dg-node { cursor: move; }
+.sk-dg-node.is-node-selected { outline: 2px dashed var(--sk-cyan); outline-offset: 3px; }
 .sk-diagram { --sk-dg-fill: color-mix(in srgb, var(--sk-cyan) 22%, transparent); width: 100%; height: 100%; color: var(--sk-fg); }
 .sk-dg-node { padding: .4em .8em; border: 2px solid var(--sk-cyan); border-radius: .5em; background: var(--sk-dg-fill); text-align: center; overflow-wrap: anywhere; }
 .sk-diagram-process { display: flex; align-items: center; gap: .4em; }

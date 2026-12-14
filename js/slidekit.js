@@ -42,7 +42,7 @@
   function gradientOf(obj) {
     const g = obj?.gradient;
     if (!g || typeof g.from !== 'string' || typeof g.to !== 'string' || !g.from.trim() || !g.to.trim()) return null;
-    return { from: g.from, to: g.to, angle: Number.isFinite(g.angle) ? ((g.angle % 360) + 360) % 360 : 180 };
+    return { from: g.from, to: g.to, angle: Number.isFinite(g.angle) ? ((g.angle % 360) + 360) % 360 : 180, radial: g.type === 'radial' };
   }
   /* crop: {l,t,r,b} percent trimmed from each source edge; the rest of the image fills the box. */
   function cropValues(crop) {
@@ -65,7 +65,7 @@
     Object.assign(img.style, { position: 'absolute', objectFit: 'fill', maxWidth: 'none',
       width: `${10000 / vw}%`, height: `${10000 / vh}%`, left: `${-l * 100 / vw}%`, top: `${-t * 100 / vh}%` });
   }
-  const cssGradient = g => `linear-gradient(${g.angle}deg, ${g.from}, ${g.to})`;
+  const cssGradient = g => g.radial ? `radial-gradient(circle at center, ${g.from}, ${g.to})` : `linear-gradient(${g.angle}deg, ${g.from}, ${g.to})`;
   function presetShape(obj) {
     const svg = document.createElementNS(svgNS, 'svg');
     svg.setAttribute('class', 'sk-object-shape sk-shape-svg');
@@ -77,9 +77,9 @@
     const grad = gradientOf(obj);
     if (grad) {
       const id = `sk-grad-${++svgSeq}`;
-      const def = document.createElementNS(svgNS, 'linearGradient');
+      const def = document.createElementNS(svgNS, grad.radial ? 'radialGradient' : 'linearGradient');
       def.id = id;
-      def.setAttribute('gradientTransform', `rotate(${grad.angle - 90} .5 .5)`);
+      if (!grad.radial) def.setAttribute('gradientTransform', `rotate(${grad.angle - 90} .5 .5)`);
       for (const [offset, color] of [[0, grad.from], [1, grad.to]]) {
         const stop = document.createElementNS(svgNS, 'stop');
         stop.setAttribute('offset', offset);
@@ -130,6 +130,10 @@
     const dir = obj.direction;
     let a = dir === 'h' ? [x, y + h / 2] : dir === 'v' ? [x + w / 2, y] : dir === 'up' ? [x, y + h] : [x, y];
     let b = dir === 'h' ? [x + w, y + h / 2] : dir === 'v' ? [x + w / 2, y + h] : dir === 'up' ? [x + w, y] : [x + w, y + h];
+    // Explicit endpoints (set by dragging a line end) win over the box + direction.
+    const pt = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) ? [clamp(v[0], 0, 100), clamp(v[1], 0, 100)] : null;
+    if (pt(obj.start)) a = pt(obj.start);
+    if (pt(obj.end)) b = pt(obj.end);
     const from = obj.fromId && rects.get(obj.fromId), to = obj.toId && rects.get(obj.toId);
     const center = r => [r.x + r.w / 2, r.y + r.h / 2];
     const edge = (r, toward) => {
@@ -273,7 +277,18 @@
     const layout = ['process', 'cycle', 'hierarchy'].includes(obj.layout) ? obj.layout : 'process';
     const root = el('div', `sk-diagram sk-diagram-${layout}`);
     const lines = String(obj.text ?? '').split(/\r\n?|\n/).filter(line => line.trim());
-    const node = label => el('div', 'sk-dg-node', label.trim());
+    // Nodes can be moved one by one (nodeOffsets, % of the diagram box) and recolored (nodeColors).
+    let seq = 0;
+    const node = label => {
+      const i = seq++;
+      const n = el('div', 'sk-dg-node', label.trim());
+      n.dataset.node = i;
+      const off = obj.nodeOffsets?.[i];
+      if (Array.isArray(off) && off.length === 2 && off.every(Number.isFinite)) n.style.translate = `${clamp(off[0], -100, 100)}cqw ${clamp(off[1], -100, 100)}cqh`;
+      const c = obj.nodeColors?.[i];
+      if (typeof c === 'string' && c) n.style.setProperty('--sk-dg-fill', c);
+      return n;
+    };
     if (layout === 'process') {
       lines.forEach((line, i) => {
         if (i) root.append(el('span', 'sk-dg-arrow', '➜'));
@@ -425,12 +440,35 @@
         parent.append(span);
       }
     };
+    const paras = Array.isArray(obj.paragraphs) && obj.paragraphs.some(p => p && typeof p === 'object') ? obj.paragraphs : null;
     if (!['bullet', 'number'].includes(obj.listStyle)) {
       const wrap = el('span', 'sk-text-runs');
-      fill(wrap, runs);
+      if (!paras) fill(wrap, runs);
+      else {
+        // Per-paragraph alignment and spacing: each line becomes its own block.
+        wrap.classList.add('sk-text-paras');
+        splitLines(runs).forEach((line, i) => {
+          const p = el('span', 'sk-para');
+          fill(p, line);
+          if (!line.length) p.append('​');
+          styleParagraph(p, paras[i]);
+          wrap.append(p);
+        });
+      }
       box.prepend(wrap);
       return;
     }
+    const list = el(obj.listStyle === 'bullet' ? 'ul' : 'ol', 'sk-text-list');
+    splitLines(runs).forEach((line, i) => {
+      if (!line.map(r => r.text).join('').trim()) return;
+      const li = el('li');
+      fill(li, line);
+      if (paras) styleParagraph(li, paras[i]);
+      list.append(li);
+    });
+    box.prepend(list);
+  }
+  function splitLines(runs) {
     const lines = [[]];
     for (const run of runs) {
       run.text.split(/\r\n?|\n/).forEach((part, i) => {
@@ -438,14 +476,16 @@
         if (part) lines[lines.length - 1].push({ ...run, text: part });
       });
     }
-    const list = el(obj.listStyle === 'bullet' ? 'ul' : 'ol', 'sk-text-list');
-    for (const line of lines) {
-      if (!line.map(r => r.text).join('').trim()) continue;
-      const li = el('li');
-      fill(li, line);
-      list.append(li);
-    }
-    box.prepend(list);
+    return lines;
+  }
+  /* Paragraph format: { align, lineHeight, spaceBefore (design px), indent (design px) }. */
+  const PARA_KEYS = ['align', 'lineHeight', 'spaceBefore', 'indent'];
+  function styleParagraph(node, p) {
+    if (!p || typeof p !== 'object') return;
+    if (['left', 'center', 'right', 'justify'].includes(p.align)) node.style.textAlign = p.align;
+    if (Number.isFinite(p.lineHeight)) node.style.lineHeight = String(clamp(p.lineHeight, 1, 3));
+    if (Number.isFinite(p.spaceBefore) && p.spaceBefore > 0) node.style.marginTop = `${clamp(p.spaceBefore, 0, 200) / 10}cqw`;
+    if (Number.isFinite(p.indent) && p.indent > 0) node.style.textIndent = `${clamp(p.indent, 0, 200) / 10}cqw`;
   }
 
   function el(tag, className, text) {
@@ -1383,12 +1423,20 @@
         if (s.config.hideFooter === true || (f.skipFirst === true && i === 0)) return;
         const left = [f.footer, f.showSection === true ? section : ''].filter(v => typeof v === 'string' && v.trim()).join(' · ');
         const date = f.date === true ? new Date().toLocaleDateString('zh-CN') : typeof f.date === 'string' ? f.date : '';
-        const num = f.pageNumber === true ? `${i + 1} / ${slides.length}` : '';
+        // Page number format: "n / total" (default), "n", "第 n 页", "Page n", or "01".
+        const formats = { total: `${i + 1} / ${slides.length}`, plain: String(i + 1), cn: `第 ${i + 1} 页`, en: `Page ${i + 1}`, pad: pad2(i + 1) };
+        const num = f.pageNumber === true ? formats[f.numberFormat] || formats.total : '';
         if (!f.header && !left && !date && !num) return;
         const band = el('div', 'sk-footer');
         band.setAttribute('aria-hidden', 'true');
         if (f.header) band.append(el('span', 'sk-footer-header', f.header));
-        band.append(el('span', 'sk-footer-left', left), el('span', 'sk-footer-date', date), el('span', 'sk-footer-num', num));
+        const numNode = el('span', 'sk-footer-num', num);
+        // Position: br (default) | bc | bl | tr | tl.
+        if (['bc', 'bl', 'tr', 'tl'].includes(f.numberPosition)) numNode.dataset.pos = f.numberPosition;
+        if (Number.isFinite(f.numberSize)) numNode.style.fontSize = `${clamp(f.numberSize, 8, 60) / 10}cqw`;
+        if (typeof f.numberColor === 'string' && f.numberColor) numNode.style.color = f.numberColor;
+        if (f.numberStyle === 'badge') numNode.classList.add('sk-footer-badge');
+        band.append(el('span', 'sk-footer-left', left), el('span', 'sk-footer-date', date), numNode);
         s.element.append(band);
       });
     }
@@ -1541,7 +1589,8 @@
         if (node.dataset.sceneBind) {
           // Text bound to the scene shows the chapter name (or its number) in place of {scene}.
           const text = node.dataset.sceneBind.replace(/\{scene\}/g, name).replace(/\{n\}/g, chapter + 1);
-          for (const child of [...node.childNodes]) if (child.nodeType === 3) child.remove();
+          // The bound text replaces the box's authored text (plain text or its runs wrapper).
+          for (const child of [...node.childNodes]) if (child.nodeType === 3 || child.classList?.contains('sk-text-runs') || child.classList?.contains('sk-text-list')) child.remove();
           node.prepend(document.createTextNode(text));
         }
         if (node.dataset.sceneChapters) {
@@ -1552,7 +1601,7 @@
         if (/:(toggle|play|pause)$/.test(node.dataset.link || '')) node.setAttribute('aria-pressed', String(playing));
         if (/:toggle$/.test(node.dataset.link || '') && node.dataset.sceneToggleLabels) {
           const [onLabel, offLabel] = node.dataset.sceneToggleLabels.split('|');
-          for (const child of [...node.childNodes]) if (child.nodeType === 3) child.remove();
+          for (const child of [...node.childNodes]) if (child.nodeType === 3 || child.classList?.contains('sk-text-runs') || child.classList?.contains('sk-text-list')) child.remove();
           node.prepend(document.createTextNode(playing ? onLabel : offLabel));
         }
       }
@@ -1865,5 +1914,5 @@
     return deck;
   }
 
-  global.SlideKit = { create, render, layouts, renderObjectText, textRuns, mergeRuns, sliceRuns, styleRun, runKeys: RUN_KEYS, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, version: '1.1.0' };
+  global.SlideKit = { create, render, layouts, renderObjectText, lineGeometry, styleParagraph, paraKeys: ['align', 'lineHeight', 'spaceBefore', 'indent'], textRuns, mergeRuns, sliceRuns, styleRun, runKeys: RUN_KEYS, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, version: '1.1.0' };
 })(window);

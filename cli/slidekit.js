@@ -31,7 +31,7 @@ const LAYOUTS = {
   gallery: '图片/视频：{items:[{src,cap,type,poster}]}',
   table: '数据表：{columns:[..], rows:[[..],..]}',
   thankyou: '谢幕：{cn,en,tagline}',
-  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"shape"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶；layerName 为可选的编辑器图层名称。text: text/fontSize/fontFamily/lineHeight/letterSpacing（-8 至 40 设计像素）/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/cornerRadius（0–80 设计像素）/boxShadow（soft|strong）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/strikethrough/listStyle（bullet|number）/runs（段内混排：[{text,bold,italic,underline,strikethrough,color,fontSize,fontFamily}]，拼接等于 text）；image: src/alt/fit（contain|cover|fill）/focus（cover 时保留的部分：center|top|bottom|left|right）/cornerRadius/strokeStyle/strokeWidth/strokeColor；shape: preset（triangle|diamond|arrow|star|hexagon），其余同 rect/ellipse；rect/ellipse: fill（CSS 色值或 none）/strokeStyle（solid|dashed|dotted）/strokeWidth（1–40 设计像素）/strokeColor/cornerRadius（仅 rect，0–80）/boxShadow（soft|strong）；line: direction（h|v|down|up）/lineShape（elbow）/arrowStart/arrowEnd/strokeStyle/strokeWidth/strokeColor/fromId/toId（连接到带 id 的对象，随对象移动）；table: rows（二维数组，首行为表头）/header（false 取消表头）/fontSize；chart: chartType（bar|line）/labels/series:[{name,values}]（≤5）/title；diagram: layout（process|hierarchy|cycle）/text（每行一项，hierarchy 用两空格缩进）/fill；media: kind（video|audio）/src/loop/controls；image 另有 crop:{l,t,r,b}（各边裁掉的百分比）/brightness/contrast（0–200）/filter（grayscale|sepia|blur|saturate）；rect/ellipse/shape/text 可设 gradient:{from,to,angle}；任意对象 link: next|prev|first|last|slide:N|URL（放映时点击执行）',
+  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"shape"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶；layerName 为可选的编辑器图层名称。text: text/fontSize/fontFamily/lineHeight/letterSpacing（-8 至 40 设计像素）/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/cornerRadius（0–80 设计像素）/boxShadow（soft|strong）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/strikethrough/listStyle（bullet|number）/paragraphs（按行的段落格式：[{align,lineHeight,spaceBefore,indent}]）/runs（段内混排：[{text,bold,italic,underline,strikethrough,color,fontSize,fontFamily}]，拼接等于 text）；image: src/alt/fit（contain|cover|fill）/focus（cover 时保留的部分：center|top|bottom|left|right）/cornerRadius/strokeStyle/strokeWidth/strokeColor；shape: preset（triangle|diamond|arrow|star|hexagon），其余同 rect/ellipse；rect/ellipse: fill（CSS 色值或 none）/strokeStyle（solid|dashed|dotted）/strokeWidth（1–40 设计像素）/strokeColor/cornerRadius（仅 rect，0–80）/boxShadow（soft|strong）；line: direction（h|v|down|up）/lineShape（elbow）/arrowStart/arrowEnd/strokeStyle/strokeWidth/strokeColor/fromId/toId（连接到带 id 的对象，随对象移动）；table: rows（二维数组，首行为表头）/header（false 取消表头）/fontSize；chart: chartType（bar|line）/labels/series:[{name,values}]（≤5）/title；diagram: layout（process|hierarchy|cycle）/text（每行一项，hierarchy 用两空格缩进）/fill；media: kind（video|audio）/src/loop/controls；image 另有 crop:{l,t,r,b}（各边裁掉的百分比）/brightness/contrast（0–200）/filter（grayscale|sepia|blur|saturate）；rect/ellipse/shape/text 可设 gradient:{from,to,angle}；任意对象 link: next|prev|first|last|slide:N|URL（放映时点击执行）',
   custom: '自定义 HTML：{html:"<div>..</div>"}',
 };
 
@@ -105,6 +105,10 @@ function validateConfig(config) {
       for (const key of ['header', 'footer']) if (f[key] != null && typeof f[key] !== 'string') err(`footer.${key}`, '应为字符串');
       for (const key of ['pageNumber', 'showSection', 'skipFirst']) if (f[key] != null && typeof f[key] !== 'boolean') err(`footer.${key}`, '应为布尔值');
       if (f.date != null && typeof f.date !== 'boolean' && typeof f.date !== 'string') err('footer.date', '应为布尔值或字符串');
+      if (f.numberFormat != null && !['total', 'plain', 'pad', 'cn', 'en'].includes(f.numberFormat)) err('footer.numberFormat', '应为 total、plain、pad、cn 或 en');
+      if (f.numberPosition != null && !['br', 'bc', 'bl', 'tr', 'tl'].includes(f.numberPosition)) err('footer.numberPosition', '应为 br、bc、bl、tr 或 tl');
+      if (f.numberStyle != null && !['plain', 'badge'].includes(f.numberStyle)) err('footer.numberStyle', '应为 plain 或 badge');
+      if (f.numberSize != null && (!Number.isFinite(f.numberSize) || f.numberSize < 8 || f.numberSize > 60)) err('footer.numberSize', '应为 8–60 之间的数值');
     }
   }
   if (config.guides != null && (typeof config.guides !== 'object' || ['x', 'y'].some(a => config.guides[a] != null && (!Array.isArray(config.guides[a]) || config.guides[a].some(v => !Number.isFinite(v)))))) {
@@ -140,6 +144,7 @@ function validateConfig(config) {
         if (obj.lineShape != null && obj.lineShape !== 'elbow') err(`${loc}.lineShape`, '应为 elbow 或省略');
         for (const key of ['arrowStart', 'arrowEnd']) if (obj[key] != null && typeof obj[key] !== 'boolean') err(`${loc}.${key}`, '应为布尔值');
         for (const key of ['fromId', 'toId']) if (obj[key] != null && typeof obj[key] !== 'string') err(`${loc}.${key}`, '应为对象 ID 字符串');
+        for (const key of ['start', 'end']) if (obj[key] != null && !(Array.isArray(obj[key]) && obj[key].length === 2 && obj[key].every(Number.isFinite))) err(`${loc}.${key}`, '应为 [x%, y%]');
       }
       if (obj.gradient != null) {
         const g = obj.gradient;
@@ -157,6 +162,8 @@ function validateConfig(config) {
         if (obj.series != null && (!Array.isArray(obj.series) || obj.series.some(s => !s || !Array.isArray(s.values)))) err(`${loc}.series`, '应为 [{name, values:[数值]}] 数组');
         else if (obj.series?.length > 5) warn(`${loc}.series`, '最多显示 5 个系列');
       }
+      if (obj.type === 'diagram' && obj.nodeOffsets != null && (!Array.isArray(obj.nodeOffsets) || obj.nodeOffsets.some(v => v != null && !(Array.isArray(v) && v.length === 2 && v.every(Number.isFinite))))) err(`${loc}.nodeOffsets`, '应为 [[横向%, 纵向%] 或 null, …]');
+      if (obj.type === 'diagram' && obj.nodeColors != null && (!Array.isArray(obj.nodeColors) || obj.nodeColors.some(v => v != null && typeof v !== 'string'))) err(`${loc}.nodeColors`, '应为颜色字符串数组');
       if (obj.type === 'diagram' && obj.layout != null && !['process', 'hierarchy', 'cycle'].includes(obj.layout)) err(`${loc}.layout`, '应为 process、hierarchy 或 cycle');
       if (obj.type === 'media') {
         if (obj.kind != null && !['video', 'audio'].includes(obj.kind)) err(`${loc}.kind`, '应为 video 或 audio');
@@ -213,6 +220,7 @@ function validateConfig(config) {
         if (obj.borderColor != null && (typeof obj.borderColor !== 'string' || !obj.borderColor.trim())) err(`${loc}.borderColor`, '应为非空的 CSS 颜色字符串');
         if (obj.cornerRadius != null && (!Number.isFinite(obj.cornerRadius) || obj.cornerRadius < 0 || obj.cornerRadius > 80)) err(`${loc}.cornerRadius`, '应为 0–80 之间的数值');
         if (obj.boxShadow != null && !['soft', 'strong'].includes(obj.boxShadow)) err(`${loc}.boxShadow`, '应为 soft 或 strong');
+        if (obj.paragraphs != null && (!Array.isArray(obj.paragraphs) || obj.paragraphs.some(p => p != null && (typeof p !== 'object' || (p.align != null && !['left', 'center', 'right', 'justify'].includes(p.align)) || (p.lineHeight != null && !(Number.isFinite(p.lineHeight) && p.lineHeight >= 1 && p.lineHeight <= 3)))))) err(`${loc}.paragraphs`, '应为 [{align: left|center|right|justify, lineHeight: 1–3, spaceBefore, indent}]，按行对应');
         if (obj.runs != null) {
           if (!Array.isArray(obj.runs) || obj.runs.some(r => !r || typeof r.text !== 'string')) err(`${loc}.runs`, '应为 [{text, bold?, italic?, underline?, strikethrough?, color?, fontSize?, fontFamily?}]');
           else if (obj.runs.map(r => r.text).join('') !== String(obj.text ?? '')) warn(`${loc}.runs`, 'runs 拼接后与 text 不一致，将按 text 对齐');
