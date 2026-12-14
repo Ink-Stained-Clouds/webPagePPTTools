@@ -1582,6 +1582,16 @@
         : paraAlign ? String(paraAlign === textAlign) : textChoiceStates.align[textAlign];
       button.setAttribute('aria-pressed', locked ? 'false' : pressed);
     });
+    // Paragraph controls follow the caret's paragraph while editing.
+    const para = canvasEditor.paragraphState();
+    for (const [id, key] of [['ribbonParaSpace', 'spaceBefore'], ['ribbonParaIndent', 'indent']]) {
+      const input = document.getElementById(id);
+      input.disabled = !para;
+      if (document.activeElement !== input) input.value = para?.[key] ?? '';
+    }
+    $('#ribbonParaFill').disabled = $('#ribbonParaFillClear').disabled = !para;
+    if (para?.fill) $('#ribbonParaFill').value = para.fill;
+    if (para?.lineHeight && document.activeElement !== $('#ribbonLineHeight')) { $('#ribbonLineHeight').disabled = false; $('#ribbonLineHeight').value = para.lineHeight; }
     // While editing, alignment applies to the current paragraph(s) only.
     if (canvasEditor.editingText() && !part) $('#ribbonTextScope').textContent = '选中部分文字可单独设置格式；对齐只作用于光标所在段落';
     $$('[data-insert]').forEach(button => { button.disabled = !hasSlide; });
@@ -1798,6 +1808,13 @@
   $('#ribbonTextBorderStyle').addEventListener('change', e => canvasEditor.formatText('borderStyle', e.currentTarget.value));
   $('#ribbonResetTextBorderColor').addEventListener('click', () => canvasEditor.formatText('borderColor', ''));
   $('#ribbonTextBoxShadow').addEventListener('change', e => canvasEditor.formatText('boxShadow', e.currentTarget.value));
+  for (const [id, key] of [['ribbonParaSpace', 'spaceBefore'], ['ribbonParaIndent', 'indent']]) {
+    const input = document.getElementById(id);
+    input.addEventListener('change', () => { if (input.validity.valid) canvasEditor.formatText(key, input.value === '' ? '' : input.valueAsNumber); });
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); canvasEditor.formatText(key, input.value === '' ? '' : input.valueAsNumber); } });
+  }
+  $('#ribbonParaFill').addEventListener('change', e => canvasEditor.formatText('paraFill', e.currentTarget.value));
+  $('#ribbonParaFillClear').addEventListener('click', () => canvasEditor.formatText('paraFill', ''));
   $('#ribbonTimeline').addEventListener('click', () => $('#btnTimeline').click());
   $('#ribbonAnimationSettings').addEventListener('click', () => revealPanel('properties', $('.canvas-tools .animation-fields', panelEl)));
   $('#ribbonReplay').addEventListener('click', () => { if (timeline.hidden) $('#btnTimeline').click(); deck.replay(); });

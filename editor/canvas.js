@@ -262,30 +262,106 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
      each run's style while pasted HTML and browser shortcuts can't inject markup. */
   let textEdit;
   const sameRuns = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  function renderEditorRuns(input, runs, obj) {
+  /* The editor shows every paragraph as its own block (one .ed-line per line), so each line's
+     alignment, spacing and shading are visible while typing. A line keeps its trailing "\n"
+     as text, so reading the editor back is unchanged; an empty last line holds a filler <br>. */
+  const editParas = () => textEdit ? (textEdit.paragraphs ?? textEdit.obj.paragraphs ?? null) : null;
+  function renderEditorRuns(input, runs, obj, paras = editParas()) {
     input.replaceChildren();
     const decorated = runs.some(r => r.underline != null || r.strikethrough != null);
+    const lines = [[]];
     for (const run of runs) {
-      const span = document.createElement('span');
-      span.textContent = run.text;
-      span.dataset.run = JSON.stringify(Object.fromEntries(SlideKit.runKeys.filter(k => run[k] != null).map(k => [k, run[k]])));
-      SlideKit.styleRun(span, run, obj, decorated);
-      input.append(span);
+      const parts = run.text.split('\n');
+      parts.forEach((part, i) => {
+        if (part) lines[lines.length - 1].push({ ...run, text: part });
+        if (i < parts.length - 1) { lines[lines.length - 1].push({ ...run, text: '\n' }); lines.push([]); }
+      });
     }
-    previewParagraphs(input);
+    lines.forEach((line, i) => {
+      const block = document.createElement('span');
+      block.className = 'ed-line';
+      SlideKit.styleParagraph(block, paras?.[i]);
+      for (const run of line) {
+        const span = document.createElement('span');
+        span.textContent = run.text;
+        span.dataset.run = JSON.stringify(Object.fromEntries(SlideKit.runKeys.filter(k => run[k] != null).map(k => [k, run[k]])));
+        SlideKit.styleRun(span, run, obj, decorated);
+        block.append(span);
+      }
+      if (!line.length) { const br = document.createElement('br'); br.dataset.filler = '1'; block.append(br); }
+      input.append(block);
+    });
   }
-  // Paragraph formats can't live inside a plain-text editor, so the editor shows them by
-  // positioning: each line's alignment is previewed with a CSS highlight-free trick — we set
-  // text-align on the editor to the paragraph under the caret.
-  function previewParagraphs(input) {
-    if (!textEdit || textEdit.input !== input) return;
-    const paras = textEdit.paragraphs ?? textEdit.obj.paragraphs;
-    const r = textEdit.range;
-    if (!paras || !r) { input.style.textAlign = ''; input.style.lineHeight = ''; return; }
-    const text = editorText(input);
-    const line = text.slice(0, r.start).split('\n').length - 1;
-    input.style.textAlign = paras[line]?.align || '';
-    input.style.lineHeight = paras[line]?.lineHeight ? String(paras[line].lineHeight) : '';
+  /* Keep paragraph formats on the right lines when lines are added or removed: unchanged lines
+     at the start and end keep theirs, and new/merged lines take the format of the line they came from. */
+  function realignParagraphs(oldLines, newLines, paras) {
+    let p = 0;
+    while (p < oldLines.length && p < newLines.length && oldLines[p] === newLines[p]) p++;
+    let s = 0;
+    while (s < oldLines.length - p && s < newLines.length - p && oldLines[oldLines.length - 1 - s] === newLines[newLines.length - 1 - s]) s++;
+    const source = paras[p] ?? paras[p - 1] ?? {};
+    return [...paras.slice(0, p).map(x => ({ ...(x || {}) })),
+      ...Array.from({ length: newLines.length - p - s }, () => ({ ...(source || {}) })),
+      ...paras.slice(oldLines.length - s, oldLines.length).map(x => ({ ...(x || {}) }))];
+  }
+  /* Insert typed text through the run model when the caret sits at the start of an empty line,
+     where the browser would otherwise type into the neighbouring newline. */
+  function insertAtCaret(text) {
+    const { input, obj } = textEdit;
+    const range = editorSelection(input);
+    if (!range) return false;
+    const runs = readEditorRuns(input);
+    const all = runs.map(r => r.text).join('');
+    const before = SlideKit.sliceRuns(runs, 0, range.start);
+    const style = { ...(before[before.length - 1]?.text === '\n' ? (SlideKit.sliceRuns(runs, range.end, all.length)[0] || before[before.length - 1]) : before[before.length - 1] || {}), text };
+    if (style.text === '\n') style.text = text;
+    const updated = SlideKit.mergeRuns([...before, style, ...SlideKit.sliceRuns(runs, range.end, all.length)]);
+    textEdit.lineTexts = updated.map(r => r.text).join('').split('\n');
+    renderEditorRuns(input, updated, obj);
+    const at = range.start + text.length;
+    restoreEditorSelection(input, { start: at, end: at });
+    textEdit.range = { start: at, end: at };
+    return true;
+  }
+  function splitParagraph() {
+    const { input, obj } = textEdit;
+    const range = editorSelection(input) || textEdit.range;
+    if (!range) return;
+    const runs = readEditorRuns(input);
+    const text = runs.map(r => r.text).join('');
+    const line = text.slice(0, range.start).split('\n').length - 1;
+    // New characters on the new line keep the style of the text before the caret.
+    const before = SlideKit.sliceRuns(runs, 0, range.start);
+    const style = { ...(before[before.length - 1] || {}), text: '\n' };
+    const updated = SlideKit.mergeRuns([...before, style, ...SlideKit.sliceRuns(runs, range.end, text.length)]);
+    const paras = editParas();
+    if (paras) {
+      const next = paras.map(p => ({ ...(p || {}) }));
+      const removed = text.slice(range.start, range.end).split('\n').length - 1;
+      next.splice(line + 1, removed, { ...(next[line] || {}) });
+      textEdit.paragraphs = next;
+    }
+    textEdit.lineTexts = updated.map(r => r.text).join('').split('\n');
+    renderEditorRuns(input, updated, obj);
+    restoreEditorSelection(input, { start: range.start + 1, end: range.start + 1 });
+    textEdit.range = { start: range.start + 1, end: range.start + 1 };
+    rebuildRibbon?.();
+  }
+  /* After typing changes the number of lines, rebuild the blocks so every line is its own paragraph. */
+  function relayoutLines() {
+    if (!textEdit) return;
+    const { input, obj } = textEdit;
+    const runs = readEditorRuns(input);
+    const lines = runs.map(r => r.text).join('').split('\n');
+    const old = textEdit.lineTexts;
+    textEdit.lineTexts = lines;
+    const blocks = input.querySelectorAll(':scope > .ed-line').length;
+    if (old && lines.length === old.length && blocks === lines.length) return;
+    const paras = editParas();
+    if (paras && old) textEdit.paragraphs = realignParagraphs(old, lines, paras);
+    const range = editorSelection(input);
+    renderEditorRuns(input, runs, obj);
+    if (range) restoreEditorSelection(input, range);
   }
   // Read the editor back into runs: each text node takes the style of its run span.
   function readEditorRuns(input) {
@@ -293,10 +369,12 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const walk = (node, style) => {
       for (const child of node.childNodes) {
         if (child.nodeType === 3) runs.push({ ...style, text: child.data });
-        else if (child.nodeName === 'BR') runs.push({ ...style, text: '\n' });
+        else if (child.nodeName === 'BR') { if (!child.dataset?.filler) runs.push({ ...style, text: '\n' }); }
         else if (child.nodeType === 1) {
           const own = child.dataset?.run ? { ...style, ...JSON.parse(child.dataset.run) } : style;
-          if (/^(DIV|P)$/.test(child.nodeName) && runs.length && !runs[runs.length - 1].text.endsWith('\n')) runs.push({ ...style, text: '\n' });
+          // Block children (browser-made lines, or our .ed-line blocks) start a new line.
+          const block = /^(DIV|P)$/.test(child.nodeName) || child.classList?.contains('ed-line');
+          if (block && runs.length && !runs[runs.length - 1].text.endsWith('\n')) runs.push({ ...style, text: '\n' });
           walk(child, own);
         }
       }
@@ -322,15 +400,37 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     return { start: Math.min(a, f), end: Math.max(a, f) };
   }
   function restoreEditorSelection(input, { start, end }) {
+    // Locate by line and column: a line's block holds its text and trailing "\n".
+    const blocks = [...input.querySelectorAll(':scope > .ed-line')];
+    const text = editorText(input);
     const find = target => {
-      let pos = 0;
-      const walker = document.createTreeWalker(input, NodeFilter.SHOW_TEXT);
+      if (!blocks.length) {
+        let pos = 0, last = null, node;
+        const walker = document.createTreeWalker(input, NodeFilter.SHOW_TEXT);
+        while ((node = walker.nextNode())) { if (pos + node.data.length >= target) return [node, target - pos]; pos += node.data.length; last = node; }
+        return last ? [last, last.data.length] : [input, 0];
+      }
+      const before = text.slice(0, target).split('\n');
+      const line = Math.min(before.length - 1, blocks.length - 1);
+      let col = before[before.length - 1].length;
+      const walker = document.createTreeWalker(blocks[line], NodeFilter.SHOW_TEXT);
       let node, last = null;
       while ((node = walker.nextNode())) {
-        if (pos + node.data.length >= target) return [node, target - pos];
-        pos += node.data.length; last = node;
+        const len = node.data.replace(/\n$/, '').length;
+        if (col <= len) {
+          // A caret before a bare "\n" would type into the newline's node; give it its own node.
+          if (len === 0 && node.data === '\n') {
+            const holder = node.parentNode.cloneNode(false);
+            const empty = document.createTextNode('');
+            holder.append(empty);
+            node.parentNode.before(holder);
+            return [empty, 0];
+          }
+          return [node, col];
+        }
+        col -= len; last = node;
       }
-      return last ? [last, last.data.length] : [input, 0];
+      return last ? [last, last.data.replace(/\n$/, '').length] : [blocks[line], 0];
     };
     const range = document.createRange();
     range.setStart(...find(start));
@@ -388,10 +488,10 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     input.setAttribute('aria-multiline', 'true');
     input.setAttribute('aria-label', '画布文字编辑');
     input.setAttribute('aria-description', 'Enter 换行，Ctrl 或 Command 加 Enter 保存，Escape 取消；选中部分文字后可用「文字」工具栏单独设置格式');
-    renderEditorRuns(input, SlideKit.textRuns(obj), obj);
+    renderEditorRuns(input, SlideKit.textRuns(obj), obj, obj.paragraphs);
     box.classList.add('is-editing-text');
     box.append(input);
-    textEdit = { input, box, slide, index, obj, original: obj.runs ? structuredClone(obj.runs) : undefined, range: null };
+    textEdit = { input, box, slide, index, obj, original: obj.runs ? structuredClone(obj.runs) : undefined, range: null, lineTexts: String(obj.text ?? '').split('\n') };
     input.addEventListener('blur', event => {
       // Moving into the 文字 ribbon keeps the edit open so the control can format the selection.
       if (event.relatedTarget?.closest?.('#ribbonText, .ribbon-tabs')) return;
@@ -402,14 +502,27 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const r = editorSelection(input);
       if (!r) return;
       textEdit.range = r;
-      previewParagraphs(input);
       // With a character brush loaded, selecting text paints it.
       if (event?.type === 'mouseup' && textBrush?.chars && r.start !== r.end && applyCharBrush()) return;
       rebuildRibbon?.();
     };
     input.addEventListener('keyup', remember);
     input.addEventListener('mouseup', remember);
-    input.addEventListener('input', remember);
+    input.addEventListener('input', event => { if (!event.isComposing) relayoutLines(); remember(event); });
+    input.addEventListener('compositionend', () => relayoutLines());
+    input.addEventListener('beforeinput', event => {
+      if (event.inputType !== 'insertText' || !event.data || event.isComposing) return;
+      // Only take over on an empty line; elsewhere the browser types into the right run.
+      const r = editorSelection(input);
+      if (!r || r.start !== r.end) return;
+      const all = editorText(input);
+      const lineStart = all.lastIndexOf('\n', r.start - 1) + 1;
+      const lineEnd = all.indexOf('\n', r.start);
+      if ((lineEnd < 0 ? all.length : lineEnd) !== lineStart) return;
+      event.preventDefault();
+      insertAtCaret(event.data);
+      rebuildRibbon?.();
+    });
     input.addEventListener('paste', event => {
       event.preventDefault();
       document.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
@@ -417,9 +530,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     input.addEventListener('keydown', event => {
       if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) {
-        // A newline character, never a <div>, so the plain text stays the source of truth.
+        // Split the paragraph ourselves: the new line copies the format of the line it was split from.
         event.preventDefault();
-        document.execCommand('insertText', false, '\n');
+        splitParagraph();
         return;
       }
       if ((event.ctrlKey || event.metaKey) && !event.altKey && ['b', 'i', 'u'].includes(event.key.toLowerCase())) {
@@ -466,7 +579,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
      alignment or line height. The change is committed to obj.paragraphs right away and the
      editor's own text-align previews the first touched line. */
   function formatParagraphs(key, value) {
-    if (!textEdit?.range || !['align', 'lineHeight'].includes(key)) return false;
+    if (!textEdit?.range || !['align', 'lineHeight', 'spaceBefore', 'indent', 'paraFill'].includes(key)) return false;
+    if (key === 'paraFill') key = 'fill';
     const { input, obj, range } = textEdit;
     const text = editorText(input);
     const lineOf = pos => text.slice(0, pos).split('\n').length - 1;
@@ -474,10 +588,10 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const last = lineOf(range.end > range.start && text[range.end - 1] === '\n' ? range.end - 1 : range.end);
     const count = text.split('\n').length;
     const paras = Array.from({ length: count }, (_, i) => ({ ...(textEdit.paragraphs?.[i] ?? obj.paragraphs?.[i] ?? {}) }));
-    const boxValue = key === 'align' ? (obj.align || 'left') : obj.lineHeight;
+    const boxValue = key === 'align' ? (obj.align || 'left') : key === 'lineHeight' ? obj.lineHeight : (key === 'fill' ? '' : 0);
     for (let i = first; i <= last; i++) { if (value === '' || value == null || value === boxValue) delete paras[i][key]; else paras[i][key] = value; }
     textEdit.paragraphs = paras;
-    previewParagraphs(input);
+    renderEditorRuns(input, readEditorRuns(input), obj);
     input.focus({ preventScroll: true });
     restoreEditorSelection(input, range);
     rebuildRibbon?.();
@@ -2394,13 +2508,19 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     selected = valid.includes(saved?.primary) ? saved.primary : (valid.at(-1) ?? -1);
     cropping = null;
   }
+  function paragraphState() {
+    if (!textEdit?.range) return null;
+    const paras = editParas();
+    const line = editorText(textEdit.input).slice(0, textEdit.range.start).split('\n').length - 1;
+    return { ...(paras?.[line] || {}), line };
+  }
   function paragraphAlign() {
     if (!textEdit?.range) return null;
     const paras = textEdit.paragraphs ?? textEdit.obj.paragraphs;
     const line = editorText(textEdit.input).slice(0, textEdit.range.start).split('\n').length - 1;
     return paras?.[line]?.align || textEdit.obj.align || 'left';
   }
-  return { paragraphAlign, finishGridEdit, selectedPart: () => selectedPart, resetParts, selectPart, selectionFormat, setRibbonRefresh: fn => { rebuildRibbon = fn; }, editingText: () => !!textEdit, mark, panel, removeSelection, getSelection, restoreSelection, toggleCrop, isCropping, resetImageAdjustments, gradientState, setGradient, setView, viewState, nudge, finishTextEdit, lockedIndices,
+  return { paragraphState, paragraphAlign, finishGridEdit, selectedPart: () => selectedPart, resetParts, selectPart, selectionFormat, setRibbonRefresh: fn => { rebuildRibbon = fn; }, editingText: () => !!textEdit, mark, panel, removeSelection, getSelection, restoreSelection, toggleCrop, isCropping, resetImageAdjustments, gradientState, setGradient, setView, viewState, nudge, finishTextEdit, lockedIndices,
     toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, textBrushChars: () => !!textBrush?.chars, applyTextStyle, clearTextFormatting,
     insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, flipSelection, matchSize, shapeState, setShapeField, imageState, setImageField, previewOpacity, setOpacity, selectionOpacity, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };

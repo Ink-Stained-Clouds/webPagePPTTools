@@ -91,6 +91,7 @@ const { validateConfig, buildStandaloneHTML } = require('../cli/slidekit');
     await page.setContent(buildStandaloneHTML({ slides: [{ type: 'canvas', objects: [{ type: 'text', listStyle: 'bullet', text: '一行\n二行', x: 5, y: 5, w: 50, h: 30,
       runs: [{ text: '一' }, { text: '行\n二', underline: true }, { text: '行' }] }] }] }));
     const items = page.locator('.is-active .sk-text-list li');
+    await items.first().waitFor();
     assert.deepEqual(await items.allTextContents(), ['一行', '二行']);
     assert.equal(await items.nth(0).locator('.sk-run').nth(1).evaluate(n => getComputedStyle(n).textDecorationLine), 'underline');
     assert.equal(await items.nth(1).locator('.sk-run').nth(1).evaluate(n => getComputedStyle(n).textDecorationLine), 'none');

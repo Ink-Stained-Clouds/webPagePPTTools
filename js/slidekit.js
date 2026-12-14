@@ -486,6 +486,8 @@
     if (Number.isFinite(p.lineHeight)) node.style.lineHeight = String(clamp(p.lineHeight, 1, 3));
     if (Number.isFinite(p.spaceBefore) && p.spaceBefore > 0) node.style.marginTop = `${clamp(p.spaceBefore, 0, 200) / 10}cqw`;
     if (Number.isFinite(p.indent) && p.indent > 0) node.style.textIndent = `${clamp(p.indent, 0, 200) / 10}cqw`;
+    // Paragraph shading: a background band behind just this paragraph.
+    if (typeof p.fill === 'string' && /^#[0-9a-f]{6}$/i.test(p.fill)) { node.style.backgroundColor = p.fill; node.style.paddingInline = '.3em'; node.style.borderRadius = '.2em'; }
   }
 
   function el(tag, className, text) {
@@ -1914,5 +1916,5 @@
     return deck;
   }
 
-  global.SlideKit = { create, render, layouts, renderObjectText, lineGeometry, styleParagraph, paraKeys: ['align', 'lineHeight', 'spaceBefore', 'indent'], textRuns, mergeRuns, sliceRuns, styleRun, runKeys: RUN_KEYS, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, version: '1.1.0' };
+  global.SlideKit = { create, render, layouts, renderObjectText, lineGeometry, styleParagraph, paraKeys: ['align', 'lineHeight', 'spaceBefore', 'indent', 'fill'], textRuns, mergeRuns, sliceRuns, styleRun, runKeys: RUN_KEYS, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, version: '1.1.0' };
 })(window);

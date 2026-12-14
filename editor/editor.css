@@ -459,3 +459,4 @@ select.sk-input { cursor: pointer }
 .sk-object.is-cropping { cursor: move; }
 .sorter-shot .sorter-media { position: absolute; inset: 0; display: grid; place-items: center; background: #111 center/cover no-repeat; color: #fff; font-size: 40px; }
 .sorter-shot .sorter-audio { background: #1d2d3d; }
+.canvas-inline-text .ed-line { display: block; min-height: 1em; }
