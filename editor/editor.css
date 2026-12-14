@@ -427,7 +427,7 @@ select.sk-input { cursor: pointer }
 .sorter-card.drag-over { border-color: var(--ed-accent-2); }
 .sorter-card.dragging { opacity: .5; }
 .sorter-shot { position: relative; overflow: hidden; border-radius: 6px; background: var(--sk-bg); pointer-events: none; }
-.sorter-shot { aspect-ratio: 16 / 9; }
+.sorter-shot { aspect-ratio: var(--sk-aspect-w, 16) / var(--sk-aspect-h, 9); }
 .sorter-shot > .sk-slide { position: absolute; left: 0; top: 0; transform-origin: 0 0; min-height: 0; max-height: none; }
 .sorter-label { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thumb-section { margin: 8px 2px 2px; font-size: 11px; font-weight: 700; color: var(--ed-accent); }
@@ -460,3 +460,5 @@ select.sk-input { cursor: pointer }
 .sorter-shot .sorter-media { position: absolute; inset: 0; display: grid; place-items: center; background: #111 center/cover no-repeat; color: #fff; font-size: 40px; }
 .sorter-shot .sorter-audio { background: #1d2d3d; }
 .canvas-inline-text .ed-line { display: block; min-height: 1em; }
+.grid-editor td.is-cell-selected { outline: 2px solid #ffc66d; outline-offset: -2px; }
+.grid-tools input[type=color] { width: 32px; height: 26px; padding: 1px; border: 1px solid var(--ed-line); border-radius: 6px; background: transparent; }

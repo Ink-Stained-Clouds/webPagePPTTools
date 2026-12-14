@@ -196,6 +196,57 @@
     return line;
   }
 
+  /* Protein backbone trace from Cα atoms, like the reference slide's experimental "ghost".
+     node.pdb: PDB text (ATOM lines with CA) or lines "residue x y z"; node.highlight: [[start,end],…]
+     residue ranges drawn thick in node.highlightColor; the rest is a thin translucent tube.
+     Gaps (missing residues or >6 Å jumps) break the tube, and the trace is centered and scaled to ~3 units. */
+  function parseTrace(text) {
+    const pts = [];
+    for (const line of String(text || '').split(/\r?\n/)) {
+      if (/^(ATOM|HETATM)/.test(line) && line.slice(12, 16).trim() === 'CA') {
+        const altLoc = line[16];
+        if (altLoc !== ' ' && altLoc !== 'A' && altLoc !== undefined) continue;
+        pts.push({ chain: line[21], res: parseInt(line.slice(22, 26), 10), p: [parseFloat(line.slice(30, 38)), parseFloat(line.slice(38, 46)), parseFloat(line.slice(46, 54))] });
+      } else {
+        const m = line.trim().split(/[\s,]+/).map(Number);
+        if (m.length === 4 && m.every(Number.isFinite)) pts.push({ chain: 'A', res: m[0], p: m.slice(1) });
+        else if (m.length === 3 && m.every(Number.isFinite)) pts.push({ chain: 'A', res: (pts.at(-1)?.res ?? 0) + 1, p: m });
+      }
+    }
+    return pts.filter(a => a.p.every(Number.isFinite));
+  }
+  function buildTrace(node) {
+    const group = new T.Group();
+    const atoms = parseTrace(node.pdb);
+    const chain = typeof node.chain === 'string' && node.chain ? node.chain : atoms[0]?.chain;
+    const list = atoms.filter(a => a.chain === chain);
+    if (list.length < 2) return group;
+    const center = list.reduce((c, a) => c.map((v, k) => v + a.p[k] / list.length), [0, 0, 0]);
+    const radius = Math.max(...list.map(a => Math.hypot(...a.p.map((v, k) => v - center[k])))) || 1;
+    const scale = 3 / radius;
+    const V = a => new T.Vector3(...a.p.map((v, k) => (v - center[k]) * scale));
+    const ranges = Array.isArray(node.highlight) ? node.highlight.filter(r => Array.isArray(r) && r.length === 2 && r.every(Number.isFinite)) : [];
+    const lit = res => ranges.some(([s, e]) => res >= s && res <= e);
+    const base = new T.MeshBasicMaterial({ color: hex(node.color, '#9ebbd6'), transparent: true, opacity: num(node.opacity, .3, .05, 1), depthWrite: false });
+    const high = new T.MeshStandardMaterial({ color: hex(node.highlightColor, '#73f0ed'), roughness: .4, emissive: new T.Color(hex(node.highlightColor, '#73f0ed')).multiplyScalar(.25) });
+    let seg = [], segLit = null;
+    const flush = () => {
+      if (seg.length >= 2) {
+        const curve = new T.CatmullRomCurve3(seg, false, 'centripetal');
+        group.add(new T.Mesh(new T.TubeGeometry(curve, (seg.length - 1) * 4, segLit ? .07 : .035, 8, false), segLit ? high : base));
+      }
+    };
+    for (let i = 1; i < list.length; i++) {
+      const a = list[i - 1], b = list[i];
+      if (b.res !== a.res + 1 || Math.hypot(...a.p.map((v, k) => v - b.p[k])) > 6) { flush(); seg = []; segLit = null; continue; }
+      const on = lit(a.res) && lit(b.res);
+      if (segLit !== on) { flush(); seg = [V(a)]; segLit = on; }
+      seg.push(V(b));
+    }
+    flush();
+    return group;
+  }
+
   function helixCurve(turns, radius, pitch, phase = 0) {
     const pts = [];
     const steps = Math.max(24, Math.round(turns * 48));
@@ -299,6 +350,7 @@
       case 'dashed': obj = buildDashed(node); break;
       case 'helix': obj = buildHelix(node); break;
       case 'dna': obj = buildDNA(node); break;
+      case 'trace': obj = buildTrace(node); break;
       case 'text': obj = buildText(node); break;
       case 'gltf': obj = buildGLTF(node, onAsync); break;
       default: obj = new T.Mesh((PRIMITIVES[node.kind] || PRIMITIVES.box)(), material(node, '#4b92ff'));
@@ -703,6 +755,6 @@
 
   global.SlideKitScene = createScene;
   global.SlideKitScene.molecules = Object.keys(MOLECULES);
-  global.SlideKitScene.kinds = [...Object.keys(PRIMITIVES), 'molecule', 'tube', 'dashed', 'helix', 'dna', 'text', 'gltf'];
+  global.SlideKitScene.kinds = [...Object.keys(PRIMITIVES), 'molecule', 'tube', 'dashed', 'helix', 'dna', 'trace', 'text', 'gltf'];
   global.SlideKitScene.sampleTrack = sampleTrack;
 })(window);

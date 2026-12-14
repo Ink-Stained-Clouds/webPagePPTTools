@@ -1370,8 +1370,8 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-canvas {
   position: relative;
   container-type: size;
-  width: min(100cqw, calc(100cqh * 16 / 9));
-  aspect-ratio: 16 / 9;
+  width: min(100cqw, calc(100cqh * var(--sk-aspect-w, 16) / var(--sk-aspect-h, 9)));
+  aspect-ratio: var(--sk-aspect-w, 16) / var(--sk-aspect-h, 9);
   overflow: hidden;
   background: var(--sk-bg);
   border-radius: 4px;
@@ -1469,3 +1469,22 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-diagram-hierarchy li { display: flex; flex-direction: column; align-items: center; gap: .6em; position: relative; }
 .sk-diagram-hierarchy li > ul { padding-top: .6em; border-top: 2px solid var(--sk-cyan); }
 .sk-diagram-hierarchy > ul { height: 100%; align-items: flex-start; padding-top: .2em; }
+
+/* More diagram layouts */
+.sk-diagram-pyramid, .sk-diagram-funnel { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3em; }
+.sk-diagram-pyramid .sk-dg-node, .sk-diagram-funnel .sk-dg-node { flex: 1 1 0; display: grid; place-items: center; border-radius: .3em; min-height: 0; }
+.sk-diagram-timeline { position: relative; }
+.sk-dg-axis { position: absolute; left: 3%; right: 3%; top: 50%; height: 3px; background: var(--sk-cyan); }
+.sk-dg-dot { position: absolute; top: 50%; width: .8em; height: .8em; translate: -50% -50%; border-radius: 50%; background: var(--sk-cyan); }
+.sk-diagram-timeline .sk-dg-node { position: absolute; translate: -50% 0; max-width: 24%; }
+.sk-diagram-timeline .sk-dg-node.is-above { bottom: calc(50% + 1em); }
+.sk-diagram-timeline .sk-dg-node.is-below { top: calc(50% + 1em); }
+.sk-diagram-matrix { display: grid; grid-template-columns: 1fr 1fr; gap: .5em; }
+.sk-diagram-matrix .sk-dg-node { display: grid; place-items: center; }
+.sk-diagram-radial, .sk-diagram-venn { position: relative; }
+.sk-diagram-radial .sk-dg-node, .sk-diagram-venn .sk-dg-node { position: absolute; translate: -50% -50%; max-width: 30%; }
+.sk-diagram-radial .sk-dg-node.is-hub { left: 50%; top: 50%; padding: 1em; border-radius: 50%; font-weight: 700; }
+.sk-dg-spoke { position: absolute; left: 50%; top: 50%; width: 36%; height: 2px; background: var(--sk-line); transform-origin: 0 50%; }
+.sk-diagram-venn .sk-dg-node { width: 46%; max-width: none; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; opacity: .85; mix-blend-mode: screen; }
+.sk-run-link { color: var(--sk-cyan); text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
+.sk-embedded .sk-run-link { pointer-events: none; }

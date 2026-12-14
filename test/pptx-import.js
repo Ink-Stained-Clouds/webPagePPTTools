@@ -138,6 +138,7 @@ function fixture() {
 
     const pending = page.waitForEvent('download');
     await page.locator('#btnExportHTML').click();
+    await page.getByRole('button', { name: '保留备注（可读）' }).click();
     const chunks = [];
     for await (const c of await (await pending).createReadStream()) chunks.push(c);
     const saved = readHTML(Buffer.concat(chunks).toString());

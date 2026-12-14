@@ -9,6 +9,39 @@
   const bootstrap = () => code(`(${installPortable.toString()})(window);`);
   const getProject = doc => JSON.parse(doc.getElementById(dataId).textContent);
 
+  /* Speaker notes protection. With a password, every slide's notes are encrypted together
+     (PBKDF2 → AES-GCM) into config.lockedNotes and removed from the slides, so the shared HTML
+     shows no notes until the password is entered in the presenter view or editor. */
+  const subtle = () => root.crypto?.subtle;
+  const b64 = bytes => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return root.btoa ? root.btoa(s) : Buffer.from(bytes).toString('base64'); };
+  const unb64 = text => Uint8Array.from(root.atob ? root.atob(text) : Buffer.from(text, 'base64').toString('binary'), c => c.charCodeAt(0));
+  async function noteKey(password, salt) {
+    if (!subtle()) throw new Error('此浏览器环境不支持加密（请直接用浏览器打开 HTML 文件，或使用 https 页面）');
+    const base = await subtle().importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    return subtle().deriveKey({ name: 'PBKDF2', salt, iterations: 200000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function lockNotes(config, password) {
+    const notes = (config.slides || []).map(s => s.notes || '');
+    if (!password || !notes.some(Boolean)) return config;
+    const salt = root.crypto.getRandomValues(new Uint8Array(16)), iv = root.crypto.getRandomValues(new Uint8Array(12));
+    const data = await subtle().encrypt({ name: 'AES-GCM', iv }, await noteKey(password, salt), new TextEncoder().encode(JSON.stringify(notes)));
+    return { ...config, lockedNotes: { v: 1, salt: b64(salt), iv: b64(iv), data: b64(new Uint8Array(data)) },
+      slides: config.slides.map(({ notes: _n, ...slide }) => slide) };
+  }
+  /* Returns a config with notes restored, or throws when the password is wrong. */
+  async function unlockNotes(config, password) {
+    const box = config.lockedNotes;
+    if (!box) return config;
+    let text;
+    try {
+      const plain = await subtle().decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, await noteKey(password, unb64(box.salt)), unb64(box.data));
+      text = new TextDecoder().decode(plain);
+    } catch (err) { throw subtle() ? new Error('密码不正确') : err; }
+    const notes = JSON.parse(text);
+    const { lockedNotes: _l, ...rest } = config;
+    return { ...rest, slides: rest.slides.map((s, i) => notes[i] ? { ...s, notes: notes[i] } : s) };
+  }
+
   /* Every place a project refers to a media file. Web addresses (http/https) and data: URLs
      are left alone; anything else is a local reference to bundle. */
   function mediaSlots(config) {
@@ -81,6 +114,25 @@
       const notesBox = el('section', null, 'notes');
       const notes = el('p');
       notesBox.append(el('h2', '演讲者备注'), notes);
+      // Locked notes: ask for the password here, then show them for the rest of the session.
+      let unlocked = config.lockedNotes ? null : config;
+      if (!unlocked) {
+        const form = el('form');
+        const pass = el('input');
+        Object.assign(pass, { type: 'password', placeholder: '输入备注密码', autocomplete: 'off' });
+        pass.setAttribute('aria-label', '备注密码');
+        const go = el('button', '解锁备注');
+        go.type = 'submit';
+        const msg = el('p');
+        msg.setAttribute('role', 'status');
+        form.append(pass, go, msg);
+        form.addEventListener('submit', async event => {
+          event.preventDefault();
+          try { unlocked = await unlockNotes(config, pass.value); form.remove(); update(); }
+          catch (err) { msg.textContent = err.message; pass.select(); }
+        });
+        notesBox.append(form);
+      }
       const actions = el('nav');
       actions.setAttribute('aria-label', '放映控制');
       function action(text, run) {
@@ -105,7 +157,7 @@
         current.textContent = label(slide, index);
         next.textContent = index + 1 < count ? label(config.slides[index + 1], index + 1) : '已到末页';
         steps.textContent = `${index + 1} / ${count} 页 · 动画 ${group} / ${groups} 组`;
-        notes.textContent = slide.notes || '本页没有备注。';
+        notes.textContent = !unlocked ? '备注已加密，输入密码后显示。' : unlocked.slides[index]?.notes || '本页没有备注。';
         const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
         clock.textContent = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
       }
@@ -140,9 +192,15 @@
       const start = ${Number.isSafeInteger(start) ? start : 0};
       if (start > 0) deck.goTo(start);
       document.getElementById('sk-presenter').addEventListener('click', SlideKitPortable.presenter(deck, config));
-      document.getElementById('sk-edit-project').addEventListener('click', () => {
+      document.getElementById('sk-edit-project').addEventListener('click', async () => {
         SlideKitPortable.closePresenter();
-        const html = SlideKitPortable.build(config, SlideKitAssets, { edit: true });
+        let project = config;
+        // Editing needs the notes back; without the password the editor opens with notes removed.
+        if (config.lockedNotes) {
+          const pass = prompt('此文件的演讲者备注已加密。输入密码以编辑备注（取消则不带备注编辑）：');
+          if (pass) { try { project = await SlideKitPortable.unlockNotes(config, pass); } catch (err) { alert(err.message + '，将不带备注打开编辑器。'); } }
+        }
+        const html = SlideKitPortable.build(project, SlideKitAssets, { edit: true });
         document.open(); document.write(html); document.close();
       });
     })();`;
@@ -157,7 +215,7 @@
     if (!match) throw new Error('不是包含工程数据的 SlideKit HTML 文件');
     return JSON.parse(match[1]);
   }
-  const api = { build, getProject, readHTML, presenter, closePresenter, mediaSlots, localRefs, bundle };
+  const api = { build, getProject, readHTML, presenter, closePresenter, mediaSlots, localRefs, bundle, lockNotes, unlockNotes };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SlideKitPortable = api;
 })(typeof window !== 'undefined' ? window : null);

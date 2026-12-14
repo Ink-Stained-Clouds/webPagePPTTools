@@ -6,7 +6,10 @@
                       range: 'all'|'current'|'1-3,5', current, hidden: false }) */
 (function (global) {
   'use strict';
-  const STAGE_W = 1600, STAGE_H = 900;
+  // The stage is 1600 px wide; its height follows the project's page aspect.
+  const STAGE_W = 1600;
+  let STAGE_H = 900;
+  const stageHeight = config => { const [w, h] = SlideKit.parseAspect(config.aspect); return Math.round(STAGE_W * h / w); };
 
   function parseRange(range, count, current) {
     if (range === 'current') return [current];
@@ -23,6 +26,7 @@
 
   /* Render every slide off-screen in its finished state and capture live canvases. */
   async function renderSlides(config, indices) {
+    STAGE_H = stageHeight(config);
     const frame = document.createElement('iframe');
     frame.setAttribute('aria-hidden', 'true');
     Object.assign(frame.style, { position: 'fixed', left: '-10000px', top: '0', width: STAGE_W + 'px', height: STAGE_H + 'px', border: '0' });
@@ -47,7 +51,7 @@
     for (const index of indices) {
       const host = doc.getElementById('host');
       host.replaceChildren();
-      const deck = win.SlideKit.create(host, { embedded: true, background: 'none', brand: config.brand, masters: config.masters, footer: config.footer, theme });
+      const deck = win.SlideKit.create(host, { embedded: true, background: 'none', brand: config.brand, masters: config.masters, footer: config.footer, aspect: config.aspect, theme });
       deck.rebuild([JSON.parse(JSON.stringify(config.slides[index]))], 0);
       // Footer page numbers must count the whole deck, not this one-slide copy.
       const slide = host.querySelector('.sk-slide');
@@ -94,16 +98,20 @@
   function escapeHTML(text) { return String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
   function printDocument(config, pages, layout) {
+    STAGE_H = stageHeight(config);
+    const ratio = STAGE_H / STAGE_W;
     const assets = global.SlideKitAssets;
     const theme = config.theme === 'light' ? 'light' : 'dark';
     const per = { slides: 1, handout2: 2, handout3: 3, handout6: 6, notes: 1 }[layout] || 1;
     const landscape = layout === 'slides';
     // Each slide sits in a box of known width, scaled down from the 1600×900 stage.
-    const slideBox = (page, width) => `<div class="pp-slide" style="width:${width}mm;height:${width * 9 / 16}mm">
+    const slideBox = (page, width) => `<div class="pp-slide" style="width:${width}mm;height:${width * ratio}mm">
       <div class="pp-stage" data-slidekit="" style="transform:scale(calc(${width}mm / ${STAGE_W}px))"><div class="sk-deck pp-deck">${page.html}</div></div></div>`;
     const sheets = [];
     if (layout === 'slides') {
-      for (const page of pages) sheets.push(`<section class="pp-sheet pp-full">${slideBox(page, 297)}</section>`);
+      // Fit the slide inside the landscape sheet whatever its aspect.
+      const width = Math.min(297, 210 / ratio);
+      for (const page of pages) sheets.push(`<section class="pp-sheet pp-full">${slideBox(page, width)}</section>`);
     } else if (layout === 'notes') {
       for (const page of pages) sheets.push(`<section class="pp-sheet pp-notes">${slideBox(page, 170)}<div class="pp-note"><h3>第 ${page.index + 1} 页 · 备注</h3><p>${escapeHTML(page.notes) || '<span class="pp-empty">（无备注）</span>'}</p></div></section>`);
     } else {
@@ -179,5 +187,79 @@ body { font: 12px/1.5 "Microsoft YaHei", "PingFang SC", sans-serif; color: #222;
     return { frame, html, pages: indices.length };
   }
 
-  global.SlideKitPDF = { open, parseRange, printDocument, renderSlides };
+  /* ---------- Direct PDF download (no print dialog) ----------
+     Each sheet of the print document is drawn to a canvas via an SVG foreignObject and embedded
+     as a JPEG page. Text becomes part of the image, so it can't be selected, but margins and
+     backgrounds come out exactly as designed without any print settings. */
+  async function sheetImages(html, onStatus) {
+    const frame = document.createElement('iframe');
+    frame.setAttribute('aria-hidden', 'true');
+    Object.assign(frame.style, { position: 'fixed', left: '-20000px', top: '0', width: '1400px', height: '1000px', border: '0' });
+    document.body.append(frame);
+    const doc = frame.contentDocument;
+    doc.open(); doc.write(html); doc.close();
+    await Promise.all([...doc.images].map(img => img.complete ? null : new Promise(r => { img.onload = img.onerror = r; })));
+    await doc.fonts?.ready;
+    const style = [...doc.querySelectorAll('style')].map(s => s.textContent).join('\n');
+    const sheets = [...doc.querySelectorAll('.pp-sheet')];
+    const out = [];
+    for (const [i, sheet] of sheets.entries()) {
+      onStatus?.(`正在生成第 ${i + 1} / ${sheets.length} 页…`);
+      const { width, height } = sheet.getBoundingClientRect();
+      const scale = 2;
+      const xhtml = new XMLSerializer().serializeToString(sheet);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * scale}" height="${height * scale}"><foreignObject width="${width}" height="${height}" transform="scale(${scale})">`
+        + `<div xmlns="http://www.w3.org/1999/xhtml" data-slidekit-theme="${doc.documentElement.dataset.slidekitTheme}"><style>${style.replace(/@media screen[^{]*\{[^}]*\}[^}]*\}/g, '')}</style>${xhtml}</div></foreignObject></svg>`;
+      const img = new Image();
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0);
+      const jpeg = await new Promise(r => canvas.toBlob(r, 'image/jpeg', .92));
+      out.push({ bytes: new Uint8Array(await jpeg.arrayBuffer()), w: canvas.width, h: canvas.height, mmW: width * 25.4 / 96, mmH: height * 25.4 / 96 });
+    }
+    frame.remove();
+    return out;
+  }
+  /* Minimal PDF 1.4 writer: one full-page JPEG per page. */
+  function pdfFromImages(images) {
+    const enc = new TextEncoder();
+    const chunks = [];
+    let length = 0;
+    const offsets = [];
+    const push = data => { const b = typeof data === 'string' ? enc.encode(data) : data; chunks.push(b); length += b.length; };
+    push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+    const obj = (n, body) => { offsets[n] = length; push(`${n} 0 obj\n`); body(); push('\nendobj\n'); };
+    const pageIds = images.map((_, i) => 3 + i * 3);
+    obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
+    obj(2, () => push(`<< /Type /Pages /Kids [${pageIds.map(id => `${id} 0 R`).join(' ')}] /Count ${images.length} >>`));
+    images.forEach((im, i) => {
+      const page = 3 + i * 3, content = page + 1, image = page + 2;
+      const pw = im.mmW * 72 / 25.4, ph = im.mmH * 72 / 25.4;
+      obj(page, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /Resources << /XObject << /Im${i} ${image} 0 R >> >> /Contents ${content} 0 R >>`));
+      const draw = `q ${pw.toFixed(2)} 0 0 ${ph.toFixed(2)} 0 0 cm /Im${i} Do Q`;
+      obj(content, () => push(`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`));
+      obj(image, () => { push(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bytes.length} >>\nstream\n`); push(im.bytes); push('\nendstream'); });
+    });
+    const xref = length;
+    const count = 3 + images.length * 3;
+    push(`xref\n0 ${count}\n0000000000 65535 f \n`);
+    for (let n = 1; n < count; n++) push(`${String(offsets[n]).padStart(10, '0')} 00000 n \n`);
+    push(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+    return new Blob(chunks, { type: 'application/pdf' });
+  }
+  async function download({ config, layout = 'slides', range = 'all', current = 0, onStatus } = {}) {
+    const indices = parseRange(range, config.slides.length, current);
+    if (!indices.length) throw new Error('页码范围里没有页面');
+    onStatus?.(`正在排版 ${indices.length} 页…`);
+    const pages = await renderSlides(config, indices);
+    const images = await sheetImages(printDocument(config, pages, layout), onStatus);
+    onStatus?.('');
+    return { blob: pdfFromImages(images), pages: images.length };
+  }
+
+  global.SlideKitPDF = { open, download, pdfFromImages, parseRange, printDocument, renderSlides };
 })(window);

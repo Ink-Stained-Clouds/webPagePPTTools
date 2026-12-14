@@ -1130,6 +1130,10 @@
     deck.setBrand(state.config.brand || '');
     deck.setOption('transition', state.config.transition || 'fade');
     deck.setOption('footer', state.config.footer);
+    deck.setOption('aspect', state.config.aspect);
+    const [aw, ah] = SlideKit.parseAspect(state.config.aspect);
+    document.documentElement.style.setProperty('--sk-aspect-w', aw);
+    document.documentElement.style.setProperty('--sk-aspect-h', ah);
     buildGlobalPanel();
   }
   function buildGlobalPanel() {
@@ -1142,6 +1146,13 @@
       updateRibbon();
       checkpoint();
     })));
+    g.append(fieldRow('页面比例', selectInput(typeof state.config.aspect === 'string' ? state.config.aspect : '16:9', ['16:9', '16:10', '4:3', 'a4', '1:1', '9:16'],
+      { '16:9': '宽屏 16:9', '16:10': '16:10', '4:3': '标准 4:3', a4: 'A4 横向', '1:1': '方形 1:1', '9:16': '竖屏 9:16' }, v => {
+        // Objects keep their percentage positions, so the layout scales to the new shape.
+        if (v === '16:9') delete state.config.aspect; else state.config.aspect = v;
+        applyGlobalSettings();
+        refreshAll();
+      })));
     g.append(fieldRow('全局切换', selectInput(state.config.transition, TRANSITIONS, TRANS_NAMES, v => {
       state.config.transition = v;
       deck.setOption('transition', v);
@@ -1297,11 +1308,58 @@
     return true;
   }
 
+  /* Before sharing a file that has speaker notes, ask how to handle them: keep them readable,
+     protect them with a password, or leave them out. The choice can be remembered per project. */
+  function askNotes() {
+    const hasNotes = state.config.slides.some(s => s.notes);
+    if (!hasNotes) return Promise.resolve({ mode: 'keep' });
+    if (state.config.notesExport === 'keep') return Promise.resolve({ mode: 'keep' });
+    return new Promise(resolve => {
+      const dialog = el('dialog', 'import-report notes-dialog');
+      dialog.setAttribute('aria-labelledby', 'notesTitle');
+      const title = el('h2', null, '演讲者备注怎么处理？');
+      title.id = 'notesTitle';
+      const pass = el('input', 'sk-input');
+      Object.assign(pass, { type: 'password', placeholder: '设置备注密码', autocomplete: 'new-password' });
+      pass.setAttribute('aria-label', '备注密码');
+      const status = el('p', 'canvas-help');
+      status.setAttribute('role', 'status');
+      const remember = el('input');
+      remember.type = 'checkbox';
+      const btn = (label, run, primary) => { const b = el('button', 'ed-btn' + (primary ? ' primary' : ''), label); b.type = 'button'; b.addEventListener('click', run); return b; };
+      let result = null;
+      const done = value => { result = value; dialog.close(); };
+      const actions = el('div', 'canvas-buttons');
+      actions.append(
+        btn('加密备注后导出', () => { if (pass.value.length < 4) { status.textContent = '密码至少 4 个字符。'; pass.focus(); return; } done({ mode: 'lock', password: pass.value }); }, true),
+        btn('不带备注导出', () => done({ mode: 'strip' })),
+        btn('保留备注（可读）', () => { if (remember.checked) { state.config.notesExport = 'keep'; checkpoint(); } done({ mode: 'keep' }); }),
+        btn('取消', () => done(null)),
+      );
+      const rememberRow = el('label', 'ribbon-check');
+      rememberRow.append(remember, '保留备注时，本工程以后不再询问');
+      dialog.append(title,
+        el('p', 'canvas-help', '导出的 HTML 会分享给别人。备注可以加密：放映和编辑时输入密码才能看到；密码不会保存在文件里，忘记后无法恢复。'),
+        fieldRow('备注密码', pass), status, rememberRow, actions);
+      dialog.addEventListener('close', () => { dialog.remove(); resolve(result); });
+      document.body.append(dialog);
+      dialog.showModal();
+      pass.focus();
+    });
+  }
   async function exportHTML() {
     canvasEditor.finishTextEdit();
+    const notes = await askNotes();
+    if (!notes) return;
     await embedLocalRefs();
-    download((state.config.brand || 'deck') + '.html', SlideKitPortable.build(state.config, SlideKitAssets), 'text/html');
-    markExported();
+    let config = state.config;
+    if (notes.mode === 'lock') {
+      try { config = await SlideKitPortable.lockNotes(config, notes.password); }
+      catch (err) { alert('加密失败：' + err.message); return; }
+    }
+    download((state.config.brand || 'deck') + '.html', SlideKitPortable.build(config, SlideKitAssets, { stripNotes: notes.mode === 'strip' }), 'text/html');
+    // A copy without readable notes can't restore the full project; keep the draft marked unexported.
+    if (notes.mode === 'keep') markExported();
   }
 
   async function importPPTX(file) {
@@ -1344,12 +1402,23 @@
     ok.focus();
   }
 
+  /* A file with encrypted notes: ask for the password; without it the notes stay out of the editor. */
+  async function openLockedNotes(data) {
+    if (!data?.lockedNotes) return data;
+    for (;;) {
+      const pass = prompt('此工程的演讲者备注已加密。输入密码以编辑备注（取消则不带备注打开）：');
+      if (!pass) { const { lockedNotes: _l, ...rest } = data; return rest; }
+      try { return await SlideKitPortable.unlockNotes(data, pass); }
+      catch (err) { alert(err.message); }
+    }
+  }
   function importProject(file) {
     if (/\.pptx$/i.test(file.name)) { importPPTX(file); return; }
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
-        const data = /\.html?$/i.test(file.name) ? SlideKitPortable.readHTML(reader.result) : JSON.parse(reader.result);
+        let data = /\.html?$/i.test(file.name) ? SlideKitPortable.readHTML(reader.result) : JSON.parse(reader.result);
+        data = await openLockedNotes(data);
         if (!Array.isArray(data?.slides) || !data.slides.length) throw new Error('缺少非空 slides 数组');
         if (data.masters != null && (!Array.isArray(data.masters) || data.masters.some(m => !m || typeof m.id !== 'string' || !Array.isArray(m.objects)))) {
           throw new Error('母版必须包含 ID 和对象数组');
@@ -1416,7 +1485,26 @@
     custom.setAttribute('aria-label', '页码范围');
     const status = el('p', 'canvas-help');
     status.setAttribute('role', 'status');
-    const go = el('button', 'ed-btn primary', '生成并打印');
+    const save = el('button', 'ed-btn primary', '下载 PDF 文件');
+    save.type = 'button';
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      try {
+        const { blob, pages } = await SlideKitPDF.download({ config: state.config, layout: layout.value,
+          range: range.value === 'custom' ? custom.value : range.value, current: state.selected, onStatus: text => { status.textContent = text; } });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = (state.config.brand || 'deck') + '.pdf';
+        dialog.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        status.textContent = `已生成 ${pages} 页 PDF。`;
+        setTimeout(() => dialog.close(), 600);
+      } catch (err) { status.textContent = '生成失败：' + err.message; }
+      finally { save.disabled = false; }
+    });
+    const go = el('button', 'ed-btn', '用打印窗口输出');
     const cancel = el('button', 'ed-btn', '取消');
     go.type = cancel.type = 'button';
     cancel.addEventListener('click', () => dialog.close());
@@ -1431,9 +1519,9 @@
       finally { go.disabled = false; }
     });
     const actions = el('div', 'canvas-buttons');
-    actions.append(go, cancel);
+    actions.append(save, go, cancel);
     dialog.append(title, fieldRow('输出版式', layout), fieldRow('页面范围', range), custom,
-      el('p', 'canvas-help', '动画以播放完成后的样子输出；3D 场景按初始视角截图，视频显示封面。打印时请把「边距」设为「无」，并勾选「背景图形」。'), status, actions);
+      el('p', 'canvas-help', '「下载 PDF 文件」直接生成 PDF，无需打印设置（文字为图片，不能选中复制）。「用打印窗口输出」保留可选中的文字，但需在打印窗口里把边距设为「无」并勾选「背景图形」。动画按播放完成后的样子输出，3D 场景按初始视角截图，视频显示封面。'), status, actions);
     dialog.addEventListener('close', () => dialog.remove());
     document.body.append(dialog);
     dialog.showModal();
@@ -1589,7 +1677,9 @@
       input.disabled = !para;
       if (document.activeElement !== input) input.value = para?.[key] ?? '';
     }
-    $('#ribbonParaFill').disabled = $('#ribbonParaFillClear').disabled = !para;
+    $('#ribbonParaFill').disabled = $('#ribbonParaFillClear').disabled = $('#ribbonParaBorder').disabled = $('#ribbonParaBorderColor').disabled = !para;
+    $('#ribbonParaBorder').value = para?.border || '';
+    if (para?.borderColor) $('#ribbonParaBorderColor').value = para.borderColor;
     if (para?.fill) $('#ribbonParaFill').value = para.fill;
     if (para?.lineHeight && document.activeElement !== $('#ribbonLineHeight')) { $('#ribbonLineHeight').disabled = false; $('#ribbonLineHeight').value = para.lineHeight; }
     // While editing, alignment applies to the current paragraph(s) only.
@@ -1709,6 +1799,22 @@
     if (type === 'image') revealPanel('properties', panelEl.querySelector('input[type="file"]'));
     else if (!narrow.matches) togglePane('properties', true);
   }));
+  $('#ribbonTextLink').addEventListener('click', () => {
+    const part = canvasEditor.selectionFormat();
+    if (!part) { alert('请先双击文本框，并选中要加链接的文字。'); return; }
+    const value = prompt('链接到：网址（https://…），或 slide:页码（如 slide:3），或 next / prev。留空则移除链接。', part.link || 'https://');
+    if (value === null) return;
+    const v = value.trim();
+    if (v && !/^(https?:\/\/\S+|mailto:\S+|slide:\d{1,4}|next|prev|first|last)$/i.test(v)) { alert('链接格式不正确。'); return; }
+    canvasEditor.formatText('link', v);
+  });
+  $('#ribbonMoreDiagrams').addEventListener('change', e => {
+    const preset = e.currentTarget.value;
+    e.currentTarget.value = '';
+    if (!preset) return;
+    overlayPanelOpen = true;
+    canvasEditor.insertObject('diagram', preset);
+  });
   $('#ribbonMoreShapes').addEventListener('change', e => {
     const preset = e.currentTarget.value;
     e.currentTarget.value = '';
@@ -1825,6 +1931,8 @@
   }
   $('#ribbonParaFill').addEventListener('change', e => canvasEditor.formatText('paraFill', e.currentTarget.value));
   $('#ribbonParaFillClear').addEventListener('click', () => canvasEditor.formatText('paraFill', ''));
+  $('#ribbonParaBorder').addEventListener('change', e => canvasEditor.formatText('paraBorder', e.currentTarget.value));
+  $('#ribbonParaBorderColor').addEventListener('change', e => canvasEditor.formatText('paraBorderColor', e.currentTarget.value));
   $('#ribbonTimeline').addEventListener('click', () => $('#btnTimeline').click());
   $('#ribbonAnimationSettings').addEventListener('click', () => revealPanel('properties', $('.canvas-tools .animation-fields', panelEl)));
   $('#ribbonReplay').addEventListener('click', () => { if (timeline.hidden) $('#btnTimeline').click(); deck.replay(); });
@@ -1983,7 +2091,8 @@
     // Scale each clone to its thumbnail.
     requestAnimationFrame(() => {
       // The live preview is hidden while browsing, so render clones at a fixed 16:9 stage size.
-      const host = { width: 1280, height: 720 };
+      const [aw, ah] = SlideKit.aspect();
+      const host = { width: 1280, height: Math.round(1280 * ah / aw) };
       for (const shot of sorter.querySelectorAll('.sorter-shot')) {
         const slide = shot.firstElementChild;
         if (!slide) continue;
@@ -2003,7 +2112,7 @@
     const job = snapshotQueue = snapshotQueue.then(() => new Promise(resolve => {
       if (!window.SlideKitScene) { resolve(null); return; }
       const holder = document.createElement('div');
-      Object.assign(holder.style, { position: 'fixed', left: '-2000px', top: '0', width: '480px', height: `${480 * (obj.h || 20) * 9 / ((obj.w || 30) * 16)}px` });
+      Object.assign(holder.style, { position: 'fixed', left: '-2000px', top: '0', width: '480px', height: `${480 * (obj.h || 20) * SlideKit.aspect()[1] / ((obj.w || 30) * SlideKit.aspect()[0])}px` });
       document.body.append(holder);
       const api = window.SlideKitScene(holder, { ...obj, playbar: false }, { always: true, capture: true });
       setTimeout(() => {
@@ -2176,7 +2285,9 @@
 
   /* ---------------- 启动：加载示例或上次内容 ---------------- */
   function boot() {
+    // Notes in an opened file were unlocked before the editor was built (see portable.js).
     if ($('#slidekit-project-v1')) state.config = SlideKitPortable.getProject(document);
+    if (state.config.lockedNotes) { const { lockedNotes: _l, ...rest } = state.config; state.config = rest; }
     applyGlobalSettings();
     if (state.config.slides.length === 0) {
       state.config.slides = [

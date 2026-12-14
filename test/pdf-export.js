@@ -84,7 +84,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMD
       new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) if (n.classList?.contains('pdf-print-frame')) n.contentWindow.print = () => { window.__printed++; window.__printedSheets = n.contentDocument.querySelectorAll('.pp-sheet').length; }; })
         .observe(document.body, { childList: true });
     });
-    await page.getByRole('button', { name: '生成并打印' }).click();
+    await page.getByRole('button', { name: '用打印窗口输出' }).click();
     await page.waitForFunction(() => window.__printed === 1);
     assert.equal(await page.evaluate(() => window.__printedSheets), 2);
 
@@ -101,6 +101,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMD
     await local.locator('.is-active .sk-title').waitFor();
     const pending = local.waitForEvent('download');
     await local.locator('#btnExportHTML').click();
+    await local.getByRole('button', { name: '保留备注（可读）' }).click();
     await local.getByLabel('选择引用文件所在的文件夹').setInputFiles(dir);
     const chunks = [];
     for await (const c of await (await pending).createReadStream()) chunks.push(c);

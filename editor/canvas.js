@@ -2,8 +2,8 @@
 window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel, saveText, saveLayerName, masterOf, guides }) {
   const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', shape: '形状', line: '线条', table: '表格', chart: '图表', diagram: '图示', media: '音视频', scene3d: '3D 场景' };
   const lineNames = { straight: '直线', arrow: '箭头线', elbow: '肘形连接线' };
-  const chartNames = { bar: '柱状图', line: '折线图' };
-  const diagramNames = { process: '流程图', hierarchy: '层级图', cycle: '循环图' };
+  const chartNames = { bar: '柱状图', stackedBar: '堆积柱状图', line: '折线图', area: '面积图', scatter: '散点图', pie: '饼图', doughnut: '环形图' };
+  const diagramNames = { process: '流程图', hierarchy: '层级图', cycle: '循环图', pyramid: '金字塔', funnel: '漏斗', timeline: '时间线', matrix: '矩阵', radial: '辐射图', venn: '韦恩图' };
   const mediaNames = { video: '视频', audio: '音频' };
   const variants = { line: lineNames, chart: chartNames, diagram: diagramNames, media: mediaNames, shape: null };
   const presetNames = { triangle: '三角形', diamond: '菱形', arrow: '箭头', star: '五角星', hexagon: '六边形',
@@ -163,7 +163,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       grid.className = 'canvas-grid';
       grid.setAttribute('aria-hidden', 'true');
       grid.style.setProperty('--grid-x', `${view.gridStep}%`);
-      grid.style.setProperty('--grid-y', `${view.gridStep * 16 / 9}%`);
+      const [aw, ah] = SlideKit.aspect();
+      grid.style.setProperty('--grid-y', `${view.gridStep * aw / ah}%`);
       frame.append(grid);
     }
     const g = guides?.();
@@ -182,7 +183,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
         ruler.className = `canvas-ruler canvas-ruler-${axis}`;
         ruler.dataset.rulerAxis = axis;
         ruler.title = '从标尺拖出参考线';
-        const count = axis === 'x' ? 16 : 9;
+        // Ticks every 100 design px; the page is 1600 px wide and its height follows the aspect.
+        const [aw, ah] = SlideKit.aspect();
+        const count = axis === 'x' ? 16 : Math.round(16 * ah / aw);
         for (let i = 1; i < count; i++) {
           const tick = document.createElement('span');
           tick.style[axis === 'x' ? 'left' : 'top'] = `${i * 100 / count}%`;
@@ -556,7 +559,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   /* Format part of the text being edited. Returns true when it handled the request. */
   function formatSelection(key, value) {
     if (!textEdit || !textEdit.range || textEdit.range.start === textEdit.range.end) return false;
-    if (!['bold', 'italic', 'underline', 'strikethrough', 'color', 'fontSize', 'fontFamily'].includes(key)) return false;
+    if (!['bold', 'italic', 'underline', 'strikethrough', 'color', 'fontSize', 'fontFamily', 'link'].includes(key)) return false;
     const { input, obj, range } = textEdit;
     const runs = readEditorRuns(input);
     const text = runs.map(r => r.text).join('');
@@ -581,8 +584,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
      alignment or line height. The change is committed to obj.paragraphs right away and the
      editor's own text-align previews the first touched line. */
   function formatParagraphs(key, value) {
-    if (!textEdit?.range || !['align', 'lineHeight', 'spaceBefore', 'indent', 'paraFill'].includes(key)) return false;
-    if (key === 'paraFill') key = 'fill';
+    if (!textEdit?.range || !['align', 'lineHeight', 'spaceBefore', 'indent', 'paraFill', 'paraBorder', 'paraBorderColor'].includes(key)) return false;
+    key = { paraFill: 'fill', paraBorder: 'border', paraBorderColor: 'borderColor' }[key] || key;
     const { input, obj, range } = textEdit;
     const text = editorText(input);
     const lineOf = pos => text.slice(0, pos).split('\n').length - 1;
@@ -590,7 +593,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const last = lineOf(range.end > range.start && text[range.end - 1] === '\n' ? range.end - 1 : range.end);
     const count = text.split('\n').length;
     const paras = Array.from({ length: count }, (_, i) => ({ ...(textEdit.paragraphs?.[i] ?? obj.paragraphs?.[i] ?? {}) }));
-    const boxValue = key === 'align' ? (obj.align || 'left') : key === 'lineHeight' ? obj.lineHeight : (key === 'fill' ? '' : 0);
+    const boxValue = key === 'align' ? (obj.align || 'left') : key === 'lineHeight' ? obj.lineHeight : (['fill', 'border', 'borderColor'].includes(key) ? '' : 0);
     for (let i = first; i <= last; i++) { if (value === '' || value == null || value === boxValue) delete paras[i][key]; else paras[i][key] = value; }
     textEdit.paragraphs = paras;
     renderEditorRuns(input, readEditorRuns(input), obj);
@@ -610,6 +613,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const on = inside.filter(r => effective(r, k)).length;
       state[k] = on === 0 ? 'false' : on === inside.length ? 'true' : 'mixed';
     }
+    state.link = inside.every(r => r.link && r.link === inside[0].link) ? inside[0].link : '';
     for (const k of ['fontSize', 'color', 'fontFamily']) {
       const values = new Set(inside.map(r => effective(r, k)));
       state[k] = values.size === 1 ? [...values][0] : null;
@@ -699,6 +703,32 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     choose(slide, index);
     const rows = obj.type === 'table' ? (obj.rows || []).map(r => r.map(String)) : chartSheet(obj);
     if (!rows.length) rows.push(['']);
+    // Table cell formats (merges, fill, alignment) are edited on a copy and saved with the rows.
+    let cells = obj.type === 'table' ? structuredClone(obj.cells || {}) : null;
+    let sel = null; // { r0, c0, r1, c1 } cell range for table formatting
+    const fmtOf = (r, c) => cells?.[`${r},${c}`] || {};
+    const covered = () => {
+      const out = new Set();
+      for (const key of Object.keys(cells || {})) {
+        const [r, c] = key.split(',').map(Number);
+        const { rowspan = 1, colspan = 1 } = cells[key];
+        for (let i = 0; i < rowspan; i++) for (let j = 0; j < colspan; j++) if (i || j) out.add(`${r + i},${c + j}`);
+      }
+      return out;
+    };
+    // Inserting or removing rows/columns moves the formats with their cells.
+    const shiftCells = (axis, at, delta) => {
+      if (!cells) return;
+      const next = {};
+      for (const [key, f] of Object.entries(cells)) {
+        let [r, c] = key.split(',').map(Number);
+        const v = axis === 'r' ? r : c;
+        if (delta < 0 && v === at) continue;
+        if (v >= at + (delta < 0 ? 1 : 0)) { if (axis === 'r') r += delta; else c += delta; }
+        next[`${r},${c}`] = f;
+      }
+      cells = next;
+    };
     const panel = document.createElement('div');
     panel.className = `grid-editor grid-editor-${obj.type}`;
     panel.setAttribute('role', 'group');
@@ -709,10 +739,20 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const render = focus => {
       table.replaceChildren();
       const width = Math.max(...rows.map(r => r.length));
+      const hidden = cells ? covered() : new Set();
       rows.forEach((row, r) => {
         const tr = document.createElement('tr');
         for (let c = 0; c < width; c++) {
+          if (hidden.has(`${r},${c}`)) continue;
           const td = document.createElement('td');
+          if (cells) {
+            const f = fmtOf(r, c);
+            if (f.rowspan > 1) td.rowSpan = f.rowspan;
+            if (f.colspan > 1) td.colSpan = f.colspan;
+            if (f.fill) td.style.backgroundColor = f.fill;
+            const inSel = sel && r >= Math.min(sel.r0, sel.r1) && r <= Math.max(sel.r0, sel.r1) && c >= Math.min(sel.c0, sel.c1) && c <= Math.max(sel.c0, sel.c1);
+            td.classList.toggle('is-cell-selected', !!inSel);
+          }
           const input = document.createElement('input');
           input.value = row[c] ?? '';
           input.dataset.r = r; input.dataset.c = c;
@@ -721,7 +761,16 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
             : `第 ${r + 1} 行第 ${c + 1} 列`);
           if (obj.type === 'chart' && r === 0 && c === 0) input.disabled = true;
           if (obj.type === 'chart' && r > 0 && c > 0) input.inputMode = 'decimal';
+          if (cells) {
+            const f = fmtOf(r, c);
+            if (f.align) input.style.textAlign = f.align;
+            if (f.bold) input.style.fontWeight = '700';
+            if (f.color) input.style.color = f.color;
+          }
           input.addEventListener('input', () => { rows[r][c] = input.value; });
+          // Shift+click extends the cell selection; a plain focus starts a new one.
+          input.addEventListener('mousedown', e => { if (cells && e.shiftKey && sel) { e.preventDefault(); sel = { ...sel, r1: r, c1: c }; render([r, c]); } });
+          input.addEventListener('focus', () => { if (cells && !(sel && sel.r1 === r && sel.c1 === c && (sel.r0 !== r || sel.c0 !== c))) { sel = { r0: r, c0: c, r1: r, c1: c }; table.querySelectorAll('.is-cell-selected').forEach(n => n.classList.remove('is-cell-selected')); td.classList.add('is-cell-selected'); } });
           td.append(input);
           tr.append(td);
         }
@@ -731,11 +780,42 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     };
     const btn = (label, run) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', run); tools.append(b); return b; };
     const current = () => { const a = document.activeElement; return a?.dataset?.r != null ? [Number(a.dataset.r), Number(a.dataset.c)] : [rows.length - 1, 0]; };
-    btn(obj.type === 'chart' ? '＋系列' : '＋行', () => { const [r] = current(); rows.splice(r + 1, 0, Array(rows[0].length).fill('')); render([r + 1, 0]); });
+    btn(obj.type === 'chart' ? '＋系列' : '＋行', () => { const [r] = current(); rows.splice(r + 1, 0, Array(rows[0].length).fill('')); shiftCells('r', r + 1, 1); render([r + 1, 0]); });
     // Charts append categories at the end (the first column holds series names).
-    btn(obj.type === 'chart' ? '＋分类' : '＋列', () => { const [, cur] = current(); const c = obj.type === 'chart' ? rows[0].length - 1 : cur; rows.forEach(row => row.splice(c + 1, 0, '')); render([0, c + 1]); });
-    btn(obj.type === 'chart' ? '删系列' : '删行', () => { const [r] = current(); if (rows.length > (obj.type === 'chart' ? 2 : 1) && !(obj.type === 'chart' && r === 0)) { rows.splice(r, 1); render([Math.max(0, r - 1), 0]); } });
-    btn(obj.type === 'chart' ? '删分类' : '删列', () => { const [, c] = current(); if (rows[0].length > (obj.type === 'chart' ? 2 : 1) && !(obj.type === 'chart' && c === 0)) { rows.forEach(row => row.splice(c, 1)); render([0, Math.max(0, c - 1)]); } });
+    btn(obj.type === 'chart' ? '＋分类' : '＋列', () => { const [, cur] = current(); const c = obj.type === 'chart' ? rows[0].length - 1 : cur; rows.forEach(row => row.splice(c + 1, 0, '')); shiftCells('c', c + 1, 1); render([0, c + 1]); });
+    btn(obj.type === 'chart' ? '删系列' : '删行', () => { const [r] = current(); if (rows.length > (obj.type === 'chart' ? 2 : 1) && !(obj.type === 'chart' && r === 0)) { rows.splice(r, 1); shiftCells('r', r, -1); render([Math.max(0, r - 1), 0]); } });
+    btn(obj.type === 'chart' ? '删分类' : '删列', () => { const [, c] = current(); if (rows[0].length > (obj.type === 'chart' ? 2 : 1) && !(obj.type === 'chart' && c === 0)) { rows.forEach(row => row.splice(c, 1)); shiftCells('c', c, -1); render([0, Math.max(0, c - 1)]); } });
+    if (cells) {
+      const range = () => sel ? { r0: Math.min(sel.r0, sel.r1), r1: Math.max(sel.r0, sel.r1), c0: Math.min(sel.c0, sel.c1), c1: Math.max(sel.c0, sel.c1) } : null;
+      const eachSel = fn => { const g = range(); if (!g) return; for (let r = g.r0; r <= g.r1; r++) for (let c = g.c0; c <= g.c1; c++) fn(r, c); };
+      const setFmt = (r, c, patch) => {
+        const key = `${r},${c}`;
+        const f = { ...(cells[key] || {}), ...patch };
+        for (const k of Object.keys(f)) if (f[k] === '' || f[k] == null || f[k] === false) delete f[k];
+        if (Object.keys(f).length) cells[key] = f; else delete cells[key];
+      };
+      btn('合并单元格', () => {
+        const g = range();
+        if (!g || (g.r0 === g.r1 && g.c0 === g.c1)) return;
+        // Unmerge anything inside first, keep the text of the other cells by joining it into the first.
+        eachSel((r, c) => { setFmt(r, c, { rowspan: null, colspan: null }); });
+        const texts = [];
+        eachSel((r, c) => { if (rows[r]?.[c]) texts.push(rows[r][c]); if (r !== g.r0 || c !== g.c0) rows[r][c] = ''; });
+        rows[g.r0][g.c0] = texts.join(' ');
+        setFmt(g.r0, g.c0, { rowspan: g.r1 - g.r0 + 1 > 1 ? g.r1 - g.r0 + 1 : null, colspan: g.c1 - g.c0 + 1 > 1 ? g.c1 - g.c0 + 1 : null });
+        sel = { r0: g.r0, c0: g.c0, r1: g.r0, c1: g.c0 };
+        render([g.r0, g.c0]);
+      });
+      btn('拆分', () => { eachSel((r, c) => setFmt(r, c, { rowspan: null, colspan: null })); render(); });
+      for (const [label, align] of [['居左', 'left'], ['居中', 'center'], ['居右', 'right']]) btn(label, () => { eachSel((r, c) => setFmt(r, c, { align: align === 'left' ? null : align })); render(); });
+      btn('加粗', () => { let on = false; eachSel((r, c) => { if (!fmtOf(r, c).bold) on = true; }); eachSel((r, c) => setFmt(r, c, { bold: on || null })); render(); });
+      const fill = document.createElement('input');
+      Object.assign(fill, { type: 'color', value: '#1d3a52', title: '单元格底色' });
+      fill.setAttribute('aria-label', '单元格底色');
+      fill.addEventListener('change', () => { eachSel((r, c) => setFmt(r, c, { fill: fill.value })); render(); });
+      tools.append(fill);
+      btn('清除底色', () => { eachSel((r, c) => setFmt(r, c, { fill: null })); render(); });
+    }
     btn('完成', () => finishGridEdit(true)).className = 'grid-done';
     panel.addEventListener('keydown', event => {
       if (event.isComposing || event.keyCode === 229) return;
@@ -748,27 +828,32 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       event.stopPropagation();
     });
     panel.addEventListener('pointerdown', e => e.stopPropagation());
-    panel.addEventListener('focusout', () => setTimeout(() => { if (gridEdit?.panel === panel && !panel.contains(document.activeElement)) finishGridEdit(true); }));
+    // Leaving the editor (not re-rendering inside it) saves it.
+    panel.addEventListener('focusout', event => { if (event.relatedTarget && panel.contains(event.relatedTarget)) return; setTimeout(() => { if (gridEdit?.panel === panel && !panel.contains(document.activeElement) && document.activeElement !== document.body) finishGridEdit(true); }); });
     panel.append(table, tools);
     box.classList.add('is-editing-grid');
     host.querySelector('.is-active .sk-canvas')?.append(panel);
     // Sit over the object, inside the canvas.
     const r = coordinates(box);
     Object.assign(panel.style, { left: `${r.x}%`, top: `${r.y}%`, minWidth: `${r.w}%` });
-    gridEdit = { panel, box, slide, index, obj, rows };
+    gridEdit = { panel, box, slide, index, obj, rows, getCells: () => cells };
     render([obj.type === 'chart' ? 1 : 0, 0]);
   }
   function finishGridEdit(commit = true) {
     if (!gridEdit) return;
-    const { panel, box, slide, index, obj, rows } = gridEdit;
+    const { panel, box, slide, index, obj, rows, getCells } = gridEdit;
     gridEdit = null;
     panel.remove();
     box.classList.remove('is-editing-grid');
     if (!commit || slide.objects[index] !== obj) return;
-    const before = JSON.stringify(obj.type === 'table' ? obj.rows : [obj.labels, obj.series]);
-    if (obj.type === 'table') obj.rows = rows.map(r => r.map(v => v.trim()));
-    else sheetToChart(obj, rows);
-    if (JSON.stringify(obj.type === 'table' ? obj.rows : [obj.labels, obj.series]) !== before) changed();
+    const snapshot = () => JSON.stringify(obj.type === 'table' ? [obj.rows, obj.cells ?? null] : [obj.labels, obj.series]);
+    const before = snapshot();
+    if (obj.type === 'table') {
+      obj.rows = rows.map(r => r.map(v => v.trim()));
+      const cells = getCells();
+      if (cells && Object.keys(cells).length) obj.cells = cells; else delete obj.cells;
+    } else sheetToChart(obj, rows);
+    if (snapshot() !== before) changed();
   }
   host.addEventListener('dblclick', event => {
     const grid = event.target.closest('.is-active .sk-object-table[data-object], .is-active .sk-object-chart[data-object]');
@@ -1079,7 +1164,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       if (g.resize || event.altKey) return base;
       const anchors = [0, 50, 100, ...(guides?.()?.[axis] || [])];
       if (view.snapGrid) {
-        const step = axis === 'x' ? view.gridStep : view.gridStep * 16 / 9;
+        const [aw, ah] = SlideKit.aspect();
+        const step = axis === 'x' ? view.gridStep : view.gridStep * aw / ah;
         for (let v = step; v < 100; v += step) anchors.push(Math.round(v * 1000) / 1000);
       }
       for (const node of g.frame.querySelectorAll('[data-object]')) {
@@ -1853,9 +1939,9 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       preset === 'arrow' ? { arrowEnd: true } : preset === 'elbow' ? { lineShape: 'elbow', arrowEnd: true, direction: 'down', h: 20 } : {});
     if (type === 'table') Object.assign(obj, { w: 48, h: 28, rows: [['项目', '数值', '备注'], ['A', '12', ''], ['B', '20', '']] });
     if (type === 'chart') Object.assign(obj, { chartType: preset, w: 44, h: 36, labels: ['一月', '二月', '三月', '四月'],
-      series: [{ name: '系列 1', values: [12, 19, 15, 24] }, { name: '系列 2', values: [8, 11, 18, 14] }] });
+      series: [{ name: '系列 1', values: [12, 19, 15, 24] }, ...(['pie', 'doughnut'].includes(preset) ? [] : [{ name: '系列 2', values: [8, 11, 18, 14] }])] });
     if (type === 'diagram') Object.assign(obj, { layout: preset, w: 56, h: 30,
-      text: preset === 'hierarchy' ? '总负责人\n  部门 A\n    小组 1\n  部门 B' : '计划\n执行\n检查\n改进' });
+      text: preset === 'hierarchy' ? '总负责人\n  部门 A\n    小组 1\n  部门 B' : preset === 'radial' ? '核心\n要素一\n要素二\n要素三\n要素四' : preset === 'venn' ? '集合 A\n集合 B\n集合 C' : preset === 'timeline' ? '2021 起步\n2022 成长\n2023 扩展\n2024 成熟' : '计划\n执行\n检查\n改进' });
     if (type === 'scene3d') Object.assign(obj, { w: 44, h: 52, lights: 'lab', autoRotate: .4, camera: { dist: 9, rx: 15, ry: -20 },
       nodes: [{ id: 'molecule-1', kind: 'molecule', preset: 'glucose', label: '葡萄糖', labelOffset: 2.4 }] });
     if (type === 'media') Object.assign(obj, { kind: preset, src: '', w: preset === 'audio' ? 30 : 40, h: preset === 'audio' ? 8 : 34 });
@@ -2159,6 +2245,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       Object.assign(font, { type: 'number', value: obj.fontSize ?? 36, min: 8, max: 180 });
       font.addEventListener('input', () => { if (font.validity.valid && font.value) { obj.fontSize = font.valueAsNumber; refresh(); } });
       section.append(fieldRow('字号（设计像素）', font));
+      section.append(fieldRow('文字过多时自动缩小', selectInput(obj.autofit === true ? 'yes' : 'no', ['no', 'yes'], { no: '否', yes: '是' }, v => { if (v === 'yes') obj.autofit = true; else delete obj.autofit; changed(); })));
       section.append(fieldRow('文字对齐', selectInput(obj.align || 'left', ['left', 'center', 'right'], { left: '左', center: '居中', right: '右' }, v => { obj.align = v; refresh(); })));
     } else if (obj.type === 'image') {
       section.append(fieldRow('图片地址', textInput(obj.src, 'HTTPS 地址、相对路径或图片 data URL', v => { obj.src = v; refresh(); })));
@@ -2246,11 +2333,12 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       upload.addEventListener('change', () => {
         const file = upload.files[0];
         if (!file) return;
-        if (!/^(audio|video)\//.test(file.type) || file.size > 20 * 1024 * 1024) {
-          message.textContent = '请选择不超过 20 MB 的音频或视频文件。';
+        if (!/^(audio|video)\//.test(file.type) || file.size > 200 * 1024 * 1024) {
+          message.textContent = '请选择不超过 200 MB 的音频或视频文件。';
           return;
         }
         const reader = new FileReader();
+        if (file.size > 30 * 1024 * 1024) message.textContent = `文件约 ${Math.round(file.size / 1048576)} MB，嵌入后导出的 HTML 会相应变大。`;
         reader.onload = () => {
           if (!upload.isConnected || slide !== activeSlide() || objects[selected] !== obj) return;
           obj.src = reader.result;
@@ -2457,7 +2545,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const axis = key === 'ArrowLeft' || key === 'ArrowRight' ? 'x' : 'y';
     const size = axis === 'x' ? 'w' : 'h';
     const entries = [...selectedIndices].map(i => ({ obj: slide.objects[i], rect: coordinates(frame.querySelector(`[data-object="${i}"]`)) }));
-    const step = (fast ? 10 : 1) * 100 / (axis === 'x' ? 1600 : 900);
+    const [aw, ah] = SlideKit.aspect();
+    const step = (fast ? 10 : 1) * 100 / (axis === 'x' ? 1600 : 1600 * ah / aw);
     const delta = clamp(key === 'ArrowLeft' || key === 'ArrowUp' ? -step : step,
       -Math.min(...entries.map(e => e.rect[axis])), 100 - Math.max(...entries.map(e => e.rect[axis] + e.rect[size])));
     if (delta) {

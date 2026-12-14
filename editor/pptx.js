@@ -147,8 +147,12 @@
     if (!pres) throw new Error('缺少 ppt/presentation.xml，不是 PowerPoint 文件');
     const sz = kid(pres.documentElement, 'sldSz');
     const W = int(attr(sz, 'cx'), 12192000), H = int(attr(sz, 'cy'), 6858000);
-    if (Math.abs(W / H - 16 / 9) > .02) warn(`原文件页面比例为 ${round(W / H, 2)}:1，已按 16:9 画布等比拉伸。`);
+    // Keep the source page shape: common ratios map to a named aspect, others are kept exactly.
+    const ratio = W / H;
+    const named = [['16:9', 16 / 9], ['16:10', 1.6], ['4:3', 4 / 3], ['a4', 297 / 210], ['1:1', 1], ['9:16', 9 / 16]].find(([, r]) => Math.abs(r - ratio) < .01);
+    const aspect = named ? named[0] : [round(W / 12700), round(H / 12700)];
     const slideWidthPt = W / 12700;
+    slideAspectH = H / W;
     const px = pt => round(pt / slideWidthPt * 1000, 1); // design px: 1000 = canvas width
     const presRels = await rels(zip, presPart);
     const core = parse(await zip.text('docProps/core.xml'));
@@ -198,7 +202,7 @@
     // Pick the editor theme from the first slide's background brightness.
     const bg = slides[0].fill;
     const light = !bg || hexToHsl(bg.slice(1))[2] > .55;
-    return { config: { brand, theme: light ? 'light' : 'dark', transition: 'fade', slides }, warnings };
+    return { config: { brand, theme: light ? 'light' : 'dark', transition: 'fade', ...(aspect !== '16:9' ? { aspect } : {}), slides }, warnings };
   }
 
   /* Placeholder lookup: a slide shape with <p:ph> but no geometry inherits from layout, then master. */
@@ -300,6 +304,7 @@
   const EXIT = { 1: 'fadeOut', 10: 'fadeOut', 2: 'flyOut', 3: 'wipeOut', 22: 'wipeOut', 53: 'zoomOut', 23: 'zoomOut', 21: 'wipeOut' };
   // Fly-in direction (presetSubtype) picks which side it enters from.
   const FLY_FROM = { 1: 'fromTop', 2: 'right', 4: 'up', 8: 'left' };
+  let slideAspectH = 9 / 16;
   function importAnimations(root, out, warn) {
     const timing = kid(root, 'timing');
     if (!timing) return;
@@ -311,17 +316,36 @@
       if (o._spid != null) byShape.set(o._spid, [...(byShape.get(o._spid) || []), i]);
       for (const g of o._gspid || []) byShape.set(g, [...(byShape.get(g) || []), i]);
     });
-    let order = 0, skipped = 0, matched = 0;
+    let order = 0, skipped = 0, matched = 0, iterated = false;
     for (const ctn of all(seq, 'cTn')) {
       const cls = attr(ctn, 'presetClass');
-      if (!cls || !['entr', 'emph', 'exit'].includes(cls)) { if (cls && cls !== 'mediacall') skipped++; continue; }
+      if (!cls || !['entr', 'emph', 'exit', 'path'].includes(cls)) { if (cls && cls !== 'mediacall') skipped++; continue; }
       const id = int(attr(ctn, 'presetID'));
       const target = all(ctn, 'spTgt')[0];
       const indices = byShape.get(attr(target, 'spid'));
       if (!indices) { skipped++; continue; }
       let anim = cls === 'entr' ? ENTRANCE[id] : cls === 'emph' ? EMPHASIS[id] : EXIT[id];
+      // Motion paths ("path" class) become SlideKit path effects: endpoint plus Bézier controls.
+      const motion = all(ctn, 'animMotion')[0];
+      let pathFx = null;
+      if (cls === 'path' || motion) {
+        const p = attr(motion, 'path') || '';
+        const nums = (p.match(/-?\d*\.?\d+(?:e-?\d+)?/gi) || []).map(Number);
+        // Path coordinates are fractions of the slide; SlideKit paths are design pixels (1600 wide).
+        const toPx = (x, y) => [Math.round(x * 1600), Math.round(y * 1600 * slideAspectH)];
+        if (nums.length >= 4) {
+          const end = toPx(nums.at(-2), nums.at(-1));
+          pathFx = { anim: 'path', pathX: end[0], pathY: end[1] };
+          const c = /C/i.test(p) && nums.length >= 8 ? nums.slice(2, 6) : null;
+          if (c) pathFx.pathControls = [...toPx(c[0], c[1]), ...toPx(c[2], c[3])];
+        }
+      }
+      if (cls === 'path' && !pathFx) { skipped++; continue; }
       if (cls === 'entr' && id === 2) anim = FLY_FROM[int(attr(ctn, 'presetSubtype'))] || 'up';
-      if (!anim) { anim = cls === 'entr' ? 'fade' : cls === 'emph' ? 'pulse' : 'fadeOut'; skipped++; }
+      if (pathFx) anim = 'path';
+      else if (!anim) { anim = cls === 'entr' ? 'fade' : cls === 'emph' ? 'pulse' : 'fadeOut'; skipped++; }
+      // Word/letter-by-letter text animation plays as one effect on the whole box.
+      if (all(ctn, 'iterate')[0]) iterated = true;
       const node = attr(ctn, 'nodeType');
       const trigger = node === 'withEffect' ? 'with' : node === 'afterEffect' ? 'after' : 'click';
       // Inner behaviours include a 1 ms visibility switch; the effect's length is the longest one.
@@ -333,13 +357,45 @@
         const obj = out.objects[index];
         obj.effects ||= [];
         // Group members play together: only the first follows the original trigger.
-        obj.effects.push({ anim, trigger: k ? 'with' : trigger, durationMs: Math.min(60000, dur), ...(delay > 0 ? { delayMs: Math.min(60000, delay) } : {}), order });
+        obj.effects.push({ anim, trigger: k ? 'with' : trigger, durationMs: Math.min(60000, dur), ...(delay > 0 ? { delayMs: Math.min(60000, delay) } : {}), ...(pathFx || {}), order });
       });
       matched++;
     }
     for (const o of out.objects) { delete o._spid; delete o._gspid; }
-    if (skipped) warn('部分动画（如路径动画、文字逐字动画或少见效果）已改为相近的效果或跳过。');
+    if (skipped) warn('部分少见的动画效果已改为相近的效果。');
+    if (iterated) warn('逐字/逐词出现的文字动画改为整段一起出现。');
     void matched;
+  }
+
+  /* DrawingML custom geometry → one SVG path scaled into a 100×100 box. Supports moveTo, lnTo,
+     cubicBezTo, quadBezTo, arcTo and close; guide formulas are not evaluated (numbers only). */
+  function customPath(custGeom) {
+    const parts = [];
+    for (const path of all(custGeom, 'path')) {
+      const pw = int(attr(path, 'w'), 0) || 1, ph = int(attr(path, 'h'), 0) || 1;
+      const pt = n => `${round(int(attr(n, 'x')) / pw * 100, 2)},${round(int(attr(n, 'y')) / ph * 100, 2)}`;
+      let cur = [0, 0];
+      for (const cmd of path.children) {
+        const pts = kids(cmd, 'pt');
+        if (pts.some(n => !/^-?\d+$/.test(attr(n, 'x') || '') || !/^-?\d+$/.test(attr(n, 'y') || ''))) return null; // guide names: can't evaluate
+        if (cmd.localName === 'moveTo') parts.push(`M${pt(pts[0])}`);
+        else if (cmd.localName === 'lnTo') parts.push(`L${pt(pts[0])}`);
+        else if (cmd.localName === 'cubicBezTo') parts.push(`C${pts.map(pt).join(' ')}`);
+        else if (cmd.localName === 'quadBezTo') parts.push(`Q${pts.map(pt).join(' ')}`);
+        else if (cmd.localName === 'close') parts.push('Z');
+        else if (cmd.localName === 'arcTo') {
+          // Elliptical arc given by radii and start/sweep angles (60000ths of a degree).
+          const wR = int(attr(cmd, 'wR')) / pw * 100, hR = int(attr(cmd, 'hR')) / ph * 100;
+          const st = int(attr(cmd, 'stAng')) / 60000 * Math.PI / 180, sw = int(attr(cmd, 'swAng')) / 60000 * Math.PI / 180;
+          const last = parts.join(' ').match(/(-?[\d.]+),(-?[\d.]+)(?!.*\d)/);
+          cur = last ? [+last[1], +last[2]] : cur;
+          const cx = cur[0] - wR * Math.cos(st), cy = cur[1] - hR * Math.sin(st);
+          const ex = cx + wR * Math.cos(st + sw), ey = cy + hR * Math.sin(st + sw);
+          parts.push(`A${round(wR, 2)},${round(hR, 2)} 0 ${Math.abs(sw) > Math.PI ? 1 : 0},${sw > 0 ? 1 : 0} ${round(ex, 2)},${round(ey, 2)}`);
+        } else return null;
+      }
+    }
+    return parts.length ? parts.join(' ') : null;
   }
 
   function geometry(ctx, xfrm, tf) {
@@ -440,7 +496,7 @@
           if (Object.keys(crop).length) img.crop = crop;
         }
         if (prst === 'ellipse') img.mask = 'ellipse';
-        else if (prst === 'roundRect') img.cornerRadius = Math.min(80, round(Math.min(g.w * 10, g.h * 10 * 9 / 16) * .17, 1));
+        else if (prst === 'roundRect') img.cornerRadius = Math.min(80, round(Math.min(g.w * 10, g.h * 10 * ctx.H / ctx.W) * .17, 1));
         else if (!['rect', 'custom'].includes(prst)) warn(`图片填充的 ${prst} 形状已改为矩形图片。`);
         out.objects.push(img);
         if (!paragraphsText(sp).trim()) return;
@@ -492,11 +548,12 @@
         if (prst === 'ellipse') shape.type = 'ellipse';
         else if (isRect) shape.type = 'rect';
         else if (PRESET_SHAPES[prst]) { shape.type = 'shape'; shape.preset = PRESET_SHAPES[prst]; }
+        else if (prst === 'custom' && customPath(kid(spPr, 'custGeom'))) { shape.type = 'shape'; shape.preset = 'custom'; shape.path = customPath(kid(spPr, 'custGeom')); }
         else { shape.type = 'rect'; warn(`部分形状（如 ${prst}）没有对应形状，已改为矩形。`); }
         if (shapeFill) shape.fill = shapeFill;
         if (gradient) shape.gradient = gradient;
         if (stroke) { shape.strokeStyle = stroke.style; shape.strokeWidth = stroke.width; if (stroke.color) shape.strokeColor = stroke.color; }
-        if (prst === 'roundRect') shape.cornerRadius = Math.min(80, round(Math.min(g.w * 10, g.h * 10 * 9 / 16) * .17, 1));
+        if (prst === 'roundRect') shape.cornerRadius = Math.min(80, round(Math.min(g.w * 10, g.h * 10 * ctx.H / ctx.W) * .17, 1));
         if (opacityOf(fill)) shape.opacity = opacityOf(fill);
         if (name) shape.layerName = name.slice(0, 80);
         out.objects.push(shape);
@@ -509,7 +566,7 @@
       if (shapeFill && shapeFill !== 'none') box.fill = shapeFill;
       if (gradient) box.gradient = gradient;
       if (stroke) { box.borderStyle = stroke.style; box.borderWidth = Math.min(32, stroke.width); if (stroke.color) box.borderColor = stroke.color; }
-      if (prst === 'roundRect') box.cornerRadius = Math.min(80, round(Math.min(g.w * 10, g.h * 10 * 9 / 16) * .17, 1));
+      if (prst === 'roundRect') box.cornerRadius = Math.min(80, round(Math.min(g.w * 10, g.h * 10 * ctx.H / ctx.W) * .17, 1));
     } else { delete box.rotation; if (g.rotation) box.rotation = g.rotation; delete box.flipX; delete box.flipY; }
     applyTextFormat(ctx, sp, box);
     const key = placeholderKey(sp);
@@ -547,6 +604,7 @@
     const sz = int(pick('sz'), 1800) / 100;
     const scale = int(attr(kid(bodyPr, 'normAutofit'), 'fontScale'), 100000) / 100000;
     box.fontSize = Math.max(8, Math.min(180, px(sz * scale)));
+    if (kid(bodyPr, 'normAutofit')) box.autofit = true;
     if (pick('b') === '1') box.bold = true;
     if (pick('i') === '1') box.italic = true;
     const u = pick('u');
@@ -638,6 +696,95 @@
     if (merged.some(r => Object.keys(r).length > 1) && merged.map(r => r.text).join('') === box.text) box.runs = merged;
   }
 
+  /* A picture part as a data URL the browser can show. PNG/JPEG/GIF/WebP pass through; BMP is
+     converted to PNG; EMF/WMF yield their embedded bitmap when they contain one (common for
+     pasted screenshots and charts), otherwise nothing. */
+  async function pictureData(ctx, path) {
+    const mime = mimeOf(path);
+    if (/^image\/(png|jpeg|gif|webp)$/.test(mime)) return dataURL(ctx.zip, path);
+    const bytes = await ctx.zip.bytes(path);
+    if (!bytes) return null;
+    const ext = path.split('.').pop().toLowerCase();
+    let dib = null;
+    if (ext === 'bmp' || ext === 'dib') dib = bytes[0] === 0x42 && bytes[1] === 0x4d ? bytes.subarray(14) : bytes;
+    else if (ext === 'emf') dib = largestEmfBitmap(bytes);
+    else if (ext === 'wmf') dib = largestWmfBitmap(bytes);
+    const url = dib && dibToPNG(dib);
+    if (url) return url;
+    ctx.warn(`有 ${ext.toUpperCase()} 格式的矢量图浏览器无法显示，已留空，请在原文件中另存为 PNG 后替换。`);
+    return null;
+  }
+  // EMR_STRETCHDIBITS (81) / EMR_BITBLT (76) / EMR_STRETCHBLT (77) records carry a DIB.
+  function largestEmfBitmap(b) {
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let best = null, p = 0;
+    while (p + 8 <= b.length) {
+      const type = v.getUint32(p, true), size = v.getUint32(p + 4, true);
+      if (size < 8 || p + size > b.length) break;
+      const offsets = { 81: [48, 52, 56, 60], 76: [84, 88, 92, 96], 77: [100, 104, 108, 112] }[type];
+      if (offsets) {
+        const [ohdr, chdr, obits, cbits] = offsets.map(o => v.getUint32(p + o, true));
+        if (chdr && cbits && ohdr + chdr <= size && obits + cbits <= size) {
+          const dib = new Uint8Array(chdr + cbits);
+          dib.set(b.subarray(p + ohdr, p + ohdr + chdr), 0);
+          dib.set(b.subarray(p + obits, p + obits + cbits), chdr);
+          if (!best || dib.length > best.length) best = dib;
+        }
+      }
+      if (type === 14) break; // EMR_EOF
+      p += size;
+    }
+    return best;
+  }
+  // META_STRETCHDIB (0x0F43) / META_DIBSTRETCHBLT (0x0B41) records in a WMF.
+  function largestWmfBitmap(b) {
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let p = v.getUint32(0, true) === 0x9AC6CDD7 ? 22 : 0; // skip placeable header
+    p += v.getUint16(p + 2, true) * 2; // header size in words
+    let best = null;
+    while (p + 6 <= b.length) {
+      const size = v.getUint32(p, true) * 2, fn = v.getUint16(p + 4, true);
+      if (size < 6 || p + size > b.length) break;
+      const skip = fn === 0x0F43 ? 28 : fn === 0x0B41 ? 26 : 0;
+      if (skip) { const dib = b.subarray(p + skip, p + size); if (!best || dib.length > best.length) best = dib; }
+      if (fn === 0) break;
+      p += size;
+    }
+    return best;
+  }
+  // Decode an uncompressed DIB (24/32-bit, or 8/4/1-bit with palette) into a PNG data URL.
+  function dibToPNG(dib) {
+    try {
+      const v = new DataView(dib.buffer, dib.byteOffset, dib.byteLength);
+      const hs = v.getUint32(0, true), w = v.getInt32(4, true), hRaw = v.getInt32(8, true), bpp = v.getUint16(14, true), comp = v.getUint32(16, true);
+      const h = Math.abs(hRaw);
+      if (w <= 0 || h <= 0 || w * h > 40e6 || (comp !== 0 && comp !== 3)) return null;
+      const colors = bpp <= 8 ? (v.getUint32(32, true) || 1 << bpp) : 0;
+      const pal = hs + (comp === 3 && hs === 40 ? 12 : 0);
+      const data = pal + colors * 4;
+      const stride = Math.ceil(w * bpp / 32) * 4;
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx2 = canvas.getContext('2d');
+      const img = ctx2.createImageData(w, h);
+      for (let y = 0; y < h; y++) {
+        const row = data + (hRaw > 0 ? h - 1 - y : y) * stride;
+        for (let x = 0; x < w; x++) {
+          let r, g, bl, a = 255;
+          if (bpp === 24 || bpp === 32) { const o = row + x * (bpp / 8); bl = dib[o]; g = dib[o + 1]; r = dib[o + 2]; if (bpp === 32 && dib[o + 3]) a = dib[o + 3]; }
+          else {
+            const bit = x * bpp, byte = dib[row + (bit >> 3)], idx = (byte >> (8 - bpp - (bit & 7))) & ((1 << bpp) - 1);
+            const o = pal + idx * 4; bl = dib[o]; g = dib[o + 1]; r = dib[o + 2];
+          }
+          const i = (y * w + x) * 4;
+          img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = bl; img.data[i + 3] = a;
+        }
+      }
+      ctx2.putImageData(img, 0, 0);
+      return canvas.toDataURL('image/png');
+    } catch (_) { return null; }
+  }
+
   async function readPicture(ctx, pic, tf, group, out) {
     const xfrm = xfrmOf(ctx, pic);
     const g = xfrm && geometry(ctx, xfrm, tf);
@@ -654,8 +801,11 @@
       const media = { type: 'media', kind: kindIsAudio ? 'audio' : 'video', ...g, ...(group ? { group } : {}) };
       delete media.flipX; delete media.flipY;
       if (rel?.external) media.src = rel.target;
-      else if (rel && ctx.zip.size(rel.target) <= MEDIA_LIMIT) media.src = await dataURL(ctx.zip, rel.target);
-      else if (rel) { media.src = ''; ctx.warn(`有音视频超过 20 MB，未嵌入（${rel.target.split('/').pop()}），请在编辑器里重新选择文件。`); }
+      else if (rel) {
+        // Always embed so nothing goes missing; very large media make the HTML big, so say so.
+        media.src = await dataURL(ctx.zip, rel.target);
+        if (ctx.zip.size(rel.target) > MEDIA_LIMIT) ctx.warn(`已嵌入较大的音视频（${rel.target.split('/').pop()}，约 ${Math.round(ctx.zip.size(rel.target) / 1048576)} MB），导出的 HTML 会相应变大。`);
+      }
       if (name) media.layerName = name.slice(0, 80);
       out.objects.push(media);
       return;
@@ -667,10 +817,7 @@
     if (rel.external) img.src = rel.target;
     else {
       // r:embed is the raster picture; for SVG icons Office stores a PNG fallback there.
-      if (!/^image\/(png|jpeg|gif|webp)$/.test(mimeOf(rel.target))) {
-        ctx.warn(`有 ${rel.target.split('.').pop().toUpperCase()} 格式的图片浏览器无法显示，已留空，请替换为 PNG 或 JPEG。`);
-        img.src = '';
-      } else img.src = await dataURL(ctx.zip, rel.target);
+      img.src = await pictureData(ctx, rel.target) || '';
     }
     const src = kid(kid(pic, 'blipFill'), 'srcRect');
     if (src) {
@@ -679,7 +826,7 @@
       if (Object.keys(crop).length) img.crop = crop;
     }
     const prst = attr(kid(kid(pic, 'spPr'), 'prstGeom'), 'prst');
-    if (prst === 'roundRect') img.cornerRadius = Math.min(80, round(Math.min(g.w * 10, g.h * 10 * 9 / 16) * .17, 1));
+    if (prst === 'roundRect') img.cornerRadius = Math.min(80, round(Math.min(g.w * 10, g.h * 10 * ctx.H / ctx.W) * .17, 1));
     if (prst === 'ellipse') img.mask = 'ellipse';
     out.objects.push(img);
   }
@@ -691,9 +838,28 @@
     delete g.flipX; delete g.flipY;
     const tbl = all(frame, 'tbl')[0];
     if (tbl) {
-      const rows = kids(tbl, 'tr').map(tr => kids(tr, 'tc').filter(tc => attr(tc, 'hMerge') !== '1').map(tc => paragraphsText(tc)));
+      // Keep the full grid (merged-away cells stay as empty strings) and record merges and fills per cell.
+      const cells = {};
+      const rows = kids(tbl, 'tr').map((tr, r) => kids(tr, 'tc').map((tc, c) => {
+        const f = {};
+        const span = int(attr(tc, 'gridSpan'), 1), rspan = int(attr(tc, 'rowSpan'), 1);
+        if (span > 1) f.colspan = span;
+        if (rspan > 1) f.rowspan = rspan;
+        const tcPr = kid(tc, 'tcPr');
+        const fill = ctx.color(kid(tcPr, 'solidFill'))?.hex;
+        if (fill) f.fill = fill;
+        const algn = attr(kid(kid(kid(tc, 'txBody'), 'p'), 'pPr'), 'algn');
+        if (algn === 'ctr') f.align = 'center'; else if (algn === 'r') f.align = 'right';
+        const anchor = attr(tcPr, 'anchor');
+        if (anchor === 'ctr') f.valign = 'middle'; else if (anchor === 'b') f.valign = 'bottom';
+        if (all(tc, 'rPr').some(n => attr(n, 'b') === '1')) f.bold = true;
+        const color = ctx.color(all(tc, 'rPr').map(n => kid(n, 'solidFill')).find(Boolean))?.hex;
+        if (color) f.color = color;
+        if (Object.keys(f).length) cells[`${r},${c}`] = f;
+        return attr(tc, 'hMerge') === '1' || attr(tc, 'vMerge') === '1' ? '' : paragraphsText(tc);
+      }));
       const sizes = all(tbl, 'rPr').map(r => int(attr(r, 'sz'))).filter(Boolean);
-      const obj = { type: 'table', ...g, rows, ...(group ? { group } : {}) };
+      const obj = { type: 'table', ...g, rows, ...(Object.keys(cells).length ? { cells } : {}), ...(group ? { group } : {}) };
       if (sizes.length) obj.fontSize = Math.max(8, Math.min(80, ctx.px(sizes.sort((a, b) => a - b)[sizes.length >> 1] / 100)));
       const first = kid(tbl, 'tblPr');
       if (first && attr(first, 'firstRow') !== '1') obj.header = false;
@@ -707,14 +873,16 @@
       const plot = all(doc, 'plotArea')[0];
       const kind = plot && [...plot.children].find(c => /Chart$/.test(c.localName));
       if (kind) {
-        const chartType = /line|area|scatter/i.test(kind.localName) ? 'line' : 'bar';
-        if (!/bar|line|area|scatter/i.test(kind.localName)) ctx.warn(`图表类型 ${kind.localName} 已改为柱状图。`);
+        const grouping = attr(kid(kind, 'grouping'), 'val');
+        const chartType = { pieChart: 'pie', pie3DChart: 'pie', ofPieChart: 'pie', doughnutChart: 'doughnut', areaChart: 'area', area3DChart: 'area', scatterChart: 'scatter', bubbleChart: 'scatter', lineChart: 'line', line3DChart: 'line', radarChart: 'line' }[kind.localName]
+          || (/stacked/i.test(grouping || '') ? 'stackedBar' : 'bar');
+        if (!/bar|line|area|scatter|pie|doughnut/i.test(kind.localName)) ctx.warn(`图表类型 ${kind.localName} 已改为柱状图。`);
         const series = kids(kind, 'ser').slice(0, 5).map(ser => ({
           name: all(kid(ser, 'tx'), 'v')[0]?.textContent || '',
-          values: all(kid(ser, 'val'), 'pt').sort((a, b) => int(attr(a, 'idx')) - int(attr(b, 'idx'))).map(pt => Number(kid(pt, 'v')?.textContent) || 0),
+          values: all(kid(ser, 'val') || kid(ser, 'yVal'), 'pt').sort((a, b) => int(attr(a, 'idx')) - int(attr(b, 'idx'))).map(pt => Number(kid(pt, 'v')?.textContent) || 0),
         }));
         const firstSer = kids(kind, 'ser')[0];
-        const labels = all(kid(firstSer, 'cat'), 'pt').sort((a, b) => int(attr(a, 'idx')) - int(attr(b, 'idx'))).map(pt => kid(pt, 'v')?.textContent || '');
+        const labels = all(kid(firstSer, 'cat') || kid(firstSer, 'xVal'), 'pt').sort((a, b) => int(attr(a, 'idx')) - int(attr(b, 'idx'))).map(pt => kid(pt, 'v')?.textContent || '');
         const title = all(kid(doc.documentElement, 'chart') || doc, 'title')[0];
         out.objects.push({ type: 'chart', chartType, ...g, labels: labels.length ? labels : series[0]?.values.map((_, i) => String(i + 1)) || [], series,
           ...(title ? { title: all(title, 't').map(t => t.textContent).join('') } : {}), ...(group ? { group } : {}) });
@@ -732,9 +900,21 @@
       if (lines.length) {
         const layoutRel = ctx.slide.rels.get(rAttr(smart, 'lo'));
         const lo = layoutRel ? (await ctx.zip.text(layoutRel.target)) || '' : '';
-        const layout = /cycle/i.test(lo) ? 'cycle' : /hierarchy|orgChart/i.test(lo) ? 'hierarchy' : 'process';
+        const layout = /cycle/i.test(lo) ? 'cycle' : /hierarchy|orgChart/i.test(lo) ? 'hierarchy' : /pyramid/i.test(lo) ? 'pyramid' : /funnel/i.test(lo) ? 'funnel'
+          : /venn/i.test(lo) ? 'venn' : /radial|hub/i.test(lo) ? 'radial' : /matrix|grid/i.test(lo) ? 'matrix' : /timeline/i.test(lo) ? 'timeline' : 'process';
         out.objects.push({ type: 'diagram', layout, ...g, text: lines.join('\n'), ...(group ? { group } : {}) });
         ctx.warn('SmartArt 已转换为图示，版式和配色可能与原文件不同。');
+        return;
+      }
+    }
+    // OLE objects (embedded Excel, Visio…) carry a preview picture; show that.
+    const olePic = all(frame, 'blip')[0];
+    if (all(frame, 'oleObj')[0] && olePic) {
+      const rel = ctx.slide.rels.get(rAttr(olePic, 'embed'));
+      const src = rel && await pictureData(ctx, rel.target);
+      if (src) {
+        out.objects.push({ type: 'image', ...g, src, alt: '嵌入对象预览', fit: 'fill', ...(group ? { group } : {}) });
+        ctx.warn('嵌入对象（如 Excel、Visio）已导入为预览图，不能再编辑其内容。');
         return;
       }
     }

@@ -3,7 +3,7 @@
 window.createSceneEditor = function ({ host, changed, refresh, setOrbit }) {
   const KIND_NAMES = {
     box: '立方体', sphere: '球体', cone: '圆锥', cylinder: '圆柱', torus: '圆环', torusKnot: '环结', plane: '平面', capsule: '胶囊',
-    icosahedron: '二十面体', ring: '圆盘环', molecule: '分子', helix: '螺旋', dna: 'DNA 双螺旋', tube: '曲线管', dashed: '虚线段', text: '3D 文字', gltf: '导入模型',
+    icosahedron: '二十面体', ring: '圆盘环', molecule: '分子', helix: '螺旋', dna: 'DNA 双螺旋', trace: '蛋白主链虚影（PDB）', tube: '曲线管', dashed: '虚线段', text: '3D 文字', gltf: '导入模型',
   };
   const MATERIALS = { standard: '标准', metal: '金属', glass: '玻璃', emissive: '自发光', glow: '辉光', basic: '无光照', wireframe: '线框' };
   const MOLECULE_NAMES = { water: '水 H₂O', co2: '二氧化碳', methane: '甲烷', ammonia: '氨', ethanol: '乙醇', benzene: '苯', glucose: '葡萄糖（示意）', aminoAcid: '氨基酸（丙氨酸）' };
@@ -293,6 +293,21 @@ window.createSceneEditor = function ({ host, changed, refresh, setOrbit }) {
       }
       if (node.kind === 'dna') nodeBox.append(fieldRow('第二条链颜色', colorInput(el, node.color2 || '#ff8db3', v => update(() => { node.color2 = v; }))));
     }
+    if (node.kind === 'trace') {
+      nodeBox.append(el('p', 'canvas-help', '粘贴 PDB 文件内容（只读取 CA 原子），或每行「残基号 x y z」。也可以载入本地 .pdb 文件。高亮的残基范围画成粗亮线，其余为半透明细线。'));
+      const pdbFile = el('input');
+      Object.assign(pdbFile, { type: 'file', accept: '.pdb,.ent,.txt' });
+      pdbFile.addEventListener('change', async () => { const f = pdbFile.files[0]; if (!f) return; node.pdb = (await f.text()).split(/\r?\n/).filter(l => /^(ATOM|HETATM)/.test(l) && l.slice(12, 16).trim() === 'CA').join('\n'); changed(); });
+      nodeBox.append(fieldRow('载入 .pdb 文件', pdbFile));
+      nodeBox.append(fieldRow('坐标（PDB 或 残基 x y z）', textArea(node.pdb, '', v => { node.pdb = v; refresh(); }, 5)));
+      nodeBox.append(fieldRow('链', textInput(node.chain, '默认第一条链', v => { node.chain = v.trim(); clean(node); refresh(); })));
+      nodeBox.append(fieldRow('高亮残基（如 125-148, 160-170）', textInput((node.highlight || []).map(r => r.join('-')).join(', '), '', v => {
+        node.highlight = v.split(/[,，\s]+/).map(s => s.split('-').map(Number)).filter(r => r.length === 2 && r.every(Number.isFinite));
+        if (!node.highlight.length) delete node.highlight;
+        refresh();
+      })));
+      nodeBox.append(fieldRow('高亮颜色', colorInput(el, node.highlightColor || '#73f0ed', v => update(() => { node.highlightColor = v; }))));
+    }
     if (node.kind === 'dashed') {
       nodeBox.append(fieldRow('端点对（每行 x y z，两行一段）', textArea((node.points || []).map(p => p.join(' ')).join('\n'), '', v => {
         node.points = v.split(/\n/).map(l => l.trim().split(/[\s,]+/).map(Number)).filter(p => p.length === 3 && p.every(Number.isFinite));
@@ -402,7 +417,7 @@ window.createSceneEditor = function ({ host, changed, refresh, setOrbit }) {
     const add = o => objects.push({ sceneTarget: obj.id, ...o });
     add({ type: 'text', text: '四种常见局部构象', x: 3, y: 6, w: 40, h: 8, fontSize: 44, bold: true });
     cards.forEach(([title, body], i) => add({ type: 'text', text: `${title}\n${body}`, x: 3 + (i % 2) * 20.5, y: 17 + Math.floor(i / 2) * 27, w: 19.5, h: 25,
-      fontSize: 15, lineHeight: 1.35, padding: 14, cornerRadius: 16, fill: '#0e2233', borderStyle: 'solid', borderWidth: 2, borderColor: '#2b4a63', group,
+      fontSize: 18, autofit: true, lineHeight: 1.35, padding: 14, cornerRadius: 16, fill: '#0e2233', borderStyle: 'solid', borderWidth: 2, borderColor: '#2b4a63', group,
       sceneChapters: [i + 1], sceneMode: 'dim', link: `scene@${obj.id}:chapter:${i + 1}` }));
     add({ type: 'text', text: '', sceneText: '当前：{scene}', x: 46, y: 89, w: 36, h: 7, fontSize: 24, color: '#75e6ff' });
     add({ type: 'text', text: '暂停', toggleLabels: '暂停|播放', link: `scene@${obj.id}:toggle`, x: 3, y: 74, w: 9, h: 7, fontSize: 22, align: 'center', verticalAlign: 'middle', padding: 6, cornerRadius: 30, borderStyle: 'solid', borderWidth: 2 });

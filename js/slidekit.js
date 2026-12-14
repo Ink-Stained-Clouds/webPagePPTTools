@@ -86,8 +86,11 @@
     svg.setAttribute('class', 'sk-object-shape sk-shape-svg');
     svg.setAttribute('viewBox', '0 0 100 100');
     svg.setAttribute('preserveAspectRatio', 'none');
-    const poly = document.createElementNS(svgNS, 'polygon');
-    poly.setAttribute('points', SHAPE_PRESETS[obj.preset] || SHAPE_PRESETS.triangle);
+    // A free-form shape carries its own outline as an SVG path in a 100×100 box.
+    const custom = obj.preset === 'custom' && typeof obj.path === 'string' && /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s+-eE]+$/.test(obj.path);
+    const poly = document.createElementNS(svgNS, custom ? 'path' : 'polygon');
+    if (custom) { poly.setAttribute('d', obj.path); if (obj.fillRule === 'evenodd') poly.setAttribute('fill-rule', 'evenodd'); }
+    else poly.setAttribute('points', SHAPE_PRESETS[obj.preset] || SHAPE_PRESETS.triangle);
     poly.style.fill = obj.fill === 'none' ? 'none' : obj.fill || 'var(--sk-cyan)';
     const grad = gradientOf(obj);
     if (grad) {
@@ -120,7 +123,17 @@
     return svg;
   }
 
-  /* SVG drawn in canvas units: the canvas is 16:9, so 1600×900 units keep geometry undistorted
+  /* Page aspect: [w, h]. Canvas units are 100*w by 100*h so SVG geometry stays undistorted. */
+  let ASPECT = [16, 9];
+  const ASPECTS = { '16:9': [16, 9], '4:3': [4, 3], '16:10': [16, 10], 'a4': [297, 210], '1:1': [1, 1], '9:16': [9, 16] };
+  function parseAspect(v) {
+    if (Array.isArray(v) && v.length === 2 && v.every(n => Number.isFinite(n) && n > 0)) return v;
+    if (typeof v === 'string' && ASPECTS[v]) return ASPECTS[v];
+    const m = typeof v === 'string' && /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(v);
+    return m ? [+m[1], +m[2]] : [16, 9];
+  }
+  function setAspect(a) { ASPECT = Array.isArray(a) && a.length === 2 && a.every(n => Number.isFinite(n) && n > 0) ? a : [16, 9]; }
+  /* SVG drawn in canvas units: the canvas follows the page aspect, so geometry stays undistorted
      and one unit equals one design pixel. */
   const svgNS = 'http://www.w3.org/2000/svg';
   let svgSeq = 0;
@@ -131,7 +144,7 @@
     return node;
   }
   function unitSvg(w, h, cls) {
-    const svg = svgNode('svg', { class: cls, viewBox: `0 0 ${w * 16} ${h * 9}`, preserveAspectRatio: 'none' });
+    const svg = svgNode('svg', { class: cls, viewBox: `0 0 ${w * ASPECT[0]} ${h * ASPECT[1]}`, preserveAspectRatio: 'none' });
     return svg;
   }
   const OBJECT_TYPES = ['text', 'image', 'rect', 'ellipse', 'shape', 'scene3d', 'line', 'table', 'chart', 'diagram', 'media'];
@@ -153,10 +166,10 @@
     const center = r => [r.x + r.w / 2, r.y + r.h / 2];
     const edge = (r, toward) => {
       const [cx, cy] = center(r);
-      const dx = (toward[0] - cx) * 16, dy = (toward[1] - cy) * 9;
+      const dx = (toward[0] - cx) * ASPECT[0], dy = (toward[1] - cy) * ASPECT[1];
       if (!dx && !dy) return [cx, cy];
-      const t = Math.min(dx ? r.w * 8 / Math.abs(dx) : Infinity, dy ? r.h * 4.5 / Math.abs(dy) : Infinity, 1);
-      return [cx + dx * t / 16, cy + dy * t / 9];
+      const t = Math.min(dx ? r.w * ASPECT[0] / 2 / Math.abs(dx) : Infinity, dy ? r.h * ASPECT[1] / 2 / Math.abs(dy) : Infinity, 1);
+      return [cx + dx * t / ASPECT[0], cy + dy * t / ASPECT[1]];
     };
     if (from || to) {
       const aim = [from ? center(from) : a, to ? center(to) : b];
@@ -171,7 +184,7 @@
   }
   function lineSvg(obj, g) {
     const svg = unitSvg(g.w, g.h, 'sk-line-svg');
-    const p = ([px, py]) => [(px - g.x) * 16, (py - g.y) * 9];
+    const p = ([px, py]) => [(px - g.x) * ASPECT[0], (py - g.y) * ASPECT[1]];
     const [x1, y1] = p(g.a), [x2, y2] = p(g.b);
     let d = `M${x1},${y1} L${x2},${y2}`;
     if (obj.lineShape === 'elbow') {
@@ -200,8 +213,68 @@
 
   /* Series colors follow the theme accents in a fixed order; text stays in text inks. */
   const SERIES_COLORS = ['var(--sk-cyan)', 'var(--sk-violet)', 'var(--sk-rose)', 'var(--sk-mint)', 'var(--sk-amber)'];
+  /* Pie slices use the same five accents; a sixth and later slices fold into a gray "其他"
+     so no two slices ever share a color. */
+  const SLICE_COLORS = [...SERIES_COLORS, 'var(--sk-muted)'];
+  function pieSvg(obj, w, h, doughnut) {
+    const W = w * ASPECT[0], H = h * ASPECT[1];
+    const svg = unitSvg(w, h, 'sk-chart-svg');
+    const fs = finite(obj.fontSize, 20, 8, 80);
+    let labels = Array.isArray(obj.labels) ? obj.labels.map(String) : [];
+    const s = Array.isArray(obj.series) ? obj.series[0] : null;
+    let values = labels.map((_, i) => Math.max(0, Number(s?.values?.[i]) || 0));
+    if (labels.length > 5) {
+      // Keep the four largest, fold the rest.
+      const order = values.map((v, i) => i).sort((a, b) => values[b] - values[a]);
+      const keep = new Set(order.slice(0, 4));
+      const rest = values.reduce((t, v, i) => keep.has(i) ? t : t + v, 0);
+      const kept = [...keep].sort((a, b) => a - b);
+      labels = [...kept.map(i => labels[i]), '其他'];
+      values = [...kept.map(i => values[i]), rest];
+    }
+    const total = values.reduce((a, b) => a + b, 0) || 1;
+    // Legend on the right; the pie fills the rest.
+    const legendW = Math.min(W * .42, fs * (2.2 + Math.max(4, ...labels.map(l => l.length)) * .95 + 4));
+    const cx = (W - legendW) / 2, cy = H / 2, r = Math.max(1, Math.min((W - legendW) / 2, H / 2) - fs * .6);
+    let angle = -Math.PI / 2;
+    values.forEach((v, i) => {
+      const a = v / total * Math.PI * 2;
+      if (a <= 0) return;
+      const color = SLICE_COLORS[i % SLICE_COLORS.length];
+      const large = a > Math.PI ? 1 : 0;
+      const [x1, y1, x2, y2] = [cx + r * Math.cos(angle), cy + r * Math.sin(angle), cx + r * Math.cos(angle + a), cy + r * Math.sin(angle + a)];
+      const d = a >= Math.PI * 2 - 1e-6
+        ? `M${cx - r},${cy} a${r},${r} 0 1,0 ${r * 2},0 a${r},${r} 0 1,0 ${-r * 2},0`
+        : `M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large} 1 ${x2},${y2} Z`;
+      const slice = svgNode('path', { d }, { fill: color, stroke: 'var(--sk-bg)', strokeWidth: 2 });
+      const title = svgNode('title');
+      title.textContent = `${labels[i]}：${values[i]}（${Math.round(v / total * 1000) / 10}%）`;
+      slice.append(title);
+      svg.append(slice);
+      // Percent labels on slices big enough to hold them.
+      if (a > .35) {
+        const mid = angle + a / 2, rr = doughnut ? r * .78 : r * .62;
+        const t = svgNode('text', { x: cx + rr * Math.cos(mid), y: cy + rr * Math.sin(mid), 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': fs * .9 }, { fill: 'var(--sk-bg)', fontWeight: 700 });
+        t.textContent = `${Math.round(v / total * 100)}%`;
+        svg.append(t);
+      }
+      angle += a;
+    });
+    if (doughnut) svg.append(svgNode('circle', { cx, cy, r: r * .55 }, { fill: 'var(--sk-bg)' }));
+    labels.forEach((label, i) => {
+      const y = cy - labels.length * fs * .75 + i * fs * 1.5 + fs * .75;
+      svg.append(svgNode('rect', { x: W - legendW + fs * .4, y: y - fs * .4, width: fs * .8, height: fs * .8, rx: 2 }, { fill: SLICE_COLORS[i % SLICE_COLORS.length] }));
+      const t = svgNode('text', { x: W - legendW + fs * 1.5, y, 'dominant-baseline': 'middle', 'font-size': fs }, { fill: 'var(--sk-fg)' });
+      t.textContent = label;
+      svg.append(t);
+    });
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', `${obj.title || '图表'}：${labels.map((l, i) => `${l} ${values[i]}`).join('，')}`);
+    return svg;
+  }
   function chartSvg(obj, w, h) {
-    const W = w * 16, H = h * 9;
+    if (obj.chartType === 'pie' || obj.chartType === 'doughnut') return pieSvg(obj, w, h, obj.chartType === 'doughnut');
+    const W = w * ASPECT[0], H = h * ASPECT[1];
     const svg = unitSvg(w, h, 'sk-chart-svg');
     const fs = finite(obj.fontSize, 20, 8, 80);
     const labels = Array.isArray(obj.labels) ? obj.labels.map(String) : [];
@@ -223,7 +296,11 @@
         lx += fs * 1.6 + s.name.length * fs * 0.9 + fs;
       });
     }
-    const all = series.flatMap(s => s.values);
+    const stacked = obj.chartType === 'stackedBar';
+    // Stacked bars scale to the column totals (positives and negatives stack separately).
+    const all = stacked
+      ? labels.flatMap((_, i) => [series.reduce((t, s) => t + Math.max(0, s.values[i]), 0), series.reduce((t, s) => t + Math.min(0, s.values[i]), 0)])
+      : series.flatMap(s => s.values);
     const lo = Math.min(0, ...all), hiRaw = Math.max(0, ...all);
     const span = hiRaw - lo || 1;
     const step = (() => { const raw = span / 4, mag = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw); })();
@@ -245,14 +322,36 @@
       title.textContent = `${s.name ? s.name + ' · ' : ''}${labels[i]}：${s.values[i]}`;
       node.append(title);
     };
-    if (obj.chartType === 'line') {
+    if (obj.chartType === 'line' || obj.chartType === 'area' || obj.chartType === 'scatter') {
       series.forEach((s, si) => {
         const pts = s.values.map((v, i) => [left + band * (i + .5), yOf(v)]);
-        svg.append(svgNode('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none' }, { stroke: SERIES_COLORS[si], strokeWidth: 3, strokeLinejoin: 'round' }));
+        if (obj.chartType === 'area' && pts.length) {
+          // A translucent band under the line; later series sit on top.
+          const base = yOf(Math.max(min, 0));
+          svg.append(svgNode('path', { d: `M${pts[0][0]},${base} ${pts.map(p => `L${p[0]},${p[1]}`).join(' ')} L${pts.at(-1)[0]},${base} Z` },
+            { fill: SERIES_COLORS[si], fillOpacity: .28 }));
+        }
+        if (obj.chartType !== 'scatter') svg.append(svgNode('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none' }, { stroke: SERIES_COLORS[si], strokeWidth: 3, strokeLinejoin: 'round' }));
         pts.forEach(([px, py], i) => {
-          const dot = svgNode('circle', { cx: px, cy: py, r: 6 }, { fill: SERIES_COLORS[si], stroke: 'var(--sk-bg)', strokeWidth: 2 });
+          const dot = svgNode('circle', { cx: px, cy: py, r: obj.chartType === 'scatter' ? 8 : 6 }, { fill: SERIES_COLORS[si], stroke: 'var(--sk-bg)', strokeWidth: 2 });
           tip(dot, s, i);
           svg.append(dot);
+        });
+      });
+    } else if (stacked) {
+      const bw = band * .62;
+      labels.forEach((_, i) => {
+        let up = 0, down = 0;
+        series.forEach((s, si) => {
+          const v = s.values[i];
+          if (!v) return;
+          const from = v >= 0 ? up : down, to = from + v;
+          if (v >= 0) up = to; else down = to;
+          const y1 = yOf(Math.max(from, to)), y2 = yOf(Math.min(from, to));
+          // A 2-unit surface gap separates stacked segments.
+          const seg = svgNode('rect', { x: left + band * i + (band - bw) / 2, y: y1 + 1, width: bw, height: Math.max(0, y2 - y1 - 2), rx: 3 }, { fill: SERIES_COLORS[si] });
+          tip(seg, s, i);
+          svg.append(seg);
         });
       });
     } else {
@@ -279,17 +378,48 @@
   function tableNode(obj) {
     const table = el('table', 'sk-object-table-el');
     const rows = Array.isArray(obj.rows) ? obj.rows : [];
+    const covered = coveredCells(obj);
     rows.forEach((row, r) => {
       const tr = el('tr');
-      (Array.isArray(row) ? row : []).forEach(cell => tr.append(el(r === 0 && obj.header !== false ? 'th' : 'td', null, String(cell ?? ''))));
+      (Array.isArray(row) ? row : []).forEach((cell, c) => {
+        // Cells covered by a merge are left out; the merging cell spans over them.
+        if (covered.has(`${r},${c}`)) return;
+        const td = el(r === 0 && obj.header !== false ? 'th' : 'td', null, String(cell ?? ''));
+        const fmt = cellFormat(obj, r, c);
+        if (fmt.rowspan > 1) td.rowSpan = fmt.rowspan;
+        if (fmt.colspan > 1) td.colSpan = fmt.colspan;
+        if (typeof fmt.fill === 'string' && fmt.fill) td.style.backgroundColor = fmt.fill;
+        if (typeof fmt.color === 'string' && fmt.color) td.style.color = fmt.color;
+        if (['left', 'center', 'right'].includes(fmt.align)) td.style.textAlign = fmt.align;
+        if (['top', 'middle', 'bottom'].includes(fmt.valign)) td.style.verticalAlign = fmt.valign;
+        if (typeof fmt.bold === 'boolean') td.style.fontWeight = fmt.bold ? '700' : '400';
+        td.dataset.cell = `${r},${c}`;
+        tr.append(td);
+      });
       table.append(tr);
     });
     return table;
   }
+  /* Per-cell format: obj.cells["r,c"] = { fill, color, align, valign, bold, rowspan, colspan }. */
+  function cellFormat(obj, r, c) {
+    const f = obj.cells?.[`${r},${c}`];
+    if (!f || typeof f !== 'object') return {};
+    return { ...f, rowspan: finite(f.rowspan, 1, 1, 50) | 0, colspan: finite(f.colspan, 1, 1, 50) | 0 };
+  }
+  function coveredCells(obj) {
+    const covered = new Set();
+    for (const key of Object.keys(obj.cells || {})) {
+      const [r, c] = key.split(',').map(Number);
+      const { rowspan = 1, colspan = 1 } = cellFormat(obj, r, c);
+      for (let i = 0; i < rowspan; i++) for (let j = 0; j < colspan; j++) if (i || j) covered.add(`${r + i},${c + j}`);
+    }
+    return covered;
+  }
 
+  const DIAGRAM_LAYOUTS = ['process', 'cycle', 'hierarchy', 'pyramid', 'funnel', 'timeline', 'matrix', 'radial', 'venn'];
   /* Diagram items come from text lines; leading spaces (2 per level) nest hierarchy items. */
   function diagramNode(obj) {
-    const layout = ['process', 'cycle', 'hierarchy'].includes(obj.layout) ? obj.layout : 'process';
+    const layout = DIAGRAM_LAYOUTS.includes(obj.layout) ? obj.layout : 'process';
     const root = el('div', `sk-diagram sk-diagram-${layout}`);
     const lines = String(obj.text ?? '').split(/\r\n?|\n/).filter(line => line.trim());
     // Nodes can be moved one by one (nodeOffsets, % of the diagram box) and recolored (nodeColors).
@@ -308,6 +438,46 @@
       lines.forEach((line, i) => {
         if (i) root.append(el('span', 'sk-dg-arrow', '➜'));
         root.append(node(line));
+      });
+    } else if (layout === 'pyramid' || layout === 'funnel') {
+      // Stacked bands that narrow upward (pyramid) or downward (funnel).
+      lines.forEach((line, i) => {
+        const item = node(line);
+        const k = lines.length > 1 ? i / (lines.length - 1) : 0;
+        item.style.width = `${layout === 'pyramid' ? 30 + 70 * k : 100 - 70 * k}%`;
+        root.append(item);
+      });
+    } else if (layout === 'timeline') {
+      root.append(el('div', 'sk-dg-axis'));
+      lines.forEach((line, i) => {
+        const item = node(line);
+        item.classList.add(i % 2 ? 'is-below' : 'is-above');
+        item.style.left = `${lines.length > 1 ? 6 + 88 * i / (lines.length - 1) : 50}%`;
+        root.append(item, Object.assign(el('span', 'sk-dg-dot'), { style: `left:${lines.length > 1 ? 6 + 88 * i / (lines.length - 1) : 50}%` }));
+      });
+    } else if (layout === 'matrix') {
+      // 2×2 grid; extra items wrap into more rows.
+      lines.forEach(line => root.append(node(line)));
+    } else if (layout === 'radial') {
+      // The first line is the hub, the rest surround it.
+      const [hub, ...spokes] = lines;
+      if (hub) { const h = node(hub); h.classList.add('is-hub'); root.append(h); }
+      spokes.forEach((line, i) => {
+        const angle = -Math.PI / 2 + i * 2 * Math.PI / spokes.length;
+        const item = node(line);
+        item.style.left = `${50 + Math.cos(angle) * 38}%`;
+        item.style.top = `${50 + Math.sin(angle) * 36}%`;
+        root.append(Object.assign(el('span', 'sk-dg-spoke'), { style: `rotate:${angle}rad` }), item);
+      });
+    } else if (layout === 'venn') {
+      // Up to three overlapping circles.
+      lines.slice(0, 3).forEach((line, i, list) => {
+        const item = node(line);
+        const angle = -Math.PI / 2 + i * 2 * Math.PI / list.length;
+        const r = list.length > 1 ? 14 : 0;
+        item.style.left = `${50 + Math.cos(angle) * r}%`;
+        item.style.top = `${50 + Math.sin(angle) * r * 1.4}%`;
+        root.append(item);
       });
     } else if (layout === 'cycle') {
       root.append(el('div', 'sk-dg-ring'));
@@ -376,13 +546,13 @@
     kai: 'KaiTi, "Kaiti SC", "STKaiti", serif',
     mono: 'Consolas, "SFMono-Regular", monospace',
   };
-  const RUN_KEYS = ['bold', 'italic', 'underline', 'strikethrough', 'color', 'fontSize', 'fontFamily'];
+  const RUN_KEYS = ['bold', 'italic', 'underline', 'strikethrough', 'color', 'fontSize', 'fontFamily', 'link'];
   function cleanRun(run) {
     const out = { text: String(run?.text ?? '') };
     for (const key of RUN_KEYS) {
       const v = run?.[key];
       if (['bold', 'italic', 'underline', 'strikethrough'].includes(key) ? typeof v === 'boolean'
-        : key === 'fontSize' ? Number.isFinite(v) : key === 'fontFamily' ? Object.hasOwn(FONT_STACKS, v) : typeof v === 'string' && v !== '') out[key] = v;
+        : key === 'fontSize' ? Number.isFinite(v) : key === 'fontFamily' ? Object.hasOwn(FONT_STACKS, v) : key === 'link' ? !!validLink(v) : typeof v === 'string' && v !== '') out[key] = v;
     }
     return out;
   }
@@ -450,7 +620,9 @@
     const fill = (parent, list) => {
       for (const run of list) {
         if (!styled) { parent.append(run.text); continue; }
-        const span = el('span', 'sk-run', run.text);
+        // A linked run is an <a>; the deck's click handler follows it (pages or web addresses).
+        const span = el(run.link ? 'a' : 'span', 'sk-run', run.text);
+        if (run.link) { span.dataset.link = run.link; span.classList.add('sk-run-link'); if (/^(https?|mailto):/i.test(run.link)) { span.href = run.link; span.target = '_blank'; span.rel = 'noopener'; } else span.href = '#'; }
         styleRun(span, run, obj, decorated);
         parent.append(span);
       }
@@ -503,8 +675,26 @@
     if (Number.isFinite(p.indent) && p.indent > 0) node.style.textIndent = `${clamp(p.indent, 0, 200) / 10}cqw`;
     // Paragraph shading: a background band behind just this paragraph.
     if (typeof p.fill === 'string' && /^#[0-9a-f]{6}$/i.test(p.fill)) { node.style.backgroundColor = p.fill; node.style.paddingInline = '.3em'; node.style.borderRadius = '.2em'; }
+    // Paragraph border: a left bar (quote style) or a full box, in the paragraph's border color.
+    const bc = typeof p.borderColor === 'string' && /^#[0-9a-f]{6}$/i.test(p.borderColor) ? p.borderColor : 'var(--sk-cyan)';
+    if (p.border === 'left') { node.style.borderLeft = `.25em solid ${bc}`; node.style.paddingLeft = '.6em'; }
+    if (p.border === 'box') { node.style.border = `.1em solid ${bc}`; node.style.padding = '.2em .5em'; node.style.borderRadius = '.25em'; }
+    if (p.border) node.style.display = 'block';
   }
 
+  /* Shrink a text box's font until its content fits, re-checking when the box resizes. */
+  const fitObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => { for (const e of entries) fitText(e.target); }) : null;
+  function fitText(box) {
+    if (!box.isConnected || !box.clientHeight) return;
+    // The authored size is set after the text renders, so capture it on the first fit.
+    if (!box.dataset.fitBase) box.dataset.fitBase = box.style.fontSize || getComputedStyle(box).fontSize;
+    box.style.fontSize = box.dataset.fitBase;
+    let scale = 1;
+    for (let i = 0; i < 24 && (box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1) && scale > .15; i++) {
+      scale *= .9;
+      box.style.fontSize = `calc(${box.dataset.fitBase} * ${scale.toFixed(3)})`;
+    }
+  }
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -899,6 +1089,9 @@
         }
         if (obj.type === 'text') {
           renderObjectText(box, obj);
+          // autofit: shrink the text until it fits the box (like PowerPoint's 'shrink text on overflow').
+          // Fit once the box is laid out (the observer fires on first layout and on every resize).
+          if (obj.autofit === true) { box.classList.add('sk-autofit'); fitObserver?.observe(box); }
           box.style.color = obj.color || 'inherit';
           if (typeof obj.fill === 'string') box.style.backgroundColor = obj.fill;
           if (gradientOf(obj)) box.style.backgroundImage = cssGradient(gradientOf(obj));
@@ -1049,6 +1242,14 @@
     host.dataset.slidekit = '';
     if (options.embedded) host.classList.add('sk-embedded');
 
+    // Page shape: every canvas and template slide uses the project's aspect ratio.
+    function applyAspect() {
+      const a = parseAspect(options.aspect);
+      setAspect(a);
+      host.style.setProperty('--sk-aspect-w', a[0]);
+      host.style.setProperty('--sk-aspect-h', a[1]);
+    }
+    applyAspect();
     const theme = options.theme || 'dark';
     document.documentElement.setAttribute('data-slidekit-theme', theme);
 
@@ -1628,7 +1829,7 @@
     /* 点击空白处翻到下一页（类 WPS 放映；可关闭） */
     deck.addEventListener('click', event => {
       if (!(event.target instanceof Element)) return;
-      const linked = event.target.closest('.sk-object-link[data-link]');
+      const linked = event.target.closest('.sk-run-link[data-link]') || event.target.closest('.sk-object-link[data-link]');
       if (linked && !(options.embedded && !previewing) && !event.target.closest('audio,video')) {
         event.preventDefault();
         const link = linked.dataset.link;
@@ -1909,7 +2110,7 @@
       slides,
       element: deck,
       show(index) { goTo(index); },
-      setOption(key, value) { options[key] = value; if (key === 'footer') paintFooters(); },
+      setOption(key, value) { options[key] = value; if (key === 'footer') paintFooters(); if (key === 'aspect') applyAspect(); },
       setBrand(text) { brand.textContent = text; },
       setClickAdvance(v) { clickAdvance = !!v; },
       syncUI,
@@ -1932,5 +2133,5 @@
     return deck;
   }
 
-  global.SlideKit = { create, render, layouts, renderObjectText, lineGeometry, styleParagraph, paraKeys: ['align', 'lineHeight', 'spaceBefore', 'indent', 'fill'], textRuns, mergeRuns, sliceRuns, styleRun, runKeys: RUN_KEYS, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, version: '1.1.0' };
+  global.SlideKit = { create, render, layouts, renderObjectText, parseAspect, aspect: () => ASPECT, lineGeometry, styleParagraph, paraKeys: ['align', 'lineHeight', 'spaceBefore', 'indent', 'fill', 'border', 'borderColor'], textRuns, mergeRuns, sliceRuns, styleRun, runKeys: RUN_KEYS, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, version: '1.1.0' };
 })(window);

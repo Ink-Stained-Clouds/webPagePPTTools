@@ -102,11 +102,13 @@
             <button class="ed-btn" type="button" data-insert="table">表格</button>
             <button class="ed-btn" type="button" data-insert="chart" data-preset="bar">柱状图</button>
             <button class="ed-btn" type="button" data-insert="chart" data-preset="line">折线图</button>
+            <button class="ed-btn" type="button" data-insert="chart" data-preset="pie">饼图</button>
           </div>
           <div class="ribbon-group" role="group" aria-label="图示">
             <button class="ed-btn" type="button" data-insert="diagram" data-preset="process">流程图</button>
             <button class="ed-btn" type="button" data-insert="diagram" data-preset="hierarchy">层级图</button>
             <button class="ed-btn" type="button" data-insert="diagram" data-preset="cycle">循环图</button>
+            <select class="sk-input ribbon-align" id="ribbonMoreDiagrams" aria-label="更多图示"><option value="">更多图示…</option><option value="pyramid">金字塔</option><option value="funnel">漏斗</option><option value="timeline">时间线</option><option value="matrix">矩阵</option><option value="radial">辐射图</option><option value="venn">韦恩图</option></select>
           </div>
           <div class="ribbon-group" role="group" aria-label="媒体">
             <button class="ed-btn" type="button" data-insert="media" data-preset="video">视频</button>
@@ -281,6 +283,7 @@
             <button class="ed-btn ribbon-format" type="button" data-text-style="italic" aria-label="斜体" aria-pressed="false"><i>I</i></button>
             <button class="ed-btn ribbon-format" type="button" data-text-style="underline" aria-label="下划线" aria-pressed="false"><u>U</u></button>
             <button class="ed-btn ribbon-format" type="button" data-text-style="strikethrough" aria-label="删除线" title="删除线" aria-pressed="false"><s>S</s></button>
+            <button class="ed-btn ribbon-format" type="button" id="ribbonTextLink" aria-pressed="false" title="给选中的文字加链接：网址，或「slide:3」跳到第 3 页">链接</button>
           </div>
           <div class="ribbon-group" role="group" aria-label="文字对齐">
             <button class="ed-btn ribbon-format" type="button" data-text-align="left" aria-pressed="false">左对齐</button>
@@ -305,6 +308,8 @@
             <label class="ribbon-check">缩进<input type="number" class="sk-input ribbon-font-size" id="ribbonParaIndent" aria-label="首行缩进" min="0" max="200" step="4"></label>
             <input type="color" class="sk-input ribbon-text-color" id="ribbonParaFill" aria-label="段落底纹" title="段落底纹">
             <button class="ed-btn" type="button" id="ribbonParaFillClear" title="清除段落底纹">无底纹</button>
+            <select class="sk-input ribbon-align" id="ribbonParaBorder" aria-label="段落边框"><option value="">无边框</option><option value="left">左侧竖线</option><option value="box">方框</option></select>
+            <input type="color" class="sk-input ribbon-text-color" id="ribbonParaBorderColor" aria-label="段落边框颜色" value="#75e6ff">
           </div>
           <div class="ribbon-group" role="group" aria-label="列表">
             <button class="ed-btn ribbon-format" type="button" data-text-list="bullet" aria-pressed="false">项目符号</button>
