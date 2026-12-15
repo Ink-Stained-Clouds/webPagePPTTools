@@ -367,37 +367,63 @@
     void matched;
   }
 
-  /* DrawingML custom geometry → one SVG path scaled into a 100×100 box. Supports moveTo, lnTo,
-     cubicBezTo, quadBezTo, arcTo and close; guide formulas are not evaluated (numbers only). */
-  function customPath(custGeom) {
-    const parts = [];
-    for (const path of all(custGeom, 'path')) {
-      const pw = int(attr(path, 'w'), 0) || 1, ph = int(attr(path, 'h'), 0) || 1;
-      const pt = n => `${round(int(attr(n, 'x')) / pw * 100, 2)},${round(int(attr(n, 'y')) / ph * 100, 2)}`;
-      let cur = [0, 0];
-      for (const cmd of path.children) {
-        const pts = kids(cmd, 'pt');
-        if (pts.some(n => !/^-?\d+$/.test(attr(n, 'x') || '') || !/^-?\d+$/.test(attr(n, 'y') || ''))) return null; // guide names: can't evaluate
-        if (cmd.localName === 'moveTo') parts.push(`M${pt(pts[0])}`);
-        else if (cmd.localName === 'lnTo') parts.push(`L${pt(pts[0])}`);
-        else if (cmd.localName === 'cubicBezTo') parts.push(`C${pts.map(pt).join(' ')}`);
-        else if (cmd.localName === 'quadBezTo') parts.push(`Q${pts.map(pt).join(' ')}`);
-        else if (cmd.localName === 'close') parts.push('Z');
-        else if (cmd.localName === 'arcTo') {
-          // Elliptical arc given by radii and start/sweep angles (60000ths of a degree).
-          const wR = int(attr(cmd, 'wR')) / pw * 100, hR = int(attr(cmd, 'hR')) / ph * 100;
-          const st = int(attr(cmd, 'stAng')) / 60000 * Math.PI / 180, sw = int(attr(cmd, 'swAng')) / 60000 * Math.PI / 180;
-          const last = parts.join(' ').match(/(-?[\d.]+),(-?[\d.]+)(?!.*\d)/);
-          cur = last ? [+last[1], +last[2]] : cur;
-          const cx = cur[0] - wR * Math.cos(st), cy = cur[1] - hR * Math.sin(st);
-          const ex = cx + wR * Math.cos(st + sw), ey = cy + hR * Math.sin(st + sw);
-          parts.push(`A${round(wR, 2)},${round(hR, 2)} 0 ${Math.abs(sw) > Math.PI ? 1 : 0},${sw > 0 ? 1 : 0} ${round(ex, 2)},${round(ey, 2)}`);
-        } else return null;
+  /* DrawingML custom geometry → one SVG path scaled into a 100×100 box. Guide formulas (avLst,
+     gdLst) are evaluated with the shape's real size, so formula-driven outlines import too. */
+  function evalGuides(custGeom, w, h) {
+    const env = { w, h, l: 0, t: 0, r: w, b: h, wd2: w / 2, hd2: h / 2, wd4: w / 4, hd4: h / 4, wd8: w / 8, hd8: h / 8, wd3: w / 3, hd3: h / 3, wd6: w / 6, hd6: h / 6, wd10: w / 10, hd10: h / 10, wd12: w / 12, wd32: w / 32,
+      hc: w / 2, vc: h / 2, ss: Math.min(w, h), ls: Math.max(w, h), ssd2: Math.min(w, h) / 2, ssd4: Math.min(w, h) / 4, ssd6: Math.min(w, h) / 6, ssd8: Math.min(w, h) / 8, ssd16: Math.min(w, h) / 16, ssd32: Math.min(w, h) / 32,
+      cd2: 10800000, cd4: 5400000, cd8: 2700000, '3cd4': 16200000, '3cd8': 8100000, '5cd8': 13500000, '7cd8': 18900000 };
+    const val = t => { if (t == null) return 0; if (/^-?\d+(\.\d+)?$/.test(t)) return +t; if (t in env) return env[t]; throw new Error('unknown guide ' + t); };
+    const rad = a => a / 60000 * Math.PI / 180;
+    const fmla = f => {
+      const [op, ...a] = f.trim().split(/\s+/);
+      const [x, y, z] = a.map(val);
+      switch (op) {
+        case '*/': return x * y / z; case '+-': return x + y - z; case '+/': return (x + y) / z; case '?:': return x > 0 ? y : z;
+        case 'abs': return Math.abs(x); case 'at2': return Math.atan2(y, x) * 180 / Math.PI * 60000;
+        case 'cat2': return x * Math.cos(Math.atan2(z, y)); case 'sat2': return x * Math.sin(Math.atan2(z, y));
+        case 'cos': return x * Math.cos(rad(y)); case 'sin': return x * Math.sin(rad(y)); case 'tan': return x * Math.tan(rad(y));
+        case 'max': return Math.max(x, y); case 'min': return Math.min(x, y); case 'mod': return Math.hypot(x, y, z);
+        case 'pin': return y < x ? x : y > z ? z : y; case 'sqrt': return Math.sqrt(x); case 'val': return x;
+        default: throw new Error('unknown formula ' + op);
       }
-    }
+    };
+    for (const list of ['avLst', 'gdLst']) for (const gd of all(kid(custGeom, list), 'gd')) env[attr(gd, 'name')] = fmla(attr(gd, 'fmla') || 'val 0');
+    return val;
+  }
+  function customPath(custGeom, shapeW = 100000, shapeH = 100000) {
+    let val;
+    try { val = evalGuides(custGeom, shapeW, shapeH); } catch (_) { return null; }
+    const parts = [];
+    try {
+      for (const path of all(custGeom, 'path')) {
+        // A path without w/h uses the shape's own coordinate space.
+        const pw = int(attr(path, 'w'), 0) || shapeW, ph = int(attr(path, 'h'), 0) || shapeH;
+        const sx = v => round(val(v) / pw * 100, 2), sy = v => round(val(v) / ph * 100, 2);
+        const pt = n => `${sx(attr(n, 'x'))},${sy(attr(n, 'y'))}`;
+        let cur = [0, 0];
+        for (const cmd of path.children) {
+          const pts = kids(cmd, 'pt');
+          if (cmd.localName === 'moveTo') { parts.push(`M${pt(pts[0])}`); cur = [sx(attr(pts[0], 'x')), sy(attr(pts[0], 'y'))]; }
+          else if (cmd.localName === 'lnTo') { parts.push(`L${pt(pts[0])}`); cur = [sx(attr(pts[0], 'x')), sy(attr(pts[0], 'y'))]; }
+          else if (cmd.localName === 'cubicBezTo' || cmd.localName === 'quadBezTo') {
+            parts.push(`${cmd.localName === 'cubicBezTo' ? 'C' : 'Q'}${pts.map(pt).join(' ')}`);
+            const last = pts[pts.length - 1]; cur = [sx(attr(last, 'x')), sy(attr(last, 'y'))];
+          } else if (cmd.localName === 'close') parts.push('Z');
+          else if (cmd.localName === 'arcTo') {
+            // Elliptical arc from the current point, by radii and start/sweep angles (60000ths of a degree).
+            const wR = val(attr(cmd, 'wR')) / pw * 100, hR = val(attr(cmd, 'hR')) / ph * 100;
+            const st = val(attr(cmd, 'stAng')) / 60000 * Math.PI / 180, sw = val(attr(cmd, 'swAng')) / 60000 * Math.PI / 180;
+            const cx = cur[0] - wR * Math.cos(st), cy = cur[1] - hR * Math.sin(st);
+            const ex = cx + wR * Math.cos(st + sw), ey = cy + hR * Math.sin(st + sw);
+            parts.push(`A${round(wR, 2)},${round(hR, 2)} 0 ${Math.abs(sw) > Math.PI ? 1 : 0},${sw > 0 ? 1 : 0} ${round(ex, 2)},${round(ey, 2)}`);
+            cur = [ex, ey];
+          } else return null;
+        }
+      }
+    } catch (_) { return null; }
     return parts.length ? parts.join(' ') : null;
   }
-
   function geometry(ctx, xfrm, tf) {
     const off = kid(xfrm, 'off'), ext = kid(xfrm, 'ext');
     if (!off || !ext) return null;
@@ -433,8 +459,11 @@
     return kids(body, 'p').map(p => [...p.children].map(r => r.localName === 'r' || r.localName === 'fld' ? (kid(r, 't')?.textContent || '') : r.localName === 'br' ? '\n' : '').join('')).join('\n');
   }
 
+  // Keep the original font name; the player falls back to a matching built-in stack when the
+  // viewer doesn't have it installed.
   function fontFamily(name) {
     if (!name) return undefined;
+    if (/^[\w㐀-鿿　-〿＀-￯ .'-]{1,60}$/.test(name) && !/^\+m[jn]-/.test(name)) return name;
     if (/kai|楷/i.test(name)) return 'kai';
     if (/song|宋|serif|times|georgia|仿宋|fangsong|ming/i.test(name)) return 'serif';
     if (/consol|courier|mono|code/i.test(name)) return 'mono';
@@ -548,7 +577,9 @@
         if (prst === 'ellipse') shape.type = 'ellipse';
         else if (isRect) shape.type = 'rect';
         else if (PRESET_SHAPES[prst]) { shape.type = 'shape'; shape.preset = PRESET_SHAPES[prst]; }
-        else if (prst === 'custom' && customPath(kid(spPr, 'custGeom'))) { shape.type = 'shape'; shape.preset = 'custom'; shape.path = customPath(kid(spPr, 'custGeom')); }
+        else if (prst === 'custom' && customPath(kid(spPr, 'custGeom'), int(attr(kid(xfrm, 'ext'), 'cx'), 100000), int(attr(kid(xfrm, 'ext'), 'cy'), 100000))) {
+          shape.type = 'shape'; shape.preset = 'custom'; shape.path = customPath(kid(spPr, 'custGeom'), int(attr(kid(xfrm, 'ext'), 'cx'), 100000), int(attr(kid(xfrm, 'ext'), 'cy'), 100000));
+        }
         else { shape.type = 'rect'; warn(`部分形状（如 ${prst}）没有对应形状，已改为矩形。`); }
         if (shapeFill) shape.fill = shapeFill;
         if (gradient) shape.gradient = gradient;
@@ -605,6 +636,23 @@
     const scale = int(attr(kid(bodyPr, 'normAutofit'), 'fontScale'), 100000) / 100000;
     box.fontSize = Math.max(8, Math.min(180, px(sz * scale)));
     if (kid(bodyPr, 'normAutofit')) box.autofit = true;
+    // Text columns.
+    const numCol = int(attr(bodyPr, 'numCol'), 1);
+    if (numCol > 1) { box.columns = Math.min(4, numCol); const gap = int(attr(bodyPr, 'spcCol'), 0); if (gap) box.columnGap = Math.min(200, px(gap / 12700)); }
+    // WordArt effects on the main run: shadow, glow, outline and reflection.
+    const effects = chain.map(n => kid(n, 'effectLst')).find(Boolean);
+    const outline = chain.map(n => kid(n, 'ln')).find(n => n && kid(n, 'solidFill'));
+    const fx = {};
+    const sh = kid(effects, 'outerShdw');
+    if (sh) {
+      const dist = int(attr(sh, 'dist')) / 12700, dir = int(attr(sh, 'dir')) / 60000 * Math.PI / 180;
+      fx.shadow = { x: round(px(dist * Math.cos(dir)), 1), y: round(px(dist * Math.sin(dir)), 1), blur: round(px(int(attr(sh, 'blurRad')) / 12700), 1), color: color(sh)?.hex || '#000000', alpha: color(sh)?.alpha ?? .5 };
+    }
+    const glow = kid(effects, 'glow');
+    if (glow) fx.glow = { size: round(px(int(attr(glow, 'rad')) / 12700), 1), color: color(glow)?.hex || '#ffffff', alpha: color(glow)?.alpha ?? .6 };
+    if (kid(effects, 'reflection')) fx.reflection = true;
+    if (outline) fx.outline = { width: round(px(int(attr(outline, 'w'), 12700) / 12700), 1), color: color(kid(outline, 'solidFill'))?.hex || '#000000' };
+    if (Object.keys(fx).length) box.textEffects = fx;
     if (pick('b') === '1') box.bold = true;
     if (pick('i') === '1') box.italic = true;
     const u = pick('u');
@@ -683,7 +731,7 @@
         if (rf === '+mj-ea' || rf === '+mj-lt') rf = fonts.major;
         if (rf === '+mn-ea' || rf === '+mn-lt') rf = fonts.minor;
         const ff = fontFamily(rf);
-        if (ff && ff !== (box.fontFamily || 'sans')) run.fontFamily = ff;
+        if (ff && ff !== box.fontFamily) run.fontFamily = ff;
         out.push(run);
       }
     });
@@ -711,8 +759,123 @@
     else if (ext === 'wmf') dib = largestWmfBitmap(bytes);
     const url = dib && dibToPNG(dib);
     if (url) return url;
+    // No embedded bitmap: draw the vector records (EMF) as SVG, then rasterize so the player accepts it.
+    const vector = ext === 'emf' ? emfToSVG(bytes) : null;
+    if (vector) { const png = await svgToPNG(vector); if (png) return png; }
     ctx.warn(`有 ${ext.toUpperCase()} 格式的矢量图浏览器无法显示，已留空，请在原文件中另存为 PNG 后替换。`);
     return null;
+  }
+  /* Vector EMF → SVG. Covers the records PowerPoint/Office charts and clip art mostly use:
+     header bounds, window/viewport mapping, pens, brushes, fonts, move/line, rectangles, ellipses,
+     polygons and polylines (16- and 32-bit), poly-Béziers, paths (begin/end/fill/stroke) and
+     ExtTextOutW text. Unsupported records are skipped, so the result is close but not exact. */
+  function emfToSVG(b) {
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    if (v.getUint32(0, true) !== 1 || v.getUint32(40, true) !== 0x464D4520) return null;
+    const bounds = [8, 12, 16, 20].map(o => v.getInt32(o, true));
+    let win = { x: 0, y: 0, w: 1, h: 1 }, view = { x: 0, y: 0, w: 1, h: 1 }, hasWin = false;
+    const objects = [];
+    let pen = { color: '#000', width: 1, none: false }, brush = { color: '#fff', none: true }, font = { size: 12, color: '#000' };
+    let textColor = '#000', cur = [0, 0], path = null, bkTransparent = true;
+    const out = [];
+    const color = o => { const c = v.getUint32(o, true); return `#${[c & 255, (c >> 8) & 255, (c >> 16) & 255].map(n => n.toString(16).padStart(2, '0')).join('')}`; };
+    const mx = x => hasWin ? (x - win.x) * view.w / win.w + view.x : x;
+    const my = y => hasWin ? (y - win.y) * view.h / win.h + view.y : y;
+    const style = (fill, stroke) => `fill="${fill && !brush.none ? brush.color : 'none'}" stroke="${stroke && !pen.none ? pen.color : 'none'}" stroke-width="${Math.max(.5, pen.width * Math.abs(view.w / win.w || 1))}"`;
+    const points = (o, n, wide) => Array.from({ length: n }, (_, i) => wide ? [mx(v.getInt32(o + i * 8, true)), my(v.getInt32(o + i * 8 + 4, true))] : [mx(v.getInt16(o + i * 4, true)), my(v.getInt16(o + i * 4 + 2, true))]);
+    const emit = d => { if (path) path.push(d); else out.push(d); };
+    let p = 0;
+    while (p + 8 <= b.length) {
+      const type = v.getUint32(p, true), size = v.getUint32(p + 4, true);
+      if (size < 8 || p + size > b.length) break;
+      const r = p + 8;
+      switch (type) {
+        case 9: win.w = v.getInt32(r, true); win.h = v.getInt32(r + 4, true); hasWin = true; break; // SETWINDOWEXTEX
+        case 10: win.x = v.getInt32(r, true); win.y = v.getInt32(r + 4, true); hasWin = true; break; // SETWINDOWORGEX
+        case 11: view.w = v.getInt32(r, true); view.h = v.getInt32(r + 4, true); break; // SETVIEWPORTEXTEX
+        case 12: view.x = v.getInt32(r, true); view.y = v.getInt32(r + 4, true); break; // SETVIEWPORTORGEX
+        case 18: bkTransparent = v.getUint32(r, true) === 1; break; // SETBKMODE
+        case 24: textColor = color(r); break; // SETTEXTCOLOR
+        case 38: objects[v.getUint32(r, true)] = { kind: 'pen', none: v.getUint32(r + 4, true) === 5, width: v.getInt32(r + 8, true) || 1, color: color(r + 16) }; break; // CREATEPEN
+        case 95: objects[v.getUint32(r, true)] = { kind: 'pen', none: (v.getUint32(r + 12, true) & 15) === 5, width: v.getUint32(r + 16, true) || 1, color: color(r + 24) }; break; // EXTCREATEPEN
+        case 39: objects[v.getUint32(r, true)] = { kind: 'brush', none: v.getUint32(r + 4, true) === 1, color: color(r + 8) }; break; // CREATEBRUSHINDIRECT
+        case 82: objects[v.getUint32(r, true)] = { kind: 'font', size: Math.abs(v.getInt32(r + 4, true)) || 12 }; break; // EXTCREATEFONTINDIRECTW
+        case 37: { // SELECTOBJECT (stock objects have the high bit set)
+          const id = v.getUint32(r, true);
+          if (id & 0x80000000) {
+            const s = id & 0x7fffffff;
+            if (s === 5) brush = { none: true }; else if (s <= 4) brush = { none: false, color: ['#fff', '#c0c0c0', '#808080', '#404040', '#000'][s] };
+            if (s === 8) pen = { none: true, width: 1 }; else if (s === 6 || s === 7) pen = { none: false, width: 1, color: s === 6 ? '#fff' : '#000' };
+          } else {
+            const o = objects[id];
+            if (o?.kind === 'pen') pen = o; else if (o?.kind === 'brush') brush = o; else if (o?.kind === 'font') font = o;
+          }
+          break;
+        }
+        case 27: cur = [mx(v.getInt32(r, true)), my(v.getInt32(r + 4, true))]; if (path) path.push(`M${cur.join(',')}`); break; // MOVETOEX
+        case 54: { const pt = [mx(v.getInt32(r, true)), my(v.getInt32(r + 4, true))]; if (path) path.push(`L${pt.join(',')}`); else out.push(`<path d="M${cur.join(',')} L${pt.join(',')}" ${style(false, true)}/>`); cur = pt; break; } // LINETO
+        case 43: case 42: { // RECTANGLE / ELLIPSE
+          const [l, t, rr, bb] = [0, 4, 8, 12].map(o => v.getInt32(r + o, true));
+          const x = mx(l), y = my(t), w = mx(rr) - x, h = my(bb) - y;
+          emit(type === 43 ? `<rect x="${Math.min(x, x + w)}" y="${Math.min(y, y + h)}" width="${Math.abs(w)}" height="${Math.abs(h)}" ${style(true, true)}/>`
+            : `<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${Math.abs(w / 2)}" ry="${Math.abs(h / 2)}" ${style(true, true)}/>`);
+          break;
+        }
+        case 3: case 4: case 86: case 87: case 2: case 88: case 5: case 89: { // POLYGON/POLYLINE/POLYBEZIER (32/16-bit)
+          const wide = [3, 4, 2, 5].includes(type);
+          const n = v.getUint32(r + 16, true);
+          const pts = points(r + 20, n, wide);
+          if (!pts.length) break;
+          const bez = type === 2 || type === 88 || type === 5 || type === 89;
+          const fromCur = type === 5 || type === 89; // POLYBEZIERTO continues from the current point
+          let d = fromCur ? `L${cur.join(',')}` : `M${pts[0].join(',')}`;
+          const rest = fromCur ? pts : pts.slice(1);
+          if (bez) for (let i = 0; i + 2 < rest.length; i += 3) d += ` C${rest[i].join(',')} ${rest[i + 1].join(',')} ${rest[i + 2].join(',')}`;
+          else d += rest.map(q => ` L${q.join(',')}`).join('');
+          const closed = type === 3 || type === 86;
+          if (path) path.push(fromCur ? d.slice(d.indexOf(' ') + 1) : d);
+          else out.push(`<path d="${d}${closed ? ' Z' : ''}" ${style(closed, true)}/>`);
+          cur = pts[pts.length - 1];
+          break;
+        }
+        case 59: path = []; break; // BEGINPATH
+        case 60: break; // ENDPATH
+        case 61: if (path) path.push('Z'); break; // CLOSEFIGURE
+        case 62: case 63: case 64: // FILLPATH / STROKEANDFILLPATH / STROKEPATH
+          if (path?.length) out.push(`<path d="${path.join(' ')}" fill-rule="evenodd" ${style(type !== 64, type !== 62)}/>`);
+          path = null;
+          break;
+        case 84: { // EXTTEXTOUTW
+          const tx = mx(v.getInt32(r + 36, true)), ty = my(v.getInt32(r + 40, true));
+          const n = v.getUint32(r + 44, true), off = v.getUint32(r + 48, true);
+          let s = '';
+          for (let i = 0; i < n; i++) s += String.fromCharCode(v.getUint16(p + off + i * 2, true));
+          const esc = s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+          if (s.trim()) out.push(`<text x="${tx}" y="${ty}" font-size="${Math.abs(font.size * (view.h / win.h || 1))}" fill="${textColor}" dominant-baseline="hanging" font-family="sans-serif">${esc}</text>`);
+          break;
+        }
+        default: break;
+      }
+      void bkTransparent;
+      if (type === 14) break; // EOF
+      p += size;
+    }
+    if (!out.length) return null;
+    const [l, t, rr, bb] = bounds;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${l} ${t} ${Math.max(1, rr - l)} ${Math.max(1, bb - t)}" preserveAspectRatio="none">${out.join('')}</svg>`;
+    return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)));
+  }
+  async function svgToPNG(url, width = 1200) {
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const ratio = (img.naturalHeight || 1) / (img.naturalWidth || 1);
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = Math.max(1, Math.round(width * (Number.isFinite(ratio) && ratio > 0 ? ratio : .75)));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/png');
+    } catch (_) { return null; }
   }
   // EMR_STRETCHDIBITS (81) / EMR_BITBLT (76) / EMR_STRETCHBLT (77) records carry a DIB.
   function largestEmfBitmap(b) {
@@ -831,6 +994,33 @@
     out.objects.push(img);
   }
 
+  /* First worksheet of an .xlsx as a grid of display strings (shared strings, inline strings,
+     numbers and booleans; cached formula results are used as-is). Capped at 30×12 cells. */
+  async function xlsxRows(buffer) {
+    const book = await unzip(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength));
+    const shared = all(parse(await book.text('xl/sharedStrings.xml')), 'si').map(si => all(si, 't').map(t => t.textContent).join(''));
+    const wbRels = await rels(book, 'xl/workbook.xml');
+    const firstSheet = all(parse(await book.text('xl/workbook.xml')), 'sheet')[0];
+    const target = (firstSheet && wbRels.get(rAttr(firstSheet, 'id'))?.target) || 'xl/worksheets/sheet1.xml';
+    const sheet = parse(await book.text(target));
+    if (!sheet) return null;
+    const colIndex = ref => [...ref.replace(/\d+/g, '')].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+    const grid = [];
+    for (const row of all(sheet, 'row')) {
+      const r = int(attr(row, 'r'), grid.length + 1) - 1;
+      if (r >= 30) break;
+      for (const cell of kids(row, 'c')) {
+        const c = colIndex(attr(cell, 'r') || 'A1');
+        if (c >= 12) continue;
+        const t = attr(cell, 't'), raw = kid(cell, 'v')?.textContent ?? '';
+        const value = t === 's' ? shared[int(raw)] ?? '' : t === 'inlineStr' ? all(cell, 't').map(n => n.textContent).join('') : t === 'b' ? (raw === '1' ? 'TRUE' : 'FALSE') : raw;
+        (grid[r] ||= [])[c] = String(value);
+      }
+    }
+    const width = Math.max(0, ...grid.map(r => r?.length || 0));
+    const rows = grid.map(r => Array.from({ length: width }, (_, i) => r?.[i] ?? '')).filter(r => r.some(Boolean));
+    return rows.length && width ? rows : null;
+  }
   async function readFrame(ctx, frame, tf, group, out) {
     const xfrm = kid(frame, 'xfrm');
     const g = xfrm && geometry(ctx, xfrm, tf);
@@ -853,13 +1043,21 @@
         const anchor = attr(tcPr, 'anchor');
         if (anchor === 'ctr') f.valign = 'middle'; else if (anchor === 'b') f.valign = 'bottom';
         if (all(tc, 'rPr').some(n => attr(n, 'b') === '1')) f.bold = true;
+        const sides = [['lnT', 'top'], ['lnR', 'right'], ['lnB', 'bottom'], ['lnL', 'left']].filter(([tag]) => { const ln = kid(tcPr, tag); return ln && !kid(ln, 'noFill') && int(attr(ln, 'w'), 12700) > 0 && kid(ln, 'solidFill'); });
+        if (sides.length) { f.border = sides.length === 4 ? 'all' : sides.map(s => s[1]).join(' '); const bc = ctx.color(kid(kid(tcPr, sides[0][0]), 'solidFill'))?.hex; if (bc) f.borderColor = bc; }
         const color = ctx.color(all(tc, 'rPr').map(n => kid(n, 'solidFill')).find(Boolean))?.hex;
         if (color) f.color = color;
         if (Object.keys(f).length) cells[`${r},${c}`] = f;
         return attr(tc, 'hMerge') === '1' || attr(tc, 'vMerge') === '1' ? '' : paragraphsText(tc);
       }));
       const sizes = all(tbl, 'rPr').map(r => int(attr(r, 'sz'))).filter(Boolean);
+      const cols = all(kid(tbl, 'tblGrid'), 'gridCol').map(gc => int(attr(gc, 'w')));
+      const heights = kids(tbl, 'tr').map(tr => int(attr(tr, 'h')));
       const obj = { type: 'table', ...g, rows, ...(Object.keys(cells).length ? { cells } : {}), ...(group ? { group } : {}) };
+      // Relative column widths / row heights, in 1/1000 of the table.
+      const rel = list => { const t = list.reduce((a, b) => a + b, 0); return t ? list.map(v => Math.max(1, Math.round(v / t * 1000))) : null; };
+      if (cols.length && new Set(cols).size > 1) obj.colWidths = rel(cols);
+      if (heights.length && new Set(heights).size > 1) obj.rowHeights = rel(heights);
       if (sizes.length) obj.fontSize = Math.max(8, Math.min(80, ctx.px(sizes.sort((a, b) => a - b)[sizes.length >> 1] / 100)));
       const first = kid(tbl, 'tblPr');
       if (first && attr(first, 'firstRow') !== '1') obj.header = false;
@@ -874,10 +1072,11 @@
       const kind = plot && [...plot.children].find(c => /Chart$/.test(c.localName));
       if (kind) {
         const grouping = attr(kid(kind, 'grouping'), 'val');
-        const chartType = { pieChart: 'pie', pie3DChart: 'pie', ofPieChart: 'pie', doughnutChart: 'doughnut', areaChart: 'area', area3DChart: 'area', scatterChart: 'scatter', bubbleChart: 'scatter', lineChart: 'line', line3DChart: 'line', radarChart: 'line' }[kind.localName]
+        const chartType = { pieChart: 'pie', pie3DChart: 'pie', ofPieChart: 'pie', doughnutChart: 'doughnut', areaChart: 'area', area3DChart: 'area', scatterChart: 'scatter', bubbleChart: 'bubble', lineChart: 'line', line3DChart: 'line', radarChart: 'radar' }[kind.localName]
           || (/stacked/i.test(grouping || '') ? 'stackedBar' : 'bar');
         if (!/bar|line|area|scatter|pie|doughnut/i.test(kind.localName)) ctx.warn(`图表类型 ${kind.localName} 已改为柱状图。`);
-        const series = kids(kind, 'ser').slice(0, 5).map(ser => ({
+        const series = kids(kind, 'ser').slice(0, 10).map(ser => ({
+          ...(kid(ser, 'bubbleSize') ? { sizes: all(kid(ser, 'bubbleSize'), 'pt').sort((a, b) => int(attr(a, 'idx')) - int(attr(b, 'idx'))).map(pt => Number(kid(pt, 'v')?.textContent) || 0) } : {}),
           name: all(kid(ser, 'tx'), 'v')[0]?.textContent || '',
           values: all(kid(ser, 'val') || kid(ser, 'yVal'), 'pt').sort((a, b) => int(attr(a, 'idx')) - int(attr(b, 'idx'))).map(pt => Number(kid(pt, 'v')?.textContent) || 0),
         }));
@@ -886,7 +1085,14 @@
         const title = all(kid(doc.documentElement, 'chart') || doc, 'title')[0];
         out.objects.push({ type: 'chart', chartType, ...g, labels: labels.length ? labels : series[0]?.values.map((_, i) => String(i + 1)) || [], series,
           ...(title ? { title: all(title, 't').map(t => t.textContent).join('') } : {}), ...(group ? { group } : {}) });
-        if (kids(kind, 'ser').length > 5) ctx.warn('图表最多保留 5 个系列。');
+        if (kids(kind, 'ser').length > 10) ctx.warn('图表最多保留 10 个系列。');
+        // Axis titles and data labels.
+        const axTitle = tag => { const ax = all(plot, tag)[0]; const t = ax && kid(ax, 'title'); return t ? all(t, 't').map(n => n.textContent).join('') : ''; };
+        const chartObj = out.objects[out.objects.length - 1];
+        const xT = axTitle('catAx') || axTitle('dateAx'), yT = axTitle('valAx');
+        if (xT) chartObj.xTitle = xT;
+        if (yT) chartObj.yTitle = yT;
+        if (all(kind, 'dLbls').some(d => attr(kid(d, 'showVal'), 'val') === '1')) chartObj.dataLabels = true;
         return;
       }
     }
@@ -904,6 +1110,18 @@
           : /venn/i.test(lo) ? 'venn' : /radial|hub/i.test(lo) ? 'radial' : /matrix|grid/i.test(lo) ? 'matrix' : /timeline/i.test(lo) ? 'timeline' : 'process';
         out.objects.push({ type: 'diagram', layout, ...g, text: lines.join('\n'), ...(group ? { group } : {}) });
         ctx.warn('SmartArt 已转换为图示，版式和配色可能与原文件不同。');
+        return;
+      }
+    }
+    // Embedded Excel workbook: read its first sheet into an editable table.
+    const ole = all(frame, 'oleObj')[0];
+    if (ole && /excel|sheet/i.test(attr(ole, 'progId') || '')) {
+      const rel = ctx.slide.rels.get(rAttr(ole, 'id'));
+      const bytes = rel && await ctx.zip.bytes(rel.target);
+      const rows = bytes && /\.xlsx$/i.test(rel.target) ? await xlsxRows(bytes).catch(() => null) : null;
+      if (rows?.length) {
+        out.objects.push({ type: 'table', ...g, rows, ...(group ? { group } : {}) });
+        ctx.warn('嵌入的 Excel 表格已转换为可编辑的表格（只取第一个工作表的数值，公式和图表不保留）。');
         return;
       }
     }

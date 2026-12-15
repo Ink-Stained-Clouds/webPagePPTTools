@@ -12,11 +12,12 @@
   /* Speaker notes protection. With a password, every slide's notes are encrypted together
      (PBKDF2 → AES-GCM) into config.lockedNotes and removed from the slides, so the shared HTML
      shows no notes until the password is entered in the presenter view or editor. */
-  const subtle = () => root.crypto?.subtle;
+  // Web Crypto when available; otherwise (plain http pages) the bundled pure-JS fallback.
+  const subtle = () => root.crypto?.subtle || root.SlideKitCryptoLite?.subtle;
   const b64 = bytes => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return root.btoa ? root.btoa(s) : Buffer.from(bytes).toString('base64'); };
   const unb64 = text => Uint8Array.from(root.atob ? root.atob(text) : Buffer.from(text, 'base64').toString('binary'), c => c.charCodeAt(0));
   async function noteKey(password, salt) {
-    if (!subtle()) throw new Error('此浏览器环境不支持加密（请直接用浏览器打开 HTML 文件，或使用 https 页面）');
+    if (!subtle()) throw new Error('此浏览器环境不支持加密');
     const base = await subtle().importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
     return subtle().deriveKey({ name: 'PBKDF2', salt, iterations: 200000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   }
@@ -177,7 +178,8 @@
     if (stripNotes) config = { ...config, slides: config.slides.map(({ notes, ...slide }) => slide) };
     const data = `<script type="application/json" id="${dataId}">${encode(config)}</script>`;
     const resources = `<script type="application/json" id="slidekit-assets">${encode(assets)}</script>`;
-    const initAssets = code('window.SlideKitAssets = JSON.parse(document.getElementById("slidekit-assets").textContent); document.getElementById("slidekit-assets").remove();');
+    const initAssets = code('window.SlideKitAssets = JSON.parse(document.getElementById("slidekit-assets").textContent); document.getElementById("slidekit-assets").remove();')
+      + (assets.cryptoLite ? code(assets.cryptoLite) : '');
     const theme = config.theme === 'light' ? 'light' : 'dark';
     const makeDocument = (css, body, className = '') => `<!doctype html><html lang="zh-CN" data-slidekit-theme="${theme}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title(config.brand)}</title>${css}</head><body class="${className}">${body}</body></html>`;
     const has3d = (config.slides || []).some(s => s.objects?.some(o => o?.type === 'scene3d')) ||

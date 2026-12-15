@@ -220,47 +220,58 @@
     const W = w * ASPECT[0], H = h * ASPECT[1];
     const svg = unitSvg(w, h, 'sk-chart-svg');
     const fs = finite(obj.fontSize, 20, 8, 80);
-    let labels = Array.isArray(obj.labels) ? obj.labels.map(String) : [];
-    const s = Array.isArray(obj.series) ? obj.series[0] : null;
-    let values = labels.map((_, i) => Math.max(0, Number(s?.values?.[i]) || 0));
-    if (labels.length > 5) {
-      // Keep the four largest, fold the rest.
-      const order = values.map((v, i) => i).sort((a, b) => values[b] - values[a]);
-      const keep = new Set(order.slice(0, 4));
-      const rest = values.reduce((t, v, i) => keep.has(i) ? t : t + v, 0);
-      const kept = [...keep].sort((a, b) => a - b);
-      labels = [...kept.map(i => labels[i]), '其他'];
-      values = [...kept.map(i => values[i]), rest];
-    }
-    const total = values.reduce((a, b) => a + b, 0) || 1;
-    // Legend on the right; the pie fills the rest.
+    const allLabels = Array.isArray(obj.labels) ? obj.labels.map(String) : [];
+    // Several series draw as concentric rings (inner = first series), sharing the slice colors.
+    const seriesList = (Array.isArray(obj.series) ? obj.series : []).slice(0, 4);
+    if (!seriesList.length) seriesList.push({ values: [] });
+    // Slices beyond five fold into "其他" by the first series' ranking, for every ring alike.
+    const first = allLabels.map((_, i) => Math.max(0, Number(seriesList[0]?.values?.[i]) || 0));
+    let keep = allLabels.map((_, i) => i);
+    if (allLabels.length > 5) keep = first.map((v, i) => i).sort((a, b) => first[b] - first[a]).slice(0, 4).sort((a, b) => a - b);
+    const folded = allLabels.length > 5;
+    const labels = [...keep.map(i => allLabels[i]), ...(folded ? ['其他'] : [])];
+    const valuesOf = s => {
+      const v = allLabels.map((_, i) => Math.max(0, Number(s?.values?.[i]) || 0));
+      return [...keep.map(i => v[i]), ...(folded ? [v.reduce((t, x, i) => keep.includes(i) ? t : t + x, 0)] : [])];
+    };
     const legendW = Math.min(W * .42, fs * (2.2 + Math.max(4, ...labels.map(l => l.length)) * .95 + 4));
-    const cx = (W - legendW) / 2, cy = H / 2, r = Math.max(1, Math.min((W - legendW) / 2, H / 2) - fs * .6);
-    let angle = -Math.PI / 2;
-    values.forEach((v, i) => {
-      const a = v / total * Math.PI * 2;
-      if (a <= 0) return;
-      const color = SLICE_COLORS[i % SLICE_COLORS.length];
-      const large = a > Math.PI ? 1 : 0;
-      const [x1, y1, x2, y2] = [cx + r * Math.cos(angle), cy + r * Math.sin(angle), cx + r * Math.cos(angle + a), cy + r * Math.sin(angle + a)];
-      const d = a >= Math.PI * 2 - 1e-6
-        ? `M${cx - r},${cy} a${r},${r} 0 1,0 ${r * 2},0 a${r},${r} 0 1,0 ${-r * 2},0`
-        : `M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large} 1 ${x2},${y2} Z`;
-      const slice = svgNode('path', { d }, { fill: color, stroke: 'var(--sk-bg)', strokeWidth: 2 });
-      const title = svgNode('title');
-      title.textContent = `${labels[i]}：${values[i]}（${Math.round(v / total * 1000) / 10}%）`;
-      slice.append(title);
-      svg.append(slice);
-      // Percent labels on slices big enough to hold them.
-      if (a > .35) {
-        const mid = angle + a / 2, rr = doughnut ? r * .78 : r * .62;
-        const t = svgNode('text', { x: cx + rr * Math.cos(mid), y: cy + rr * Math.sin(mid), 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': fs * .9 }, { fill: 'var(--sk-bg)', fontWeight: 700 });
-        t.textContent = `${Math.round(v / total * 100)}%`;
-        svg.append(t);
+    const cx = (W - legendW) / 2, cy = H / 2, R = Math.max(1, Math.min((W - legendW) / 2, H / 2) - fs * .6);
+    const rings = seriesList.length;
+    const hole = doughnut || rings > 1 ? R * (rings > 1 ? .3 : .55) : 0;
+    const bandW = (R - hole) / rings;
+    const arc = (r0, r1, a0, a1) => {
+      const p = (r, a) => `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`;
+      const large = a1 - a0 > Math.PI ? 1 : 0;
+      if (a1 - a0 >= Math.PI * 2 - 1e-6) {
+        const full = r => `M${cx - r},${cy} a${r},${r} 0 1,0 ${r * 2},0 a${r},${r} 0 1,0 ${-r * 2},0`;
+        return r0 > 0 ? `${full(r1)} ${full(r0)}` : full(r1);
       }
-      angle += a;
+      return r0 > 0
+        ? `M${p(r1, a0)} A${r1},${r1} 0 ${large} 1 ${p(r1, a1)} L${p(r0, a1)} A${r0},${r0} 0 ${large} 0 ${p(r0, a0)} Z`
+        : `M${cx},${cy} L${p(r1, a0)} A${r1},${r1} 0 ${large} 1 ${p(r1, a1)} Z`;
+    };
+    seriesList.forEach((s, ri) => {
+      const values = valuesOf(s);
+      const total = values.reduce((a, b) => a + b, 0) || 1;
+      const r0 = hole + bandW * ri, r1 = r0 + bandW;
+      let angle = -Math.PI / 2;
+      values.forEach((v, i) => {
+        const a = v / total * Math.PI * 2;
+        if (a <= 0) return;
+        const slice = svgNode('path', { d: arc(r0, r1, angle, angle + a), 'fill-rule': 'evenodd' }, { fill: SLICE_COLORS[i % SLICE_COLORS.length], stroke: 'var(--sk-bg)', strokeWidth: 2 });
+        const title = svgNode('title');
+        title.textContent = `${rings > 1 && s?.name ? s.name + ' · ' : ''}${labels[i]}：${v}（${Math.round(v / total * 1000) / 10}%）`;
+        slice.append(title);
+        svg.append(slice);
+        if (a > .35 && obj.dataLabels !== false) {
+          const mid = angle + a / 2, rr = r0 > 0 ? (r0 + r1) / 2 : r1 * .62;
+          const t = svgNode('text', { x: cx + rr * Math.cos(mid), y: cy + rr * Math.sin(mid), 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': fs * (rings > 1 ? .75 : .9) }, { fill: 'var(--sk-bg)', fontWeight: 700 });
+          t.textContent = obj.dataLabels === true ? String(v) : `${Math.round(v / total * 100)}%`;
+          svg.append(t);
+        }
+        angle += a;
+      });
     });
-    if (doughnut) svg.append(svgNode('circle', { cx, cy, r: r * .55 }, { fill: 'var(--sk-bg)' }));
     labels.forEach((label, i) => {
       const y = cy - labels.length * fs * .75 + i * fs * 1.5 + fs * .75;
       svg.append(svgNode('rect', { x: W - legendW + fs * .4, y: y - fs * .4, width: fs * .8, height: fs * .8, rx: 2 }, { fill: SLICE_COLORS[i % SLICE_COLORS.length] }));
@@ -269,7 +280,63 @@
       svg.append(t);
     });
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', `${obj.title || '图表'}：${labels.map((l, i) => `${l} ${values[i]}`).join('，')}`);
+    svg.setAttribute('aria-label', `${obj.title || '图表'}：${labels.map((l, i) => `${l} ${valuesOf(seriesList[0])[i]}`).join('，')}${rings > 1 ? `（共 ${rings} 环，内环为 ${seriesList[0]?.name || '第一个系列'}）` : ''}`);
+    return svg;
+  }  /* Fills for n series: the five accents, then the same accents with a diagonal hatch. */
+  function seriesPaints(svg, n) {
+    if (n <= SERIES_COLORS.length) return SERIES_COLORS.slice(0, n);
+    const defs = svgNode('defs');
+    const out = [...SERIES_COLORS];
+    for (let i = 0; i < n - SERIES_COLORS.length; i++) {
+      const id = `sk-hatch-${++svgSeq}`;
+      const p = svgNode('pattern', { id, width: 8, height: 8, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+      p.append(svgNode('rect', { width: 8, height: 8 }, { fill: `color-mix(in srgb, ${SERIES_COLORS[i]} 35%, var(--sk-bg))` }),
+        svgNode('rect', { width: 4, height: 8 }, { fill: SERIES_COLORS[i] }));
+      defs.append(p);
+      out.push(`url(#${id})`);
+    }
+    svg.append(defs);
+    return out;
+  }
+  /* Radar: one axis per category, one closed outline per series. */
+  function radarSvg(obj, w, h) {
+    const W = w * ASPECT[0], H = h * ASPECT[1];
+    const svg = unitSvg(w, h, 'sk-chart-svg');
+    const fs = finite(obj.fontSize, 20, 8, 80);
+    const labels = Array.isArray(obj.labels) ? obj.labels.map(String) : [];
+    const series = (Array.isArray(obj.series) ? obj.series : []).slice(0, SERIES_COLORS.length).map(s => ({ name: String(s?.name ?? ''), values: labels.map((_, i) => Number(s?.values?.[i]) || 0) }));
+    const max = Math.max(1e-9, ...series.flatMap(s => s.values));
+    const cx = W / 2, cy = H / 2 + (series.length > 1 ? fs : 0), r = Math.max(1, Math.min(W, H - (series.length > 1 ? fs * 2 : 0)) / 2 - fs * 2.2);
+    const at = (i, f) => { const a = -Math.PI / 2 + i * 2 * Math.PI / Math.max(1, labels.length); return [cx + Math.cos(a) * r * f, cy + Math.sin(a) * r * f]; };
+    for (const f of [.25, .5, .75, 1]) svg.append(svgNode('polygon', { points: labels.map((_, i) => at(i, f).join(',')).join(' '), fill: 'none' }, { stroke: 'var(--sk-line)', strokeWidth: 1.5 }));
+    labels.forEach((label, i) => {
+      svg.append(svgNode('line', { x1: cx, y1: cy, x2: at(i, 1)[0], y2: at(i, 1)[1] }, { stroke: 'var(--sk-line)', strokeWidth: 1.5 }));
+      const [lx, ly] = at(i, 1.16);
+      const t = svgNode('text', { x: lx, y: ly, 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': fs }, { fill: 'var(--sk-muted)' });
+      t.textContent = label;
+      svg.append(t);
+    });
+    series.forEach((s, si) => {
+      const pts = s.values.map((v, i) => at(i, v / max));
+      svg.append(svgNode('polygon', { points: pts.map(p => p.join(',')).join(' ') }, { fill: SERIES_COLORS[si], fillOpacity: .18, stroke: SERIES_COLORS[si], strokeWidth: 3, strokeLinejoin: 'round' }));
+      pts.forEach(([x, y], i) => {
+        const dot = svgNode('circle', { cx: x, cy: y, r: 5 }, { fill: SERIES_COLORS[si], stroke: 'var(--sk-bg)', strokeWidth: 2 });
+        const title = svgNode('title'); title.textContent = `${s.name ? s.name + ' · ' : ''}${labels[i]}：${s.values[i]}`; dot.append(title);
+        svg.append(dot);
+      });
+    });
+    if (series.length > 1) {
+      let lx = 0;
+      series.forEach((s, i) => {
+        svg.append(svgNode('rect', { x: lx, y: fs * .3, width: fs * .8, height: fs * .8, rx: 2 }, { fill: SERIES_COLORS[i] }));
+        const t = svgNode('text', { x: lx + fs * 1.1, y: fs * .7, 'dominant-baseline': 'middle', 'font-size': fs }, { fill: 'var(--sk-fg)' });
+        t.textContent = s.name;
+        svg.append(t);
+        lx += fs * 1.6 + s.name.length * fs * .9 + fs;
+      });
+    }
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', obj.title || '雷达图');
     return svg;
   }
   function chartSvg(obj, w, h) {
@@ -278,8 +345,11 @@
     const svg = unitSvg(w, h, 'sk-chart-svg');
     const fs = finite(obj.fontSize, 20, 8, 80);
     const labels = Array.isArray(obj.labels) ? obj.labels.map(String) : [];
-    const series = (Array.isArray(obj.series) ? obj.series : []).slice(0, SERIES_COLORS.length)
-      .map(s => ({ name: String(s?.name ?? ''), values: labels.map((_, i) => Number(s?.values?.[i]) || 0) }));
+    if (obj.chartType === 'radar') return radarSvg(obj, w, h);
+    // Up to 10 series: the five accents, then the same five with a 45° hatch so no two series look alike.
+    const series = (Array.isArray(obj.series) ? obj.series : []).slice(0, SERIES_COLORS.length * 2)
+      .map(s => ({ name: String(s?.name ?? ''), values: labels.map((_, i) => Number(s?.values?.[i]) || 0), sizes: Array.isArray(s?.sizes) ? labels.map((_, i) => Math.max(0, Number(s.sizes[i]) || 0)) : null }));
+    const paint = seriesPaints(svg, series.length);
     const text = (x, y, value, anchor, extra) => {
       const t = svgNode('text', { x, y, 'text-anchor': anchor, 'dominant-baseline': 'middle', 'font-size': fs, ...extra }, { fill: 'var(--sk-muted)' });
       t.textContent = value;
@@ -289,7 +359,7 @@
     if (series.length > 1) {
       let lx = 0;
       series.forEach((s, i) => {
-        svg.append(svgNode('rect', { x: lx, y: fs * 0.5, width: fs * 0.8, height: fs * 0.8, rx: 2 }, { fill: SERIES_COLORS[i] }));
+        svg.append(svgNode('rect', { x: lx, y: fs * 0.5, width: fs * 0.8, height: fs * 0.8, rx: 2 }, { fill: paint[i] }));
         const t = text(lx + fs * 1.1, fs * 0.9, s.name, 'start');
         t.style.fill = 'var(--sk-fg)';
         svg.append(t);
@@ -306,8 +376,10 @@
     const step = (() => { const raw = span / 4, mag = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw); })();
     const min = Math.floor(lo / step) * step, max = Math.ceil(hiRaw / step) * step || step;
     const fmt = v => Math.abs(v) >= 1000 ? `${+(v / 1000).toFixed(1)}k` : String(+v.toFixed(2));
-    const left = fs * 0.6 + Math.max(...[min, max].map(v => fmt(v).length)) * fs * 0.6, right = fs * 0.5;
-    const top = legendH + fs * 0.4, bottom = H - fs * 1.8;
+    // Axis titles take a strip on the left (y) and at the bottom (x).
+    const yTitle = typeof obj.yTitle === 'string' && obj.yTitle.trim(), xTitle = typeof obj.xTitle === 'string' && obj.xTitle.trim();
+    const left = (yTitle ? fs * 1.6 : 0) + fs * 0.6 + Math.max(...[min, max].map(v => fmt(v).length)) * fs * 0.6, right = fs * 0.5;
+    const top = legendH + fs * 0.4, bottom = H - fs * 1.8 - (xTitle ? fs * 1.4 : 0);
     const plotW = Math.max(1, W - left - right), plotH = Math.max(1, bottom - top);
     const yOf = v => bottom - (v - min) / (max - min) * plotH;
     for (let v = min; v <= max + step / 2; v += step) {
@@ -317,6 +389,15 @@
     }
     const band = plotW / Math.max(1, labels.length);
     labels.forEach((label, i) => svg.append(text(left + band * (i + .5), bottom + fs * 0.95, label, 'middle')));
+    if (xTitle) { const t = text(left + plotW / 2, H - fs * .6, xTitle, 'middle'); t.style.fill = 'var(--sk-fg)'; svg.append(t); }
+    if (yTitle) { const t = text(fs * .7, top + plotH / 2, yTitle, 'middle', { transform: `rotate(-90 ${fs * .7} ${top + plotH / 2})` }); t.style.fill = 'var(--sk-fg)'; svg.append(t); }
+    // Data labels: values printed at each point / bar end when obj.dataLabels is true.
+    const valueLabel = (x, y, v, above = true) => {
+      if (obj.dataLabels !== true) return;
+      const t = text(x, y + (above ? -fs * .7 : fs * .7), fmt(v), 'middle', { 'font-size': fs * .85 });
+      t.style.fill = 'var(--sk-fg)';
+      svg.append(t);
+    };
     const tip = (node, s, i) => {
       const title = svgNode('title');
       title.textContent = `${s.name ? s.name + ' · ' : ''}${labels[i]}：${s.values[i]}`;
@@ -329,11 +410,15 @@
           // A translucent band under the line; later series sit on top.
           const base = yOf(Math.max(min, 0));
           svg.append(svgNode('path', { d: `M${pts[0][0]},${base} ${pts.map(p => `L${p[0]},${p[1]}`).join(' ')} L${pts.at(-1)[0]},${base} Z` },
-            { fill: SERIES_COLORS[si], fillOpacity: .28 }));
+            { fill: paint[si], fillOpacity: .28 }));
         }
-        if (obj.chartType !== 'scatter') svg.append(svgNode('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none' }, { stroke: SERIES_COLORS[si], strokeWidth: 3, strokeLinejoin: 'round' }));
+        if (obj.chartType !== 'scatter' && obj.chartType !== 'bubble') svg.append(svgNode('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none' }, { stroke: SERIES_COLORS[si % 5], strokeWidth: 3, strokeLinejoin: 'round', strokeDasharray: si >= 5 ? '10 6' : '' }));
+        // Bubbles size by area from s.sizes; scatter dots are fixed.
+        const maxSize = obj.chartType === 'bubble' ? Math.max(1, ...series.flatMap(x => x.sizes || [])) : 1;
         pts.forEach(([px, py], i) => {
-          const dot = svgNode('circle', { cx: px, cy: py, r: obj.chartType === 'scatter' ? 8 : 6 }, { fill: SERIES_COLORS[si], stroke: 'var(--sk-bg)', strokeWidth: 2 });
+          const r = obj.chartType === 'bubble' ? Math.max(4, Math.sqrt((s.sizes?.[i] ?? 1) / maxSize) * Math.min(plotW, plotH) * .09) : obj.chartType === 'scatter' ? 8 : 6;
+          const dot = svgNode('circle', { cx: px, cy: py, r }, { fill: paint[si], fillOpacity: obj.chartType === 'bubble' ? .75 : 1, stroke: 'var(--sk-bg)', strokeWidth: 2 });
+          valueLabel(px, py - (r - 6), s.values[i]);
           tip(dot, s, i);
           svg.append(dot);
         });
@@ -349,7 +434,8 @@
           if (v >= 0) up = to; else down = to;
           const y1 = yOf(Math.max(from, to)), y2 = yOf(Math.min(from, to));
           // A 2-unit surface gap separates stacked segments.
-          const seg = svgNode('rect', { x: left + band * i + (band - bw) / 2, y: y1 + 1, width: bw, height: Math.max(0, y2 - y1 - 2), rx: 3 }, { fill: SERIES_COLORS[si] });
+          const seg = svgNode('rect', { x: left + band * i + (band - bw) / 2, y: y1 + 1, width: bw, height: Math.max(0, y2 - y1 - 2), rx: 3 }, { fill: paint[si] });
+          if (obj.dataLabels === true && y2 - y1 > fs * 1.2) { const t = text(left + band * i + band / 2, (y1 + y2) / 2, fmt(v), 'middle', { 'font-size': fs * .8 }); t.style.fill = 'var(--sk-bg)'; t.style.fontWeight = 700; svg.append(seg, t); return; }
           tip(seg, s, i);
           svg.append(seg);
         });
@@ -365,9 +451,10 @@
         const d = up
           ? `M${bx},${y0} V${edge + r} Q${bx},${edge} ${bx + r},${edge} H${bx + bw - r} Q${bx + bw},${edge} ${bx + bw},${edge + r} V${y0} Z`
           : `M${bx},${y0} V${edge - r} Q${bx},${edge} ${bx + r},${edge} H${bx + bw - r} Q${bx + bw},${edge} ${bx + bw},${edge - r} V${y0} Z`;
-        const bar = svgNode('path', { d }, { fill: SERIES_COLORS[si] });
+        const bar = svgNode('path', { d }, { fill: paint[si] });
         tip(bar, s, i);
         svg.append(bar);
+        valueLabel(bx + bw / 2, up ? y1 : y1 + fs * 1.4, v);
       }));
     }
     svg.setAttribute('role', 'img');
@@ -379,8 +466,18 @@
     const table = el('table', 'sk-object-table-el');
     const rows = Array.isArray(obj.rows) ? obj.rows : [];
     const covered = coveredCells(obj);
+    // Column widths (percent of the table) and row heights (relative weights).
+    if (Array.isArray(obj.colWidths) && obj.colWidths.some(Number.isFinite)) {
+      table.style.tableLayout = 'fixed';
+      const group = el('colgroup');
+      const total = obj.colWidths.reduce((t, v) => t + (Number.isFinite(v) && v > 0 ? v : 0), 0) || 1;
+      obj.colWidths.forEach(v => { const col = el('col'); if (Number.isFinite(v) && v > 0) col.style.width = `${v / total * 100}%`; group.append(col); });
+      table.append(group);
+    }
     rows.forEach((row, r) => {
       const tr = el('tr');
+      const rh = obj.rowHeights?.[r];
+      if (Number.isFinite(rh) && rh > 0) tr.style.height = `${rh / (obj.rowHeights.reduce((t, v) => t + (Number.isFinite(v) && v > 0 ? v : 1), 0) || 1) * 100}%`;
       (Array.isArray(row) ? row : []).forEach((cell, c) => {
         // Cells covered by a merge are left out; the merging cell spans over them.
         if (covered.has(`${r},${c}`)) return;
@@ -393,6 +490,12 @@
         if (['left', 'center', 'right'].includes(fmt.align)) td.style.textAlign = fmt.align;
         if (['top', 'middle', 'bottom'].includes(fmt.valign)) td.style.verticalAlign = fmt.valign;
         if (typeof fmt.bold === 'boolean') td.style.fontWeight = fmt.bold ? '700' : '400';
+        // Cell borders: none, all, or any of top/right/bottom/left, in the cell's border color.
+        if (typeof fmt.border === 'string') {
+          const bc = typeof fmt.borderColor === 'string' && fmt.borderColor ? fmt.borderColor : 'var(--sk-fg)';
+          const sides = fmt.border === 'all' ? ['top', 'right', 'bottom', 'left'] : fmt.border === 'none' ? [] : fmt.border.split(/[\s,]+/);
+          for (const side of ['top', 'right', 'bottom', 'left']) td.style[`border${side[0].toUpperCase()}${side.slice(1)}`] = sides.includes(side) ? `2px solid ${bc}` : 'none';
+        }
         td.dataset.cell = `${r},${c}`;
         tr.append(td);
       });
@@ -470,11 +573,13 @@
         root.append(Object.assign(el('span', 'sk-dg-spoke'), { style: `rotate:${angle}rad` }), item);
       });
     } else if (layout === 'venn') {
-      // Up to three overlapping circles.
-      lines.slice(0, 3).forEach((line, i, list) => {
+      // Overlapping circles around the center; more sets sit further out and get a little smaller.
+      const list = lines.slice(0, 6);
+      list.forEach((line, i) => {
         const item = node(line);
         const angle = -Math.PI / 2 + i * 2 * Math.PI / list.length;
-        const r = list.length > 1 ? 14 : 0;
+        const r = list.length > 1 ? (list.length <= 3 ? 14 : 18) : 0;
+        if (list.length > 3) item.style.width = `${46 - (list.length - 3) * 4}%`;
         item.style.left = `${50 + Math.cos(angle) * r}%`;
         item.style.top = `${50 + Math.sin(angle) * r * 1.4}%`;
         root.append(item);
@@ -546,13 +651,34 @@
     kai: 'KaiTi, "Kaiti SC", "STKaiti", serif',
     mono: 'Consolas, "SFMono-Regular", monospace',
   };
-  const RUN_KEYS = ['bold', 'italic', 'underline', 'strikethrough', 'color', 'fontSize', 'fontFamily', 'link'];
+  /* Fonts: the four built-in stacks, plus any named font — embedded in the project (config.fonts)
+     or installed on the viewer's computer. Unknown names fall back to the default sans stack. */
+  const FONT_NAME = /^[\w㐀-鿿　-〿＀-￯ .'-]{1,60}$/;
+  const isCustomFont = v => typeof v === 'string' && !Object.hasOwn(FONT_STACKS, v) && FONT_NAME.test(v);
+  // A named font falls back to the built-in stack its name suggests (宋/serif, 楷, mono…).
+  const fallbackStack = v => /kai|楷/i.test(v) ? FONT_STACKS.kai : /song|宋|serif|times|georgia|仿宋|fangsong|ming|明/i.test(v) ? FONT_STACKS.serif : /consol|courier|mono|code/i.test(v) ? FONT_STACKS.mono : FONT_STACKS.sans;
+  const fontStack = v => FONT_STACKS[v] || (isCustomFont(v) ? `"${v.replace(/"/g, '')}", ${fallbackStack(v)}` : '');
+  const loadedFonts = new Set();
+  function installFonts(fonts) {
+    for (const f of Array.isArray(fonts) ? fonts : []) {
+      if (!f || !isCustomFont(f.name) || typeof f.data !== 'string' || !/^data:(font\/(woff2?|ttf|otf)|application\/(font-woff2?|x-font-(ttf|otf)|octet-stream|vnd\.ms-opentype));base64,/.test(f.data)) continue;
+      const key = f.name + ':' + f.data.length;
+      if (loadedFonts.has(key)) continue;
+      loadedFonts.add(key);
+      const style = document.createElement('style');
+      style.dataset.skFont = f.name;
+      style.textContent = `@font-face{font-family:"${f.name.replace(/"/g, '')}";src:url(${f.data});font-display:swap}`;
+      document.head.append(style);
+    }
+  }
+  const RUN_KEYS = ['bold', 'italic', 'underline', 'strikethrough', 'color', 'fontSize', 'fontFamily', 'link', 'highlight', 'script'];
   function cleanRun(run) {
     const out = { text: String(run?.text ?? '') };
     for (const key of RUN_KEYS) {
       const v = run?.[key];
       if (['bold', 'italic', 'underline', 'strikethrough'].includes(key) ? typeof v === 'boolean'
-        : key === 'fontSize' ? Number.isFinite(v) : key === 'fontFamily' ? Object.hasOwn(FONT_STACKS, v) : key === 'link' ? !!validLink(v) : typeof v === 'string' && v !== '') out[key] = v;
+        : key === 'fontSize' ? Number.isFinite(v) : key === 'fontFamily' ? (Object.hasOwn(FONT_STACKS, v) || isCustomFont(v)) : key === 'link' ? !!validLink(v)
+        : key === 'script' ? ['super', 'sub'].includes(v) : typeof v === 'string' && v !== '') out[key] = v;
     }
     return out;
   }
@@ -605,7 +731,10 @@
     }
     if (run.color) span.style.color = run.color;
     if (Number.isFinite(run.fontSize)) span.style.fontSize = `${clamp(run.fontSize, 8, 180) / 10}cqw`;
-    if (FONT_STACKS[run.fontFamily]) span.style.fontFamily = FONT_STACKS[run.fontFamily];
+    if (run.fontFamily) span.style.fontFamily = fontStack(run.fontFamily);
+    // Highlight: a marker-pen band behind the text.
+    if (run.highlight) { span.style.backgroundColor = run.highlight; span.style.boxDecorationBreak = 'clone'; span.style.padding = '0 .08em'; }
+    if (run.script === 'super' || run.script === 'sub') { span.style.verticalAlign = run.script; span.style.fontSize = '.65em'; }
   }
   const runsDecorate = runs => runs.some(r => r.underline != null || r.strikethrough != null);
 
@@ -694,6 +823,19 @@
       scale *= .9;
       box.style.fontSize = `calc(${box.dataset.fitBase} * ${scale.toFixed(3)})`;
     }
+  }
+  /* WordArt-style effects: { shadow:{x,y,blur,color,alpha}, glow:{size,color,alpha}, outline:{width,color}, reflection:true }
+     sizes in design pixels (1000 = canvas width). */
+  function applyTextEffects(box, fx) {
+    if (!fx || typeof fx !== 'object') return;
+    const u = v => `${(Number(v) || 0) / 10}cqw`;
+    const rgba = (hex, a) => /^#[0-9a-f]{6}$/i.test(hex || '') ? `rgb(${parseInt(hex.slice(1, 3), 16)} ${parseInt(hex.slice(3, 5), 16)} ${parseInt(hex.slice(5, 7), 16)} / ${clamp(Number.isFinite(a) ? a : 1, 0, 1)})` : 'rgb(0 0 0 / .5)';
+    const shadows = [];
+    if (fx.shadow) shadows.push(`${u(fx.shadow.x)} ${u(fx.shadow.y)} ${u(fx.shadow.blur)} ${rgba(fx.shadow.color, fx.shadow.alpha)}`);
+    if (fx.glow) { const g = rgba(fx.glow.color, fx.glow.alpha); shadows.push(`0 0 ${u(fx.glow.size)} ${g}`, `0 0 ${u((fx.glow.size || 0) / 2)} ${g}`); }
+    if (shadows.length) box.style.textShadow = shadows.join(', ');
+    if (fx.outline && Number(fx.outline.width) > 0) { box.style.webkitTextStroke = `${u(fx.outline.width)} ${/^#[0-9a-f]{6}$/i.test(fx.outline.color || '') ? fx.outline.color : '#000'}`; box.style.paintOrder = 'stroke fill'; }
+    if (fx.reflection === true) box.style.webkitBoxReflect = 'below 0 linear-gradient(transparent 55%, rgb(255 255 255 / .35))';
   }
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -1122,8 +1264,11 @@
           if (Number.isFinite(obj.letterSpacing) && obj.letterSpacing !== 0) {
             box.style.letterSpacing = `${clamp(obj.letterSpacing, -8, 40) / 10}cqw`;
           }
-          if (Object.hasOwn(FONT_STACKS, obj.fontFamily)) box.style.fontFamily = FONT_STACKS[obj.fontFamily];
+          if (obj.fontFamily) box.style.fontFamily = fontStack(obj.fontFamily);
           if (Number.isFinite(obj.lineHeight)) box.style.lineHeight = String(clamp(obj.lineHeight, 1, 3));
+          // Text columns.
+          if (Number.isFinite(obj.columns) && obj.columns > 1) { box.style.columnCount = String(clamp(obj.columns | 0, 2, 4)); box.style.columnGap = `${size(obj.columnGap, 30, 0, 200) / 10}cqw`; }
+          applyTextEffects(box, obj.textEffects);
         } else if (obj.type === 'image') {
           const img = el('img');
           img.alt = obj.alt || '';
@@ -1250,6 +1395,7 @@
       host.style.setProperty('--sk-aspect-h', a[1]);
     }
     applyAspect();
+    installFonts(options.fonts);
     const theme = options.theme || 'dark';
     document.documentElement.setAttribute('data-slidekit-theme', theme);
 
@@ -2110,7 +2256,7 @@
       slides,
       element: deck,
       show(index) { goTo(index); },
-      setOption(key, value) { options[key] = value; if (key === 'footer') paintFooters(); if (key === 'aspect') applyAspect(); },
+      setOption(key, value) { options[key] = value; if (key === 'footer') paintFooters(); if (key === 'aspect') applyAspect(); if (key === 'fonts') installFonts(value); },
       setBrand(text) { brand.textContent = text; },
       setClickAdvance(v) { clickAdvance = !!v; },
       syncUI,
@@ -2133,5 +2279,5 @@
     return deck;
   }
 
-  global.SlideKit = { create, render, layouts, renderObjectText, parseAspect, aspect: () => ASPECT, lineGeometry, styleParagraph, paraKeys: ['align', 'lineHeight', 'spaceBefore', 'indent', 'fill', 'border', 'borderColor'], textRuns, mergeRuns, sliceRuns, styleRun, runKeys: RUN_KEYS, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, version: '1.1.0' };
+  global.SlideKit = { create, render, layouts, renderObjectText, installFonts, fontStack, isCustomFont, parseAspect, aspect: () => ASPECT, lineGeometry, styleParagraph, paraKeys: ['align', 'lineHeight', 'spaceBefore', 'indent', 'fill', 'border', 'borderColor'], textRuns, mergeRuns, sliceRuns, styleRun, runKeys: RUN_KEYS, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, version: '1.1.0' };
 })(window);

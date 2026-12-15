@@ -31,7 +31,7 @@ const LAYOUTS = {
   gallery: '图片/视频：{items:[{src,cap,type,poster}]}',
   table: '数据表：{columns:[..], rows:[[..],..]}',
   thankyou: '谢幕：{cn,en,tagline}',
-  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"shape"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶；layerName 为可选的编辑器图层名称。text: text/fontSize/fontFamily/lineHeight/letterSpacing（-8 至 40 设计像素）/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/cornerRadius（0–80 设计像素）/boxShadow（soft|strong）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/strikethrough/listStyle（bullet|number）/paragraphs（按行的段落格式：[{align,lineHeight,spaceBefore,indent}]）/autofit（true 时文字过多自动缩小）/runs（段内混排：[{text,bold,italic,underline,strikethrough,color,fontSize,fontFamily,link}]，拼接等于 text）；image: src/alt/fit（contain|cover|fill）/focus（cover 时保留的部分：center|top|bottom|left|right）/cornerRadius/strokeStyle/strokeWidth/strokeColor；shape: preset（triangle|diamond|arrow|star|hexagon|parallelogram|trapezoid|pentagon|octagon|rightTriangle|chevron|homePlate|leftArrow|upArrow|downArrow|plus|star6），其余同 rect/ellipse；rect/ellipse: fill（CSS 色值或 none）/strokeStyle（solid|dashed|dotted）/strokeWidth（1–40 设计像素）/strokeColor/cornerRadius（仅 rect，0–80）/boxShadow（soft|strong）；line: direction（h|v|down|up）/lineShape（elbow）/arrowStart/arrowEnd/strokeStyle/strokeWidth/strokeColor/fromId/toId（连接到带 id 的对象，随对象移动）；table: rows（二维数组，首行为表头）/header（false 取消表头）/fontSize/cells（{"行,列": {fill,color,align,valign,bold,rowspan,colspan}}，行列从 0 开始，合并单元格用 rowspan/colspan）；chart: chartType（bar|stackedBar|line|area|scatter|pie|doughnut；饼图/环形图用第一个系列，超过 5 项合并为「其他」）/labels/series:[{name,values}]（≤5）/title；diagram: layout（process|hierarchy|cycle|pyramid|funnel|timeline|matrix|radial|venn；radial 首行为中心，venn 最多 3 项）/text（每行一项，hierarchy 用两空格缩进）/fill；media: kind（video|audio）/src/loop/controls；image 另有 crop:{l,t,r,b}（各边裁掉的百分比）/brightness/contrast（0–200）/filter（grayscale|sepia|blur|saturate）；rect/ellipse/shape/text 可设 gradient:{from,to,angle,type:"radial",stops:[{pos,color}]}；image 可设 mask:"ellipse"；任意对象 link: next|prev|first|last|slide:N|URL（放映时点击执行）',
+  canvas: '自由画布：{title,fill,objects:[{type:"text"|"image"|"rect"|"ellipse"|"shape"|"scene3d",x,y,w,h,...}]}；坐标为百分比，数组顺序从底到顶；layerName 为可选的编辑器图层名称。text: text/fontSize/fontFamily/lineHeight/letterSpacing（-8 至 40 设计像素）/color/fill（CSS 色值）/padding（0–80 设计像素）/borderStyle（solid|dashed|dotted）/borderWidth（1–32 设计像素）/borderColor（CSS 色值）/cornerRadius（0–80 设计像素）/boxShadow（soft|strong）/align/verticalAlign（top|middle|bottom）/bold/italic/underline/strikethrough/listStyle（bullet|number）/paragraphs（按行的段落格式：[{align,lineHeight,spaceBefore,indent}]）/autofit（true 时文字过多自动缩小）/columns（2–4 分栏）/columnGap/textEffects（{shadow:{x,y,blur,color,alpha},glow:{size,color,alpha},outline:{width,color},reflection:true}）/runs（段内混排：[{text,bold,italic,underline,strikethrough,color,fontSize,fontFamily,link}]，拼接等于 text）；image: src/alt/fit（contain|cover|fill）/focus（cover 时保留的部分：center|top|bottom|left|right）/cornerRadius/strokeStyle/strokeWidth/strokeColor；shape: preset（triangle|diamond|arrow|star|hexagon|parallelogram|trapezoid|pentagon|octagon|rightTriangle|chevron|homePlate|leftArrow|upArrow|downArrow|plus|star6），其余同 rect/ellipse；rect/ellipse: fill（CSS 色值或 none）/strokeStyle（solid|dashed|dotted）/strokeWidth（1–40 设计像素）/strokeColor/cornerRadius（仅 rect，0–80）/boxShadow（soft|strong）；line: direction（h|v|down|up）/lineShape（elbow）/arrowStart/arrowEnd/strokeStyle/strokeWidth/strokeColor/fromId/toId（连接到带 id 的对象，随对象移动）；table: rows（二维数组，首行为表头）/header（false 取消表头）/fontSize/colWidths、rowHeights（相对比例数组）/cells（{"行,列": {fill,color,align,valign,bold,rowspan,colspan,border:all|none|top right bottom left 组合,borderColor}}，行列从 0 开始，合并单元格用 rowspan/colspan）；chart: chartType（bar|stackedBar|line|area|scatter|bubble|radar|pie|doughnut；系列最多 10 个；饼图多个系列画成同心环，超过 5 项合并为「其他」；bubble 的系列可带 sizes）/xTitle/yTitle（坐标轴标题）/dataLabels（true 显示数值，饼图 false 不显示）/labels/series:[{name,values}]（≤5）/title；diagram: layout（process|hierarchy|cycle|pyramid|funnel|timeline|matrix|radial|venn；radial 首行为中心，venn 最多 6 项）/text（每行一项，hierarchy 用两空格缩进）/fill；media: kind（video|audio）/src/loop/controls；image 另有 crop:{l,t,r,b}（各边裁掉的百分比）/brightness/contrast（0–200）/filter（grayscale|sepia|blur|saturate）；rect/ellipse/shape/text 可设 gradient:{from,to,angle,type:"radial",stops:[{pos,color}]}；image 可设 mask:"ellipse"；任意对象 link: next|prev|first|last|slide:N|URL（放映时点击执行）',
   custom: '自定义 HTML：{html:"<div>..</div>"}',
 };
 
@@ -64,6 +64,7 @@ function projectAssets() {
     ink: asset('js/vendor/fluid-ink.js'), fluid: asset('js/slidekit-background.js'),
     three: asset('js/vendor/three-0.160.1.min.js') + '\n/*\n' + asset('js/vendor/THREE-LICENSE') + '\n*/\n' + asset('js/vendor/three-gltf-loader-0.160.1.js'),
     scene: asset('js/slidekit-3d.js'),
+    cryptoLite: asset('editor/crypto-lite.js'),
   };
 }
 
@@ -99,6 +100,7 @@ function validateConfig(config) {
     return true;
   }
   const validAutoDelay = value => Number.isFinite(value) && value >= 100 && value <= 600000;
+  if (config.fonts != null && (!Array.isArray(config.fonts) || config.fonts.some(f => !f || typeof f.name !== 'string' || typeof f.data !== 'string' || !/^data:/.test(f.data)))) err('fonts', '应为 [{name, data: 字体文件的 data URL}]');
   if (config.lockedNotes != null && (typeof config.lockedNotes !== 'object' || ['salt', 'iv', 'data'].some(k => typeof config.lockedNotes[k] !== 'string'))) err('lockedNotes', '加密备注数据已损坏');
   if (config.aspect != null && !(['16:9', '16:10', '4:3', 'a4', '1:1', '9:16'].includes(config.aspect) || /^\d+(\.\d+)?:\d+(\.\d+)?$/.test(config.aspect)
     || (Array.isArray(config.aspect) && config.aspect.length === 2 && config.aspect.every(n => Number.isFinite(n) && n > 0)))) {
@@ -163,12 +165,13 @@ function validateConfig(config) {
         if (obj.crop != null && (typeof obj.crop !== 'object' || ['l', 't', 'r', 'b'].some(k => obj.crop[k] != null && (!Number.isFinite(obj.crop[k]) || obj.crop[k] < 0 || obj.crop[k] > 95)))) err(`${loc}.crop`, '应为 {l,t,r,b}，每项 0–95 的百分比');
       }
       if (obj.type === 'table' && obj.cells != null && (typeof obj.cells !== 'object' || Object.entries(obj.cells).some(([k, f]) => !/^\d+,\d+$/.test(k) || !f || typeof f !== 'object'))) err(`${loc}.cells`, '应为 {"行,列": {fill,color,align,valign,bold,rowspan,colspan}}');
+      for (const key of ['colWidths', 'rowHeights']) if (obj.type === 'table' && obj[key] != null && (!Array.isArray(obj[key]) || obj[key].some(v => !(Number.isFinite(v) && v > 0)))) err(`${loc}.${key}`, '应为正数数组（相对比例）');
       if (obj.type === 'table' && obj.rows != null && (!Array.isArray(obj.rows) || obj.rows.some(r => !Array.isArray(r)))) err(`${loc}.rows`, '应为二维数组');
       if (obj.type === 'chart') {
-        if (obj.chartType != null && !['bar', 'stackedBar', 'line', 'area', 'scatter', 'pie', 'doughnut'].includes(obj.chartType)) err(`${loc}.chartType`, '应为 bar、stackedBar、line、area、scatter、pie 或 doughnut');
+        if (obj.chartType != null && !['bar', 'stackedBar', 'line', 'area', 'scatter', 'bubble', 'radar', 'pie', 'doughnut'].includes(obj.chartType)) err(`${loc}.chartType`, '应为 bar、stackedBar、line、area、scatter、bubble、radar、pie 或 doughnut');
         if (obj.labels != null && !Array.isArray(obj.labels)) err(`${loc}.labels`, '应为数组');
         if (obj.series != null && (!Array.isArray(obj.series) || obj.series.some(s => !s || !Array.isArray(s.values)))) err(`${loc}.series`, '应为 [{name, values:[数值]}] 数组');
-        else if (obj.series?.length > 5) warn(`${loc}.series`, '最多显示 5 个系列');
+        else if (obj.series?.length > 10) warn(`${loc}.series`, '最多显示 10 个系列');
       }
       if (obj.type === 'diagram' && obj.nodeOffsets != null && (!Array.isArray(obj.nodeOffsets) || obj.nodeOffsets.some(v => v != null && !(Array.isArray(v) && v.length === 2 && v.every(Number.isFinite))))) err(`${loc}.nodeOffsets`, '应为 [[横向%, 纵向%] 或 null, …]');
       if (obj.type === 'diagram' && obj.nodeColors != null && (!Array.isArray(obj.nodeColors) || obj.nodeColors.some(v => v != null && typeof v !== 'string'))) err(`${loc}.nodeColors`, '应为颜色字符串数组');
@@ -217,7 +220,7 @@ function validateConfig(config) {
         for (const key of ['italic', 'underline', 'strikethrough', 'autofit']) {
           if (obj[key] != null && typeof obj[key] !== 'boolean') err(`${loc}.${key}`, '应为布尔值');
         }
-        if (obj.fontFamily != null && !['sans', 'serif', 'kai', 'mono'].includes(obj.fontFamily)) err(`${loc}.fontFamily`, '应为 sans、serif、kai 或 mono');
+        if (obj.fontFamily != null && !['sans', 'serif', 'kai', 'mono'].includes(obj.fontFamily) && !(typeof obj.fontFamily === 'string' && /^[\w㐀-鿿　-〿＀-￯ .'-]{1,60}$/.test(obj.fontFamily))) err(`${loc}.fontFamily`, '应为 sans、serif、kai、mono 或字体名称');
         if (obj.verticalAlign != null && !['top', 'middle', 'bottom'].includes(obj.verticalAlign)) err(`${loc}.verticalAlign`, '应为 top、middle 或 bottom');
         if (obj.listStyle != null && !['bullet', 'number'].includes(obj.listStyle)) err(`${loc}.listStyle`, '应为 bullet 或 number');
         if (obj.lineHeight != null && (!Number.isFinite(obj.lineHeight) || obj.lineHeight < 1 || obj.lineHeight > 3)) err(`${loc}.lineHeight`, '应为 1–3 的行高倍数');
@@ -230,6 +233,8 @@ function validateConfig(config) {
         if (obj.cornerRadius != null && (!Number.isFinite(obj.cornerRadius) || obj.cornerRadius < 0 || obj.cornerRadius > 80)) err(`${loc}.cornerRadius`, '应为 0–80 之间的数值');
         if (obj.boxShadow != null && !['soft', 'strong'].includes(obj.boxShadow)) err(`${loc}.boxShadow`, '应为 soft 或 strong');
         if (obj.paragraphs != null && (!Array.isArray(obj.paragraphs) || obj.paragraphs.some(p => p != null && (typeof p !== 'object' || (p.align != null && !['left', 'center', 'right', 'justify'].includes(p.align)) || (p.lineHeight != null && !(Number.isFinite(p.lineHeight) && p.lineHeight >= 1 && p.lineHeight <= 3)) || (p.border != null && !['left', 'box'].includes(p.border)))))) err(`${loc}.paragraphs`, '应为 [{align: left|center|right|justify, lineHeight: 1–3, spaceBefore, indent, fill, border: left|box, borderColor}]，按行对应');
+        if (obj.columns != null && !(Number.isInteger(obj.columns) && obj.columns >= 1 && obj.columns <= 4)) err(`${loc}.columns`, '应为 1–4 的整数');
+        if (obj.textEffects != null && (typeof obj.textEffects !== 'object' || Object.keys(obj.textEffects).some(k => !['shadow', 'glow', 'outline', 'reflection'].includes(k)))) err(`${loc}.textEffects`, '应为 {shadow, glow, outline, reflection}');
         if (obj.runs != null) {
           if (!Array.isArray(obj.runs) || obj.runs.some(r => !r || typeof r.text !== 'string')) err(`${loc}.runs`, '应为 [{text, bold?, italic?, underline?, strikethrough?, color?, fontSize?, fontFamily?}]');
           else if (obj.runs.map(r => r.text).join('') !== String(obj.text ?? '')) warn(`${loc}.runs`, 'runs 拼接后与 text 不一致，将按 text 对齐');
@@ -354,6 +359,7 @@ function schemaText() {
 自动放映（可选）: autoplay:{slideDelayMs:3500,stepDelayMs:700,loop:false}；单页可用 advanceMs 覆盖停留时长。间隔为 100–600000 毫秒；停留从最后一组动画结束后计算。
 
 任意版式的 objects 可添加自由定位对象；模板页的对象叠加于版式内容上。
+字体（可选）: fonts:[{name,data}] 嵌入字体文件；文本的 fontFamily 可写 sans|serif|kai|mono 或任意字体名称。runs 另有 highlight（高亮色）/script（super|sub）。
 页面比例（可选）: aspect:"16:9"(默认)|"16:10"|"4:3"|"a4"|"1:1"|"9:16"|"宽:高"|[宽,高]；画布对象坐标为百分比，随比例缩放。
 页眉页脚（可选）: footer:{header,footer,pageNumber:true,date:true|"文字",showSection:true,skipFirst:true}；单页 hideFooter:true 隐藏；section:"章节名" 从该页起开始新章节。
 每页通用字段: notes(纯文本演讲者备注), kicker(眉题), title 或 grad:{before,text,after}(渐变标题), source(底部来源行), transition(本页覆盖全局), transitionMs(切换时长，0–60000 毫秒)

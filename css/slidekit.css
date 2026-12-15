@@ -1488,3 +1488,5 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-diagram-venn .sk-dg-node { width: 46%; max-width: none; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; opacity: .85; mix-blend-mode: screen; }
 .sk-run-link { color: var(--sk-cyan); text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
 .sk-embedded .sk-run-link { pointer-events: none; }
+.sk-object-table-el { border-collapse: collapse; }
+.sk-object-table-el tr { height: auto; }

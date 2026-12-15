@@ -275,6 +275,8 @@
               <option value="serif">衬线 · 宋体</option>
               <option value="kai">楷体</option>
               <option value="mono">等宽</option>
+              <optgroup label="更多字体" id="ribbonCustomFonts"></optgroup>
+              <option value="__add">＋ 添加字体…</option>
             </select>
             <input type="number" class="sk-input ribbon-font-size" id="ribbonFontSize" aria-label="文字字号" min="8" max="180" step="any">
           </div>
@@ -283,6 +285,10 @@
             <button class="ed-btn ribbon-format" type="button" data-text-style="italic" aria-label="斜体" aria-pressed="false"><i>I</i></button>
             <button class="ed-btn ribbon-format" type="button" data-text-style="underline" aria-label="下划线" aria-pressed="false"><u>U</u></button>
             <button class="ed-btn ribbon-format" type="button" data-text-style="strikethrough" aria-label="删除线" title="删除线" aria-pressed="false"><s>S</s></button>
+            <button class="ed-btn ribbon-format" type="button" data-text-script="super" aria-pressed="false" title="上标（选中文字后使用）">X²</button>
+            <button class="ed-btn ribbon-format" type="button" data-text-script="sub" aria-pressed="false" title="下标（选中文字后使用）">X₂</button>
+            <input type="color" class="sk-input ribbon-text-color" id="ribbonHighlight" aria-label="文字高亮色" title="文字高亮色（选中文字后使用）" value="#ffe066">
+            <button class="ed-btn" type="button" id="ribbonHighlightClear" title="清除高亮">无高亮</button>
             <button class="ed-btn ribbon-format" type="button" id="ribbonTextLink" aria-pressed="false" title="给选中的文字加链接：网址，或「slide:3」跳到第 3 页">链接</button>
           </div>
           <div class="ribbon-group" role="group" aria-label="文字对齐">
@@ -435,6 +441,7 @@
   <script src="../js/vendor/three-gltf-loader-0.160.1.js"></script>
   <script src="../js/slidekit-3d.js"></script>
   <script src="../js/slidekit.js"></script>
+  <script src="crypto-lite.js"></script>
   <script src="portable.js"></script>
   <script src="assets.generated.js"></script>
   <script src="pptx.js"></script>

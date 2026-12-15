@@ -2,7 +2,7 @@
 window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel, saveText, saveLayerName, masterOf, guides }) {
   const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', shape: '形状', line: '线条', table: '表格', chart: '图表', diagram: '图示', media: '音视频', scene3d: '3D 场景' };
   const lineNames = { straight: '直线', arrow: '箭头线', elbow: '肘形连接线' };
-  const chartNames = { bar: '柱状图', stackedBar: '堆积柱状图', line: '折线图', area: '面积图', scatter: '散点图', pie: '饼图', doughnut: '环形图' };
+  const chartNames = { bar: '柱状图', stackedBar: '堆积柱状图', line: '折线图', area: '面积图', scatter: '散点图', bubble: '气泡图', radar: '雷达图', pie: '饼图', doughnut: '环形图' };
   const diagramNames = { process: '流程图', hierarchy: '层级图', cycle: '循环图', pyramid: '金字塔', funnel: '漏斗', timeline: '时间线', matrix: '矩阵', radial: '辐射图', venn: '韦恩图' };
   const mediaNames = { video: '视频', audio: '音频' };
   const variants = { line: lineNames, chart: chartNames, diagram: diagramNames, media: mediaNames, shape: null };
@@ -21,7 +21,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   const textChoiceValue = (obj, key) => obj[key] || (key === 'listStyle' ? '' : textChoices[key][0]);
   const isText = obj => obj?.type === 'text';
   const textFields = {
-    fontFamily: { fallback: '', choices: ['', 'sans', 'serif', 'kai', 'mono'] },
+    fontFamily: { fallback: '', choices: ['', 'sans', 'serif', 'kai', 'mono'], custom: true },
     fontSize: { fallback: 36, min: 8, max: 180 },
     lineHeight: { fallback: 1.2, min: 1, max: 3 },
     letterSpacing: { fallback: 0, min: -8, max: 40 },
@@ -38,7 +38,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   const borderDetail = key => key === 'borderWidth' || key === 'borderColor';
   const textFieldValue = (obj, key) => {
     const { fallback, choices } = textFields[key];
-    return choices ? (choices.includes(obj[key]) ? obj[key] : fallback) : (obj[key] ?? fallback);
+    return choices ? (choices.includes(obj[key]) || (textFields[key].custom && SlideKit.isCustomFont(obj[key])) ? obj[key] : fallback) : (obj[key] ?? fallback);
   };
   const textAppearanceKeys = ['color', 'fill', 'padding', 'borderStyle', 'borderWidth', 'borderColor', 'cornerRadius', 'boxShadow'];
   const textFormatKeys = ['fontSize', 'fontFamily', ...textToggles, 'align', 'verticalAlign',
@@ -559,7 +559,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   /* Format part of the text being edited. Returns true when it handled the request. */
   function formatSelection(key, value) {
     if (!textEdit || !textEdit.range || textEdit.range.start === textEdit.range.end) return false;
-    if (!['bold', 'italic', 'underline', 'strikethrough', 'color', 'fontSize', 'fontFamily', 'link'].includes(key)) return false;
+    if (!['bold', 'italic', 'underline', 'strikethrough', 'color', 'fontSize', 'fontFamily', 'link', 'highlight', 'script'].includes(key)) return false;
     const { input, obj, range } = textEdit;
     const runs = readEditorRuns(input);
     const text = runs.map(r => r.text).join('');
@@ -570,6 +570,10 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     if (['bold', 'italic', 'underline', 'strikethrough'].includes(key)) {
       const on = !inside.every(r => effective(r, key));
       next = run => { const out = { ...run }; if (on === (key === 'bold' ? !!obj.bold : obj[key] === true)) delete out[key]; else out[key] = on; return out; };
+    } else if (key === 'script') {
+      // Toggle: pressing superscript on superscript text clears it.
+      const off = inside.every(r => r.script === value);
+      next = run => { const out = { ...run }; if (off) delete out.script; else out.script = value; return out; };
     } else {
       next = run => { const out = { ...run }; if (value === '' || value == null || value === obj[key]) delete out[key]; else out[key] = value; return out; };
     }
@@ -614,6 +618,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       state[k] = on === 0 ? 'false' : on === inside.length ? 'true' : 'mixed';
     }
     state.link = inside.every(r => r.link && r.link === inside[0].link) ? inside[0].link : '';
+    state.script = inside.every(r => r.script && r.script === inside[0].script) ? inside[0].script : '';
+    state.highlight = inside.every(r => r.highlight && r.highlight === inside[0].highlight) ? inside[0].highlight : '';
     for (const k of ['fontSize', 'color', 'fontFamily']) {
       const values = new Set(inside.map(r => effective(r, k)));
       state[k] = values.size === 1 ? [...values][0] : null;
@@ -691,7 +697,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   function sheetToChart(obj, rows) {
     const [head = [''], ...rest] = rows;
     obj.labels = head.slice(1).map(v => v.trim());
-    obj.series = rest.slice(0, 5).map(r => ({ name: r[0].trim(), values: obj.labels.map((_, i) => { const n = Number(r[i + 1]); return Number.isFinite(n) ? n : 0; }) }));
+    obj.series = rest.slice(0, 10).map(r => ({ name: r[0].trim(), values: obj.labels.map((_, i) => { const n = Number(r[i + 1]); return Number.isFinite(n) ? n : 0; }) }));
   }
   function startGridEdit(box) {
     const slide = selection();
@@ -815,6 +821,40 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       fill.addEventListener('change', () => { eachSel((r, c) => setFmt(r, c, { fill: fill.value })); render(); });
       tools.append(fill);
       btn('清除底色', () => { eachSel((r, c) => setFmt(r, c, { fill: null })); render(); });
+      // Borders for the selected cells.
+      const border = document.createElement('select');
+      border.setAttribute('aria-label', '单元格边框');
+      for (const [v, t] of [['', '边框…'], ['all', '四边框'], ['bottom', '下框线'], ['top bottom', '上下框线'], ['left right', '左右框线'], ['none', '无边框'], ['clear', '跟随表格']]) border.append(Object.assign(document.createElement('option'), { value: v, textContent: t }));
+      border.addEventListener('change', () => { const v = border.value; border.value = ''; if (!v) return; eachSel((r, c) => setFmt(r, c, { border: v === 'clear' ? null : v })); render(); });
+      tools.append(border);
+      const borderColor = document.createElement('input');
+      Object.assign(borderColor, { type: 'color', value: '#75e6ff', title: '边框颜色' });
+      borderColor.setAttribute('aria-label', '单元格边框颜色');
+      borderColor.addEventListener('change', () => { eachSel((r, c) => setFmt(r, c, { borderColor: borderColor.value, border: fmtOf(r, c).border || 'all' })); render(); });
+      tools.append(borderColor);
+      // Width of the selected column and height of the selected row, as relative weights.
+      const sizeField = (label, read, write) => {
+        const input = document.createElement('input');
+        Object.assign(input, { type: 'number', min: 1, max: 1000, step: 1, placeholder: '自动', title: label });
+        input.setAttribute('aria-label', label);
+        input.style.width = '5em';
+        input.addEventListener('focus', () => { input.value = read() ?? ''; });
+        input.addEventListener('change', () => { write(input.value === '' ? null : Math.max(1, Math.min(1000, input.valueAsNumber))); render(); });
+        tools.append(input);
+      };
+      sizeField('所选列宽（相对值）', () => { const g = range(); return g && gridEdit?.colWidths?.[g.c0]; }, v => {
+        const g = range(); if (!g) return;
+        const width = Math.max(...rows.map(r => r.length));
+        const list = Array.from({ length: width }, (_, i) => gridEdit.colWidths?.[i] ?? null);
+        for (let c = g.c0; c <= g.c1; c++) list[c] = v;
+        gridEdit.colWidths = list.some(x => x != null) ? list.map(x => x ?? Math.round(100 / width)) : null;
+      });
+      sizeField('所选行高（相对值）', () => { const g = range(); return g && gridEdit?.rowHeights?.[g.r0]; }, v => {
+        const g = range(); if (!g) return;
+        const list = Array.from({ length: rows.length }, (_, i) => gridEdit.rowHeights?.[i] ?? null);
+        for (let r = g.r0; r <= g.r1; r++) list[r] = v;
+        gridEdit.rowHeights = list.some(x => x != null) ? list.map(x => x ?? 1) : null;
+      });
     }
     btn('完成', () => finishGridEdit(true)).className = 'grid-done';
     panel.addEventListener('keydown', event => {
@@ -836,22 +876,24 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     // Sit over the object, inside the canvas.
     const r = coordinates(box);
     Object.assign(panel.style, { left: `${r.x}%`, top: `${r.y}%`, minWidth: `${r.w}%` });
-    gridEdit = { panel, box, slide, index, obj, rows, getCells: () => cells };
+    gridEdit = { panel, box, slide, index, obj, rows, getCells: () => cells, colWidths: obj.colWidths ? [...obj.colWidths] : null, rowHeights: obj.rowHeights ? [...obj.rowHeights] : null };
     render([obj.type === 'chart' ? 1 : 0, 0]);
   }
   function finishGridEdit(commit = true) {
     if (!gridEdit) return;
-    const { panel, box, slide, index, obj, rows, getCells } = gridEdit;
+    const { panel, box, slide, index, obj, rows, getCells, colWidths, rowHeights } = gridEdit;
     gridEdit = null;
     panel.remove();
     box.classList.remove('is-editing-grid');
     if (!commit || slide.objects[index] !== obj) return;
-    const snapshot = () => JSON.stringify(obj.type === 'table' ? [obj.rows, obj.cells ?? null] : [obj.labels, obj.series]);
+    const snapshot = () => JSON.stringify(obj.type === 'table' ? [obj.rows, obj.cells ?? null, obj.colWidths ?? null, obj.rowHeights ?? null] : [obj.labels, obj.series]);
     const before = snapshot();
     if (obj.type === 'table') {
       obj.rows = rows.map(r => r.map(v => v.trim()));
       const cells = getCells();
       if (cells && Object.keys(cells).length) obj.cells = cells; else delete obj.cells;
+      if (colWidths) obj.colWidths = colWidths; else delete obj.colWidths;
+      if (rowHeights) obj.rowHeights = rowHeights; else delete obj.rowHeights;
     } else sheetToChart(obj, rows);
     if (snapshot() !== before) changed();
   }
@@ -1638,7 +1680,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
   }
   function applyTextField(key, value) {
     const { fallback, choices, min, max, color } = textFields[key];
-    const valid = choices ? choices.includes(value)
+    const valid = choices ? (choices.includes(value) || (textFields[key].custom && SlideKit.isCustomFont(value)))
       : color ? value === '' || /^#[0-9a-f]{6}$/i.test(value)
         : Number.isFinite(value) && value >= min && value <= max;
     if (!valid) return;
@@ -2245,6 +2287,12 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       Object.assign(font, { type: 'number', value: obj.fontSize ?? 36, min: 8, max: 180 });
       font.addEventListener('input', () => { if (font.validity.valid && font.value) { obj.fontSize = font.valueAsNumber; refresh(); } });
       section.append(fieldRow('字号（设计像素）', font));
+      const effectNames = { '': '无', shadow: '阴影', glow: '发光', outline: '描边', reflection: '倒影', neon: '霓虹（发光 + 描边）' };
+      const effectOf = fx => !fx ? '' : fx.glow && fx.outline ? 'neon' : fx.shadow ? 'shadow' : fx.glow ? 'glow' : fx.outline ? 'outline' : fx.reflection ? 'reflection' : '';
+      const effectPresets = { shadow: { shadow: { x: 3, y: 4, blur: 8, color: '#000000', alpha: .55 } }, glow: { glow: { size: 12, color: '#75e6ff', alpha: .8 } },
+        outline: { outline: { width: 1.5, color: '#000000' } }, reflection: { reflection: true }, neon: { glow: { size: 14, color: '#ff4fa3', alpha: .9 }, outline: { width: 1, color: '#ffffff' } } };
+      section.append(fieldRow('艺术字效果', selectInput(effectOf(obj.textEffects), Object.keys(effectNames), effectNames, v => { if (v) obj.textEffects = structuredClone(effectPresets[v]); else delete obj.textEffects; changed(); })));
+      section.append(fieldRow('分栏', selectInput(String(obj.columns || 1), ['1', '2', '3', '4'], { 1: '不分栏', 2: '两栏', 3: '三栏', 4: '四栏' }, v => { if (v === '1') delete obj.columns; else obj.columns = Number(v); changed(); })));
       section.append(fieldRow('文字过多时自动缩小', selectInput(obj.autofit === true ? 'yes' : 'no', ['no', 'yes'], { no: '否', yes: '是' }, v => { if (v === 'yes') obj.autofit = true; else delete obj.autofit; changed(); })));
       section.append(fieldRow('文字对齐', selectInput(obj.align || 'left', ['left', 'center', 'right'], { left: '左', center: '居中', right: '右' }, v => { obj.align = v; refresh(); })));
     } else if (obj.type === 'image') {
@@ -2291,15 +2339,26 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       section.append(fieldRow('分类（逗号分隔）', textInput((obj.labels || []).join(', '), '一月, 二月', v => {
         obj.labels = v.split(/[,，]/).map(s => s.trim()).filter(Boolean); refresh();
       })));
-      section.append(el('p', 'canvas-help', '每行一个系列：名称: 数值, 数值, …（最多 5 个系列）'));
-      section.append(fieldRow('数据系列', textArea((obj.series || []).map(s => `${s.name}: ${(s.values || []).join(', ')}`).join('\n'), '', v => {
-        obj.series = v.split(/\r\n?|\n/).filter(line => line.trim()).slice(0, 5).map(line => {
-          const [name, values = ''] = line.includes(':') || line.includes('：') ? line.split(/[:：]/, 2) : ['', line];
-          return { name: name.trim(), values: values.split(/[,，\s]+/).filter(Boolean).map(Number).map(n => Number.isFinite(n) ? n : 0) };
+      section.append(el('p', 'canvas-help', '每行一个系列：名称: 数值, 数值, …（最多 10 个系列；第 6 个起用斜线纹理区分）'));
+      section.append(fieldRow('数据系列', textArea((obj.series || []).map(s => `${s.name}: ${(s.values || []).join(', ')}${s.sizes ? ' | ' + s.sizes.join(', ') : ''}`).join('\n'), '', v => {
+        obj.series = v.split(/\r\n?|\n/).filter(line => line.trim()).slice(0, 10).map(line => {
+          const [name, rest = ''] = line.includes(':') || line.includes('：') ? line.split(/[:：]/, 2) : ['', line];
+          const [values, sizes] = rest.split('|');
+          const nums = t => t.split(/[,，\s]+/).filter(Boolean).map(Number).map(n => Number.isFinite(n) ? n : 0);
+          return { name: name.trim(), values: nums(values), ...(sizes != null ? { sizes: nums(sizes) } : {}) };
         });
         refresh();
       }, 4)));
       section.append(fieldRow('图表标题（读屏）', textInput(obj.title, '', v => { obj.title = v; refresh(); })));
+      if (!['pie', 'doughnut', 'radar'].includes(obj.chartType)) {
+        section.append(fieldRow('横轴标题', textInput(obj.xTitle, '', v => { if (v.trim()) obj.xTitle = v; else delete obj.xTitle; refresh(); })));
+        section.append(fieldRow('纵轴标题', textInput(obj.yTitle, '', v => { if (v.trim()) obj.yTitle = v; else delete obj.yTitle; refresh(); })));
+      }
+      const labelModes = ['pie', 'doughnut'].includes(obj.chartType) ? { '': '百分比', value: '数值', off: '不显示' } : { '': '不显示', value: '显示数值' };
+      section.append(fieldRow('数据标签', selectInput(obj.dataLabels === true ? 'value' : obj.dataLabels === false ? 'off' : '', Object.keys(labelModes), labelModes, v => {
+        if (v === 'value') obj.dataLabels = true; else if (v === 'off') obj.dataLabels = false; else delete obj.dataLabels; changed();
+      })));
+      if (obj.chartType === 'bubble') section.append(el('p', 'canvas-help', '气泡大小：在每个系列后写「| 大小, 大小, …」，如「销量: 3, 5 | 10, 40」。'));
       section.append(numberField('字号', obj, 'fontSize', 20, 8, 80, fieldRow, el));
     } else if (obj.type === 'diagram') {
       section.append(fieldRow('图示类型', selectInput(obj.layout || 'process', Object.keys(diagramNames), diagramNames, v => { obj.layout = v; changed(); })));

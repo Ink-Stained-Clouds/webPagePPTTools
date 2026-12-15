@@ -1131,10 +1131,34 @@
     deck.setOption('transition', state.config.transition || 'fade');
     deck.setOption('footer', state.config.footer);
     deck.setOption('aspect', state.config.aspect);
+    SlideKit.installFonts(state.config.fonts);
+    renderFontOptions();
     const [aw, ah] = SlideKit.parseAspect(state.config.aspect);
     document.documentElement.style.setProperty('--sk-aspect-w', aw);
     document.documentElement.style.setProperty('--sk-aspect-h', ah);
     buildGlobalPanel();
+  }
+  /* Changing the page shape stretches percent-based objects. To keep circles round and squares
+     square, every object keeps its real proportions around its own center: it is narrowed or
+     shortened (never enlarged) and nudged back inside the page. Lines with explicit end points
+     keep their points; template part offsets are already relative to the slide and are left alone. */
+  function keepProportions([w0, h0], [w1, h1]) {
+    // A box of w% × h% has real aspect (w*w0)/(h*h0) before, (w*w1)/(h*h1) after.
+    const k = (w0 / h0) / (w1 / h1); // factor to apply to w (or 1/k to h) to restore the old aspect
+    if (Math.abs(k - 1) < 1e-6) return;
+    const fix = obj => {
+      if (!obj || obj.type === 'line' || !Number.isFinite(obj.w ?? 30)) return;
+      const w = obj.w ?? 30, h = obj.h ?? 20, x = obj.x ?? 10, y = obj.y ?? 10;
+      const cx = x + w / 2, cy = y + h / 2;
+      let nw = w, nh = h;
+      if (k < 1) nw = w * k; else nh = h / k;
+      const round = v => Math.round(v * 1000) / 1000;
+      obj.w = round(Math.max(1, nw)); obj.h = round(Math.max(1, nh));
+      obj.x = round(Math.min(Math.max(0, cx - obj.w / 2), 100 - obj.w));
+      obj.y = round(Math.min(Math.max(0, cy - obj.h / 2), 100 - obj.h));
+    };
+    for (const s of state.config.slides) (s.objects || []).forEach(fix);
+    for (const m of state.config.masters || []) (m.objects || []).forEach(fix);
   }
   function buildGlobalPanel() {
     const g = $('#globalPanel');
@@ -1148,11 +1172,16 @@
     })));
     g.append(fieldRow('页面比例', selectInput(typeof state.config.aspect === 'string' ? state.config.aspect : '16:9', ['16:9', '16:10', '4:3', 'a4', '1:1', '9:16'],
       { '16:9': '宽屏 16:9', '16:10': '16:10', '4:3': '标准 4:3', a4: 'A4 横向', '1:1': '方形 1:1', '9:16': '竖屏 9:16' }, v => {
-        // Objects keep their percentage positions, so the layout scales to the new shape.
+        const before = SlideKit.parseAspect(state.config.aspect);
         if (v === '16:9') delete state.config.aspect; else state.config.aspect = v;
+        if (keepShapes.checked) keepProportions(before, SlideKit.parseAspect(state.config.aspect));
         applyGlobalSettings();
         refreshAll();
       })));
+    const keepShapes = el('input');
+    keepShapes.type = 'checkbox';
+    keepShapes.checked = true;
+    g.append(fieldRow('切换比例时保持对象形状', keepShapes));
     g.append(fieldRow('全局切换', selectInput(state.config.transition, TRANSITIONS, TRANS_NAMES, v => {
       state.config.transition = v;
       deck.setOption('transition', v);
@@ -1521,7 +1550,7 @@
     const actions = el('div', 'canvas-buttons');
     actions.append(save, go, cancel);
     dialog.append(title, fieldRow('输出版式', layout), fieldRow('页面范围', range), custom,
-      el('p', 'canvas-help', '「下载 PDF 文件」直接生成 PDF，无需打印设置（文字为图片，不能选中复制）。「用打印窗口输出」保留可选中的文字，但需在打印窗口里把边距设为「无」并勾选「背景图形」。动画按播放完成后的样子输出，3D 场景按初始视角截图，视频显示封面。'), status, actions);
+      el('p', 'canvas-help', '「下载 PDF 文件」直接生成 PDF，无需打印设置，文字可搜索、可复制。「用打印窗口输出」由浏览器排版，需在打印窗口里把边距设为「无」并勾选「背景图形」。动画按播放完成后的样子输出，3D 场景按初始视角截图，视频显示封面。'), status, actions);
     dialog.addEventListener('close', () => dialog.remove());
     document.body.append(dialog);
     dialog.showModal();
@@ -1656,7 +1685,9 @@
       if (/^#[0-9a-f]{6}$/i.test(part.color || '')) picker.value = part.color;
       $('#ribbonTextColorHint').textContent = part.color === null ? '颜色混合' : '';
       $('#ribbonResetTextColor').disabled = false;
-    }
+      $$('[data-text-script]').forEach(b => b.setAttribute('aria-pressed', String(part.script === b.dataset.textScript)));
+      if (part.highlight) $('#ribbonHighlight').value = part.highlight;
+    } else $$('[data-text-script]').forEach(b => b.setAttribute('aria-pressed', 'false'));
     $$('[data-text-style]').forEach(button => {
       button.disabled = quickStyle.disabled;
       button.setAttribute('aria-pressed', part ? part[button.dataset.textStyle] : locked ? 'false' : textToggleStates[button.dataset.textStyle]);
@@ -1799,6 +1830,74 @@
     if (type === 'image') revealPanel('properties', panelEl.querySelector('input[type="file"]'));
     else if (!narrow.matches) togglePane('properties', true);
   }));
+  /* ---- Fonts beyond the four built-in stacks ---- */
+  function customFontNames() {
+    const names = new Set((state.config.fonts || []).map(f => f.name));
+    const scan = obj => { if (SlideKit.isCustomFont(obj?.fontFamily)) names.add(obj.fontFamily); for (const r of obj?.runs || []) if (SlideKit.isCustomFont(r.fontFamily)) names.add(r.fontFamily); };
+    for (const s of state.config.slides) (s.objects || []).forEach(scan);
+    for (const m of state.config.masters || []) (m.objects || []).forEach(scan);
+    return [...names].sort();
+  }
+  function renderFontOptions() {
+    const group = $('#ribbonCustomFonts');
+    group.replaceChildren(...customFontNames().map(name => Object.assign(el('option', null, name + ((state.config.fonts || []).some(f => f.name === name) ? ' · 已嵌入' : '')), { value: name })));
+    group.hidden = !group.children.length;
+  }
+  function addFontDialog() {
+    return new Promise(resolve => {
+      const dialog = el('dialog', 'import-report');
+      dialog.setAttribute('aria-labelledby', 'fontTitle');
+      const title = el('h2', null, '添加字体');
+      title.id = 'fontTitle';
+      const name = el('input', 'sk-input');
+      Object.assign(name, { type: 'text', placeholder: '如：思源宋体、Microsoft YaHei' });
+      const file = el('input');
+      Object.assign(file, { type: 'file', accept: '.woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf' });
+      const status = el('p', 'canvas-help');
+      status.setAttribute('role', 'status');
+      let result = null;
+      const ok = el('button', 'ed-btn primary', '添加'), cancel = el('button', 'ed-btn', '取消');
+      ok.type = cancel.type = 'button';
+      cancel.addEventListener('click', () => dialog.close());
+      ok.addEventListener('click', async () => {
+        const n = name.value.trim() || (file.files[0]?.name || '').replace(/\.[^.]+$/, '');
+        if (!SlideKit.isCustomFont(n)) { status.textContent = '请填写字体名称（不超过 60 个字符）。'; return; }
+        const f = file.files[0];
+        if (f) {
+          if (f.size > 15 * 1024 * 1024) { status.textContent = '字体文件需小于 15 MB（中文字体可先精简字符或转为 woff2）。'; return; }
+          const type = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' }[f.name.split('.').pop().toLowerCase()] || 'font/ttf';
+          const data = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).replace(/^data:[^;]*;/, `data:${type};`)); fr.readAsDataURL(f); });
+          state.config.fonts = [...(state.config.fonts || []).filter(x => x.name !== n), { name: n, data }];
+          SlideKit.installFonts(state.config.fonts);
+        }
+        result = n;
+        dialog.close();
+      });
+      const actions = el('div', 'canvas-buttons');
+      actions.append(ok, cancel);
+      dialog.append(title, el('p', 'canvas-help', '可填写电脑上已安装的字体名称；若要别人打开时也能看到，请同时选择字体文件，它会嵌入导出的 HTML（会增大文件）。'),
+        fieldRow('字体名称', name), fieldRow('字体文件（可选）', file), status, actions);
+      dialog.addEventListener('close', () => { dialog.remove(); resolve(result); });
+      document.body.append(dialog);
+      dialog.showModal();
+      name.focus();
+    });
+  }
+  $('#ribbonFontFamily').addEventListener('change', async e => {
+    const select = e.currentTarget;
+    if (select.value !== '__add') return;
+    e.stopImmediatePropagation();
+    const name = await addFontDialog();
+    renderFontOptions();
+    if (name) canvasEditor.formatText('fontFamily', name);
+    updateRibbon();
+  }, { capture: true });
+  $$('[data-text-script]').forEach(button => button.addEventListener('click', () => {
+    if (!canvasEditor.selectionFormat()) { alert('请先双击文本框，并选中要设为上标或下标的文字。'); return; }
+    canvasEditor.formatText('script', button.dataset.textScript);
+  }));
+  $('#ribbonHighlight').addEventListener('change', e => { if (canvasEditor.selectionFormat()) canvasEditor.formatText('highlight', e.currentTarget.value); else alert('请先双击文本框，并选中要高亮的文字。'); });
+  $('#ribbonHighlightClear').addEventListener('click', () => canvasEditor.formatText('highlight', ''));
   $('#ribbonTextLink').addEventListener('click', () => {
     const part = canvasEditor.selectionFormat();
     if (!part) { alert('请先双击文本框，并选中要加链接的文字。'); return; }
@@ -1912,7 +2011,7 @@
       if (event.key === 'Enter') { event.preventDefault(); input.blur(); }
     });
   }
-  $('#ribbonFontFamily').addEventListener('change', e => canvasEditor.formatText('fontFamily', e.currentTarget.value));
+  $('#ribbonFontFamily').addEventListener('change', e => { if (e.currentTarget.value !== '__add') canvasEditor.formatText('fontFamily', e.currentTarget.value); });
   for (const [suffix, key] of [['Color', 'color'], ['Fill', 'fill'], ['BorderColor', 'borderColor']]) {
     const picker = $(`#ribbonText${suffix}`);
     const apply = () => canvasEditor.formatText(key, picker.value);

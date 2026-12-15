@@ -51,7 +51,7 @@
     for (const index of indices) {
       const host = doc.getElementById('host');
       host.replaceChildren();
-      const deck = win.SlideKit.create(host, { embedded: true, background: 'none', brand: config.brand, masters: config.masters, footer: config.footer, aspect: config.aspect, theme });
+      const deck = win.SlideKit.create(host, { embedded: true, background: 'none', brand: config.brand, masters: config.masters, footer: config.footer, aspect: config.aspect, fonts: config.fonts, theme });
       deck.rebuild([JSON.parse(JSON.stringify(config.slides[index]))], 0);
       // Footer page numbers must count the whole deck, not this one-slide copy.
       const slide = host.querySelector('.sk-slide');
@@ -219,7 +219,31 @@ body { font: 12px/1.5 "Microsoft YaHei", "PingFang SC", sans-serif; color: #222;
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0);
       const jpeg = await new Promise(r => canvas.toBlob(r, 'image/jpeg', .92));
-      out.push({ bytes: new Uint8Array(await jpeg.arrayBuffer()), w: canvas.width, h: canvas.height, mmW: width * 25.4 / 96, mmH: height * 25.4 / 96 });
+      // Text layer: every line of text with its box on the sheet, so the PDF is searchable and copyable.
+      const origin = sheet.getBoundingClientRect();
+      const words = [];
+      const walker = doc.createTreeWalker(sheet, NodeFilter.SHOW_TEXT);
+      for (let node; (node = walker.nextNode());) {
+        const text = node.data.replace(/\s+/g, ' ');
+        if (!text.trim()) continue;
+        const range = doc.createRange();
+        range.selectNodeContents(node);
+        // One entry per visual line: group the character rects by line top.
+        const lines = new Map();
+        for (let i = 0; i < node.data.length; i++) {
+          range.setStart(node, i); range.setEnd(node, i + 1);
+          const r = range.getBoundingClientRect();
+          if (!r.height) continue;
+          // Spaces keep their place inside a line but never start one.
+          const key = Math.round(r.top);
+          if (/\s/.test(node.data[i]) && !lines.has(key)) continue;
+          const line = lines.get(key) || { x: r.left, y: r.top, h: r.height, right: r.right, text: '' };
+          line.text += node.data[i]; line.right = Math.max(line.right, r.right); line.x = Math.min(line.x, r.left); line.h = Math.max(line.h, r.height);
+          lines.set(key, line);
+        }
+        for (const l of lines.values()) if (l.text.trim()) words.push({ text: l.text.replace(/\s+/g, ' ').trimEnd(), x: l.x - origin.left, y: l.y - origin.top, w: l.right - l.x, h: l.h });
+      }
+      out.push({ bytes: new Uint8Array(await jpeg.arrayBuffer()), w: canvas.width, h: canvas.height, mmW: width * 25.4 / 96, mmH: height * 25.4 / 96, words, cssW: width, cssH: height });
     }
     frame.remove();
     return out;
@@ -234,18 +258,44 @@ body { font: 12px/1.5 "Microsoft YaHei", "PingFang SC", sans-serif; color: #222;
     push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
     const obj = (n, body) => { offsets[n] = length; push(`${n} 0 obj\n`); body(); push('\nendobj\n'); };
     const pageIds = images.map((_, i) => 3 + i * 3);
+    // Shared invisible-text font: Adobe's standard Chinese CID font, supplied by every PDF reader,
+    // addressed by UCS-2 code points so any Chinese or Latin text can be written as hex.
+    const fontId = 3 + images.length * 3, descId = fontId + 1, cidId = fontId + 2;
     obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
     obj(2, () => push(`<< /Type /Pages /Kids [${pageIds.map(id => `${id} 0 R`).join(' ')}] /Count ${images.length} >>`));
     images.forEach((im, i) => {
       const page = 3 + i * 3, content = page + 1, image = page + 2;
       const pw = im.mmW * 72 / 25.4, ph = im.mmH * 72 / 25.4;
-      obj(page, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /Resources << /XObject << /Im${i} ${image} 0 R >> >> /Contents ${content} 0 R >>`));
-      const draw = `q ${pw.toFixed(2)} 0 0 ${ph.toFixed(2)} 0 0 cm /Im${i} Do Q`;
-      obj(content, () => push(`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`));
+      obj(page, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /Resources << /XObject << /Im${i} ${image} 0 R >> /Font << /F1 ${fontId} 0 R >> >> /Contents ${content} 0 R >>`));
+      // Invisible text (render mode 3) laid over the picture, each line stretched to its box.
+      const k = pw / (im.cssW || pw);
+      const hex = s => [...s].map(ch => { const c = ch.codePointAt(0); return c > 0xffff ? '' : c.toString(16).padStart(4, '0'); }).join('');
+      const text = (im.words || []).map(wd => {
+        const size = Math.max(1, wd.h * k * .85), x = wd.x * k, y = ph - (wd.y + wd.h * .82) * k;
+        const natural = size * [...wd.text].length; // CJK glyphs are ~1 em wide
+        const hz = Math.max(1, Math.min(1000, wd.w * k / natural * 100));
+        return `BT 3 Tr /F1 ${size.toFixed(2)} Tf ${hz.toFixed(1)} Tz 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm <${hex(wd.text)}> Tj ET`;
+      }).join('\n');
+      const draw = `q ${pw.toFixed(2)} 0 0 ${ph.toFixed(2)} 0 0 cm /Im${i} Do Q\n${text}`;
+      const drawBytes = enc.encode(draw);
+      obj(content, () => { push(`<< /Length ${drawBytes.length} >>\nstream\n`); push(drawBytes); push('\nendstream'); });
       obj(image, () => { push(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bytes.length} >>\nstream\n`); push(im.bytes); push('\nendstream'); });
     });
+    // Identity-H: each 2-byte code is a glyph id equal to the character's code point. Only the
+    // ToUnicode map matters (text is invisible), so copy/search return the original characters.
+    const used = [...new Set(images.flatMap(im => (im.words || []).flatMap(w => [...w.text].map(ch => ch.codePointAt(0)).filter(c => c <= 0xffff))))].sort((a, b) => a - b);
+    const h4 = n => n.toString(16).padStart(4, '0');
+    const ranges = [];
+    for (let i = 0; i < used.length; i += 100) ranges.push(`${Math.min(100, used.length - i)} beginbfchar\n${used.slice(i, i + 100).map(c => `<${h4(c)}> <${h4(c)}>`).join('\n')}\nendbfchar`);
+    const cmap = `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /SlideKit-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${ranges.join('\n')}\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`;
+    const toUni = cidId + 1;
+    obj(fontId, () => push(`<< /Type /Font /Subtype /Type0 /BaseFont /SlideKitText /Encoding /Identity-H /DescendantFonts [${cidId} 0 R] /ToUnicode ${toUni} 0 R >>`));
+    obj(descId, () => push('<< /Type /FontDescriptor /FontName /SlideKitText /Flags 4 /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>'));
+    obj(cidId, () => push(`<< /Type /Font /Subtype /CIDFontType2 /BaseFont /SlideKitText /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descId} 0 R /DW 1000 /CIDToGIDMap /Identity >>`));
+    const cmapBytes = enc.encode(cmap);
+    obj(toUni, () => { push(`<< /Length ${cmapBytes.length} >>\nstream\n`); push(cmapBytes); push('\nendstream'); });
     const xref = length;
-    const count = 3 + images.length * 3;
+    const count = toUni + 1;
     push(`xref\n0 ${count}\n0000000000 65535 f \n`);
     for (let n = 1; n < count; n++) push(`${String(offsets[n]).padStart(10, '0')} 00000 n \n`);
     push(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
