@@ -4,12 +4,13 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
+const { launch } = require('./browser');
 const { readHTML } = require('../editor/portable');
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==';
 
 (async () => {
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   // A folder with a deck that refers to a local image by relative path.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-pdf-'));
   fs.mkdirSync(path.join(dir, 'img'));
@@ -61,16 +62,19 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMD
     assert.match(html.slides, /data:image\/png;base64,iVBOR[^"]{40,}/, '3D scene captured as an image');
 
     // Render the slides layout to a real PDF and check page count.
-    const printPage = await browser.newPage();
-    await printPage.setContent(html.slides);
-    const pdf = await printPage.pdf({ preferCSSPageSize: true, printBackground: true });
-    const pageCount = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
-    assert.equal(pageCount, 3);
-    if (process.env.SHOT) { await printPage.setViewportSize({ width: 1200, height: 900 }); await printPage.screenshot({ path: process.env.SHOT, fullPage: false }); }
-    const handout = await browser.newPage();
-    await handout.setContent(html.handout6);
-    assert.equal((( await handout.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length, 1);
-    if (process.env.SHOT) { await handout.setViewportSize({ width: 900, height: 1300 }); await handout.screenshot({ path: process.env.SHOT.replace('.png', '-handout.png') }); }
+    // page.pdf() exists only in Chromium; on other engines the print document itself is checked above.
+    if (require('./browser').isChromium()) {
+      const printPage = await browser.newPage();
+      await printPage.setContent(html.slides);
+      const pdf = await printPage.pdf({ preferCSSPageSize: true, printBackground: true });
+      const pageCount = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+      assert.equal(pageCount, 3);
+      if (process.env.SHOT) { await printPage.setViewportSize({ width: 1200, height: 900 }); await printPage.screenshot({ path: process.env.SHOT, fullPage: false }); }
+      const handout = await browser.newPage();
+      await handout.setContent(html.handout6);
+      assert.equal((( await handout.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length, 1);
+      if (process.env.SHOT) { await handout.setViewportSize({ width: 900, height: 1300 }); await handout.screenshot({ path: process.env.SHOT.replace('.png', '-handout.png') }); }
+    }
 
     // The dialog drives the same code and calls print.
     await page.evaluate(() => { window.__printed = 0; });
@@ -88,6 +92,9 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMD
     await page.waitForFunction(() => window.__printed === 1);
     assert.equal(await page.evaluate(() => window.__printedSheets), 2);
 
+    // HTML export embeds local references. (WebKit won't load the editor's scripts into a page copied to another
+    // folder over file://, so this part runs on Chromium and Firefox.)
+    if (require('./browser').engine() === 'webkit') { assert.deepEqual(errors, []); console.log('PDF export (slides, handouts, notes, ranges) and HTML export bundling of local references work'); return; }
     // HTML export embeds local references: serve the editor from the deck folder so img/pic.png resolves.
     fs.copyFileSync(path.resolve(__dirname, '../editor/editor.html'), path.join(dir, 'editor.html'));
     // Load scripts from the repo but keep the page itself in the deck folder, so relative media paths resolve there.
@@ -102,7 +109,9 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMD
     const pending = local.waitForEvent('download');
     await local.locator('#btnExportHTML').click();
     await local.getByRole('button', { name: '保留备注（可读）' }).click();
-    await local.getByLabel('选择引用文件所在的文件夹').setInputFiles(dir);
+    // Chromium can't read neighbouring files from file:// and asks for the folder; Firefox reads them directly.
+    const folder = local.getByLabel('选择引用文件所在的文件夹');
+    if (await folder.waitFor({ state: 'attached', timeout: 3000 }).then(() => true, () => false)) await folder.setInputFiles(dir);
     const chunks = [];
     for await (const c of await (await pending).createReadStream()) chunks.push(c);
     const saved = readHTML(Buffer.concat(chunks).toString());

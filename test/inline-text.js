@@ -1,11 +1,12 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
+const { launch } = require('./browser');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 const { readHTML } = require('../editor/portable');
 
 (async () => {
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const browser = await launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     const errors = [];

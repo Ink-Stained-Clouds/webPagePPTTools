@@ -2,11 +2,12 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
+const { launch, setColor } = require('./browser');
 const { readHTML } = require('../editor/portable');
 const { validateConfig, buildStandaloneHTML } = require('../cli/slidekit');
 
 (async () => {
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
+  const browser = await launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', offline: true });
     const errors = [];
@@ -27,8 +28,7 @@ const { validateConfig, buildStandaloneHTML } = require('../cli/slidekit');
     await starRow.click();
     await page.getByRole('tab', { name: '形状', exact: true }).click();
     const fill = page.getByLabel('形状填充色');
-    await fill.fill('#ff8800');
-    await fill.dispatchEvent('change');
+    await setColor(fill, '#ff8800');
     await page.getByRole('combobox', { name: '形状描边线型' }).selectOption('dashed');
     await page.getByRole('combobox', { name: '形状阴影' }).selectOption('soft');
     assert.equal(await page.getByRole('spinbutton', { name: '矩形圆角' }).isDisabled(), true, 'presets have no corner radius');

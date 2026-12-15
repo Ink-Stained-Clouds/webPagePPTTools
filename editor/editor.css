@@ -462,3 +462,16 @@ select.sk-input { cursor: pointer }
 .canvas-inline-text .ed-line { display: block; min-height: 1em; }
 .grid-editor td.is-cell-selected { outline: 2px solid #ffc66d; outline-offset: -2px; }
 .grid-tools input[type=color] { width: 32px; height: 26px; padding: 1px; border: 1px solid var(--ed-line); border-radius: 6px; background: transparent; }
+
+/* Touch screens: every drag handle stops the page from scrolling, and handles get finger-sized hit areas. */
+.line-end, .crop-handle, .canvas-guide, .canvas-ruler, .sk-embedded [data-part], .sk-dg-node, .grid-editor td { touch-action: none; }
+@media (pointer: coarse) {
+  .object-resize { width: 22px !important; height: 22px !important; }
+  .object-rotate { width: 36px; height: 36px; }
+  .line-end { width: 26px; height: 26px; margin: -13px 0 0 -13px; }
+  .crop-l, .crop-r { width: 16px; height: 44px; }
+  .crop-t, .crop-b { height: 16px; width: 44px; }
+  .canvas-guide::after { inset: -12px; }
+  .canvas-ruler-x { height: 22px; } .canvas-ruler-y { width: 22px; }
+  .ed-btn, .btn-mini { min-height: 36px; }
+}

@@ -2,11 +2,12 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
+const { launch } = require('./browser');
 const { validateConfig } = require('../cli/slidekit');
 const { readHTML } = require('../editor/portable');
 
 (async () => {
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const browser = await launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', offline: true });
     const errors = [];
@@ -37,7 +38,8 @@ const { readHTML } = require('../editor/portable');
     assert.equal(await checkbox.evaluate(n => getComputedStyle(n).appearance), 'none');
     await checkbox.check();
     await checkbox.uncheck();
-    assert.equal(await page.locator('#panel').evaluate(n => getComputedStyle(n).scrollbarWidth), 'thin');
+    // Thin scrollbars where the engine supports scrollbar-width (WebKit does not).
+    if (await page.evaluate(() => CSS.supports('scrollbar-width', 'thin'))) assert.equal(await page.locator('.ed-right').evaluate(n => getComputedStyle(n).scrollbarWidth), 'thin');
     const download = page.waitForEvent('download');
     await page.locator('#btnExportHTML').click();
     const chunks = [];

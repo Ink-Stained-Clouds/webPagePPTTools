@@ -760,7 +760,7 @@
     const url = dib && dibToPNG(dib);
     if (url) return url;
     // No embedded bitmap: draw the vector records (EMF) as SVG, then rasterize so the player accepts it.
-    const vector = ext === 'emf' ? emfToSVG(bytes) : null;
+    const vector = ext === 'emf' ? emfToSVG(bytes) : ext === 'wmf' ? wmfToSVG(bytes) : null;
     if (vector) { const png = await svgToPNG(vector); if (png) return png; }
     ctx.warn(`有 ${ext.toUpperCase()} 格式的矢量图浏览器无法显示，已留空，请在原文件中另存为 PNG 后替换。`);
     return null;
@@ -876,6 +876,76 @@
       canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
       return canvas.toDataURL('image/png');
     } catch (_) { return null; }
+  }
+  /* Vector WMF → SVG: window origin/extent, pens, brushes, fonts, rectangles, ellipses, polygons,
+     polylines, poly-polygons, move/line and text. Records are 16-bit; coordinates are logical units. */
+  function wmfToSVG(b) {
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let p = 0, bounds = null;
+    if (v.getUint32(0, true) === 0x9AC6CDD7) { bounds = [6, 8, 10, 12].map(o => v.getInt16(o, true)); p = 22; }
+    p += v.getUint16(p + 2, true) * 2;
+    let win = { x: 0, y: 0, w: 0, h: 0 };
+    const table = [];
+    let pen = { none: false, color: '#000', width: 1 }, brush = { none: false, color: '#fff' }, font = { size: 12 };
+    let textColor = '#000', cur = [0, 0];
+    const out = [];
+    const color = o => `#${[v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2)].map(n => n.toString(16).padStart(2, '0')).join('')}`;
+    const addObj = obj => { const i = table.findIndex(x => !x); if (i < 0) table.push(obj); else table[i] = obj; };
+    const style = (fill, stroke = true) => `fill="${fill && !brush.none ? brush.color : 'none'}" stroke="${stroke && !pen.none ? pen.color : 'none'}" stroke-width="${Math.max(1, pen.width)}"`;
+    const pts = (o, n) => Array.from({ length: n }, (_, i) => [v.getInt16(o + i * 4, true), v.getInt16(o + i * 4 + 2, true)]);
+    while (p + 6 <= b.length) {
+      const size = v.getUint32(p, true) * 2, fn = v.getUint16(p + 4, true), r = p + 6;
+      if (size < 6 || p + size > b.length) break;
+      switch (fn) {
+        case 0x020B: win.y = v.getInt16(r, true); win.x = v.getInt16(r + 2, true); break; // SETWINDOWORG (y, x)
+        case 0x020C: win.h = v.getInt16(r, true); win.w = v.getInt16(r + 2, true); break; // SETWINDOWEXT (y, x)
+        case 0x0209: textColor = color(r); break; // SETTEXTCOLOR
+        case 0x02FA: addObj({ kind: 'pen', none: v.getUint16(r, true) === 5, width: v.getInt16(r + 2, true) || 1, color: color(r + 6) }); break; // CREATEPENINDIRECT
+        case 0x02FC: addObj({ kind: 'brush', none: v.getUint16(r, true) === 1, color: color(r + 2) }); break; // CREATEBRUSHINDIRECT
+        case 0x02FB: addObj({ kind: 'font', size: Math.abs(v.getInt16(r, true)) || 12 }); break; // CREATEFONTINDIRECT
+        case 0x00F7: case 0x01F9: case 0x0142: case 0x06FF: addObj({ kind: 'other' }); break; // palette/pattern/region objects still take a slot
+        case 0x012D: { const o = table[v.getUint16(r, true)]; if (o?.kind === 'pen') pen = o; else if (o?.kind === 'brush') brush = o; else if (o?.kind === 'font') font = o; break; } // SELECTOBJECT
+        case 0x01F0: table[v.getUint16(r, true)] = null; break; // DELETEOBJECT
+        case 0x0214: cur = [v.getInt16(r + 2, true), v.getInt16(r, true)]; break; // MOVETO (y, x)
+        case 0x0213: { const pt = [v.getInt16(r + 2, true), v.getInt16(r, true)]; out.push(`<path d="M${cur.join(',')} L${pt.join(',')}" ${style(false)}/>`); cur = pt; break; } // LINETO
+        case 0x041B: case 0x0418: { // RECTANGLE / ELLIPSE (bottom, right, top, left)
+          const [bt, rt, tp, lf] = [0, 2, 4, 6].map(o => v.getInt16(r + o, true));
+          out.push(fn === 0x041B ? `<rect x="${Math.min(lf, rt)}" y="${Math.min(tp, bt)}" width="${Math.abs(rt - lf)}" height="${Math.abs(bt - tp)}" ${style(true)}/>`
+            : `<ellipse cx="${(lf + rt) / 2}" cy="${(tp + bt) / 2}" rx="${Math.abs(rt - lf) / 2}" ry="${Math.abs(bt - tp) / 2}" ${style(true)}/>`);
+          break;
+        }
+        case 0x0324: case 0x0325: { // POLYGON / POLYLINE
+          const list = pts(r + 2, v.getInt16(r, true));
+          if (list.length) out.push(`<path d="M${list.map(q => q.join(',')).join(' L')}${fn === 0x0324 ? ' Z' : ''}" ${style(fn === 0x0324)}/>`);
+          break;
+        }
+        case 0x0538: { // POLYPOLYGON
+          const n = v.getUint16(r, true), counts = Array.from({ length: n }, (_, i) => v.getUint16(r + 2 + i * 2, true));
+          let o = r + 2 + n * 2;
+          const d = counts.map(k => { const list = pts(o, k); o += k * 4; return `M${list.map(q => q.join(',')).join(' L')} Z`; }).join(' ');
+          out.push(`<path d="${d}" fill-rule="evenodd" ${style(true)}/>`);
+          break;
+        }
+        case 0x0521: case 0x0A32: { // TEXTOUT / EXTTEXTOUT
+          let s = '', x, y;
+          if (fn === 0x0521) { const len = v.getInt16(r, true); for (let i = 0; i < len; i++) s += String.fromCharCode(v.getUint8(r + 2 + i)); const after = r + 2 + len + (len & 1); y = v.getInt16(after, true); x = v.getInt16(after + 2, true); }
+          else { y = v.getInt16(r, true); x = v.getInt16(r + 2, true); const len = v.getInt16(r + 4, true), opts = v.getUint16(r + 6, true); const start = r + 8 + (opts & 6 ? 8 : 0); for (let i = 0; i < len; i++) s += String.fromCharCode(v.getUint8(start + i)); }
+          // Single-byte text is ANSI; decode as GBK so Chinese text from Chinese Office files reads correctly.
+          try { s = new TextDecoder('gbk').decode(Uint8Array.from(s, ch => ch.charCodeAt(0))); } catch (_) { }
+          const esc = s.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
+          if (s.trim()) out.push(`<text x="${x}" y="${y}" font-size="${font.size}" fill="${textColor}" dominant-baseline="hanging" font-family="sans-serif">${esc}</text>`);
+          break;
+        }
+        default: break;
+      }
+      if (fn === 0) break;
+      p += size;
+    }
+    if (!out.length) return null;
+    const box = win.w && win.h ? [win.x, win.y, win.w, win.h] : bounds ? [bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]] : null;
+    if (!box) return null;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.join(' ')}" preserveAspectRatio="none">${out.join('')}</svg>`;
+    return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)));
   }
   // EMR_STRETCHDIBITS (81) / EMR_BITBLT (76) / EMR_STRETCHBLT (77) records carry a DIB.
   function largestEmfBitmap(b) {
@@ -1018,8 +1088,36 @@
       }
     }
     const width = Math.max(0, ...grid.map(r => r?.length || 0));
-    const rows = grid.map(r => Array.from({ length: width }, (_, i) => r?.[i] ?? '')).filter(r => r.some(Boolean));
-    return rows.length && width ? rows : null;
+    if (!width || !grid.length) return null;
+    const rows = Array.from({ length: grid.length }, (_, r) => Array.from({ length: width }, (_, i) => grid[r]?.[i] ?? ''));
+    // Cell styling: bold and fill from the workbook styles, plus merged ranges.
+    const styles = parse(await book.text('xl/styles.xml'));
+    const fonts = all(kid(styles?.documentElement, 'fonts'), 'font').map(f => !!kid(f, 'b'));
+    const fills = all(kid(styles?.documentElement, 'fills'), 'fill').map(f => { const fg = kid(kid(f, 'patternFill'), 'fgColor'); const rgb = attr(fg, 'rgb'); return rgb && /^[0-9a-f]{8}$/i.test(rgb) ? '#' + rgb.slice(2).toLowerCase() : null; });
+    const xfs = all(kid(styles?.documentElement, 'cellXfs'), 'xf').map(xf => ({ bold: fonts[int(attr(xf, 'fontId'))], fill: fills[int(attr(xf, 'fillId'))], align: attr(kid(xf, 'alignment'), 'horizontal') }));
+    const cells = {};
+    for (const row of all(sheet, 'row')) for (const cell of kids(row, 'c')) {
+      const ref = attr(cell, 'r') || '';
+      const r = int(ref.replace(/\D/g, ''), 0) - 1, c = colIndex(ref);
+      if (r < 0 || r >= 30 || c >= 12) continue;
+      const xf = xfs[int(attr(cell, 's'))];
+      if (!xf) continue;
+      const f = {};
+      if (xf.bold) f.bold = true;
+      if (xf.fill) f.fill = xf.fill;
+      if (xf.align === 'center' || xf.align === 'right') f.align = xf.align;
+      if (Object.keys(f).length) cells[`${r},${c}`] = f;
+    }
+    for (const m of all(sheet, 'mergeCell')) {
+      const [a, z] = (attr(m, 'ref') || '').split(':');
+      if (!a || !z) continue;
+      const r0 = int(a.replace(/\D/g, '')) - 1, c0 = colIndex(a), r1 = int(z.replace(/\D/g, '')) - 1, c1 = colIndex(z);
+      if (r0 >= 30 || c0 >= 12) continue;
+      cells[`${r0},${c0}`] = { ...(cells[`${r0},${c0}`] || {}), ...(r1 > r0 ? { rowspan: Math.min(r1, 29) - r0 + 1 } : {}), ...(c1 > c0 ? { colspan: Math.min(c1, 11) - c0 + 1 } : {}) };
+    }
+    // Drop empty trailing rows.
+    while (rows.length && !rows[rows.length - 1].some(Boolean)) rows.pop();
+    return rows.length ? { rows, cells } : null;
   }
   async function readFrame(ctx, frame, tf, group, out) {
     const xfrm = kid(frame, 'xfrm');
@@ -1118,10 +1216,10 @@
     if (ole && /excel|sheet/i.test(attr(ole, 'progId') || '')) {
       const rel = ctx.slide.rels.get(rAttr(ole, 'id'));
       const bytes = rel && await ctx.zip.bytes(rel.target);
-      const rows = bytes && /\.xlsx$/i.test(rel.target) ? await xlsxRows(bytes).catch(() => null) : null;
-      if (rows?.length) {
-        out.objects.push({ type: 'table', ...g, rows, ...(group ? { group } : {}) });
-        ctx.warn('嵌入的 Excel 表格已转换为可编辑的表格（只取第一个工作表的数值，公式和图表不保留）。');
+      const sheet = bytes && /\.xlsx$/i.test(rel.target) ? await xlsxRows(bytes).catch(() => null) : null;
+      if (sheet?.rows.length) {
+        out.objects.push({ type: 'table', ...g, rows: sheet.rows, ...(Object.keys(sheet.cells).length ? { cells: sheet.cells } : {}), header: false, ...(group ? { group } : {}) });
+        ctx.warn('嵌入的 Excel 表格已转换为可编辑的表格（第一个工作表的数值、加粗、底色、对齐和合并单元格；公式和图表不保留）。');
         return;
       }
     }

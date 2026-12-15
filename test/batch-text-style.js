@@ -2,10 +2,12 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
+const { launch } = require('./browser');
+const setPickerColor = require('./browser').setColor;
 const { readHTML } = require('../editor/portable');
 
 (async () => {
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
+  const browser = await launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', offline: true });
     const errors = [];
@@ -178,8 +180,7 @@ const { readHTML } = require('../editor/portable');
     await object(0).click();
     await borderStyleControl.selectOption('dashed');
     await setNumber(borderWidth, '12');
-    await borderColor.fill('#993333');
-    await borderColor.dispatchEvent('change');
+    await setPickerColor(borderColor, '#993333');
     await selectBatch();
     assert.equal(await borderStyleControl.inputValue(), 'mixed');
     assert.equal(await borderWidth.inputValue(), '12');
@@ -202,14 +203,12 @@ const { readHTML } = require('../editor/portable');
     await borderStyleControl.selectOption('dotted');
     assert.equal(await borderWidth.inputValue(), '10');
     assert.equal(await borderColor.inputValue(), '#000000');
-    await borderColor.fill('#227755');
-    await borderColor.dispatchEvent('change');
+    await setPickerColor(borderColor, '#227755');
     for (const i of [0, 1]) assert.equal(await object(i).evaluate(n => getComputedStyle(n).borderTopColor), 'rgb(34, 119, 85)');
     const textColor = page.getByRole('tabpanel', { name: '文字' }).getByLabel('文字颜色', { exact: true });
     const fillColor = page.getByLabel('文本框填充色', { exact: true });
     const setColor = async (picker, value) => {
-      await picker.fill(value);
-      await picker.dispatchEvent('change');
+      await setPickerColor(picker, value);
     };
     await selectByIndex('0');
     await setColor(textColor, '#112233');

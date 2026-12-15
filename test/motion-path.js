@@ -2,11 +2,12 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
+const { launch } = require('./browser');
 const { buildStandaloneHTML, validateConfig } = require('../cli/slidekit');
 const { readHTML } = require('../editor/portable');
 
 (async () => {
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const browser = await launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage({ offline: true, viewport: { width: 1440, height: 900 } });
     const errors = [];
@@ -23,7 +24,7 @@ const { readHTML } = require('../editor/portable');
     const rect = page.locator('.is-active .sk-object-rect');
     await rect.waitFor();
     await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(() => document.querySelector('.sk-object-rect').style.transform === 'translate(10px, 0px)');
+    await page.waitForFunction(() => ['translate(10px, 0px)', 'translate(10px)'].includes(document.querySelector('.sk-object-rect').style.transform));
     await page.keyboard.press('ArrowRight');
     const position = await page.waitForFunction(() => {
       const node = document.querySelector('.sk-object-rect');

@@ -144,6 +144,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     placeRotateHandle(frame, anchor);
   }
   function changed() { refresh(); rebuildPanel(); }
+  // Pointer capture can fail (pointer already gone, synthetic events); the gesture still works without it.
+  function capturePointer(node, id) { try { node.setPointerCapture(id); } catch (_) { } }
   // Same rectangles the runtime uses to attach connectors (master objects included).
   function objectRects(slide) {
     const rects = new Map();
@@ -500,7 +502,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     input.addEventListener('blur', event => {
       // Moving into the 文字 ribbon keeps the edit open so the control can format the selection.
       if (event.relatedTarget?.closest?.('#ribbonText, .ribbon-tabs')) return;
-      setTimeout(() => { if (textEdit?.input === input && !document.activeElement?.closest?.('#ribbonText, .ribbon-tabs') && document.activeElement !== input) finishTextEdit(); });
+      // Safari doesn't focus clicked buttons, so a recent press inside the 文字 ribbon also keeps the edit open.
+      setTimeout(() => { if (textEdit?.input === input && !document.activeElement?.closest?.('#ribbonText, .ribbon-tabs') && document.activeElement !== input && Date.now() - ribbonPress > 400) finishTextEdit(); });
     });
     const remember = event => {
       if (textEdit?.input !== input) return;
@@ -556,6 +559,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     rebuildRibbon?.();
   }
   let rebuildRibbon = null;
+  let ribbonPress = 0;
+  document.addEventListener('pointerdown', event => { if (event.target.closest?.('#ribbonText, .ribbon-tabs')) ribbonPress = Date.now(); }, true);
   /* Format part of the text being edited. Returns true when it handled the request. */
   function formatSelection(key, value) {
     if (!textEdit || !textEdit.range || textEdit.range.start === textEdit.range.end) return false;
@@ -869,7 +874,20 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     });
     panel.addEventListener('pointerdown', e => e.stopPropagation());
     // Leaving the editor (not re-rendering inside it) saves it.
-    panel.addEventListener('focusout', event => { if (event.relatedTarget && panel.contains(event.relatedTarget)) return; setTimeout(() => { if (gridEdit?.panel === panel && !panel.contains(document.activeElement) && document.activeElement !== document.body) finishGridEdit(true); }); });
+    // Leaving the editor saves it. Safari doesn't focus clicked buttons, so a press inside the panel
+    // also counts as staying.
+    let pressedInside = 0;
+    panel.addEventListener('pointerdown', () => { pressedInside = Date.now(); }, { capture: true });
+    panel.addEventListener('focusout', event => {
+      if (event.relatedTarget && panel.contains(event.relatedTarget)) return;
+      setTimeout(() => {
+        if (gridEdit?.panel !== panel || panel.contains(document.activeElement) || Date.now() - pressedInside < 400) return;
+        if (document.activeElement !== document.body) finishGridEdit(true);
+      });
+    });
+    // Clicking anywhere else on the page closes and saves.
+    const outside = event => { if (gridEdit?.panel !== panel) { document.removeEventListener('pointerdown', outside, true); return; } if (!panel.contains(event.target)) { document.removeEventListener('pointerdown', outside, true); finishGridEdit(true); } };
+    document.addEventListener('pointerdown', outside, true);
     panel.append(table, tools);
     box.classList.add('is-editing-grid');
     host.querySelector('.is-active .sk-canvas')?.append(panel);
@@ -897,6 +915,21 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     } else sheetToChart(obj, rows);
     if (snapshot() !== before) changed();
   }
+  /* Double-tap on touch screens: some browsers (Safari) never send dblclick for touch, so two taps
+     on the same object within 350 ms count as a double-click. */
+  let lastTap = null, suppressNativeDblclick = 0;
+  host.addEventListener('dblclick', event => { if (event.isTrusted && Date.now() - suppressNativeDblclick < 500) event.stopImmediatePropagation(); }, { capture: true });
+  host.addEventListener('pointerup', event => {
+    if (event.pointerType !== 'touch') return;
+    const target = event.target.closest('.sk-object[data-object]');
+    const now = Date.now();
+    if (target && lastTap && lastTap.target === target && now - lastTap.time < 350 && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 24) {
+      lastTap = null;
+      // Browsers that do send a native dblclick for this double-tap are ignored right after.
+      suppressNativeDblclick = now;
+      target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: event.clientX, clientY: event.clientY }));
+    } else lastTap = { target, time: now, x: event.clientX, y: event.clientY };
+  });
   host.addEventListener('dblclick', event => {
     const grid = event.target.closest('.is-active .sk-object-table[data-object], .is-active .sk-object-chart[data-object]');
     if (grid) { startGridEdit(grid); return; }
@@ -924,7 +957,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const start = slide.offsets?.[key] || [0, 0];
       gesture = { id: event.pointerId, part: { node: partNode, key, start, rect }, slide, x: event.clientX, y: event.clientY, capture: slideNode };
       selectPart(key);
-      slideNode.setPointerCapture(event.pointerId);
+      capturePointer(slideNode, event.pointerId);
       return;
     }
     if (event.target.closest('.grid-editor')) return;
@@ -944,7 +977,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       let index = aid.dataset.guideIndex != null ? Number(aid.dataset.guideIndex) : list.push(axis === 'x' ? 0 : 0) - 1;
       gesture = { id: event.pointerId, guide: { axis, index, line: aid.matches('.canvas-guide') ? aid : null, list, isNew: aid.dataset.guideIndex == null },
         frame, bounds, slide, capture: frame };
-      frame.setPointerCapture(event.pointerId);
+      capturePointer(frame, event.pointerId);
       return;
     }
     // A node inside an already-selected diagram drags on its own.
@@ -961,7 +994,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       selectedNode = { obj, i };
       diagram.querySelectorAll('.is-node-selected').forEach(n => n.classList.remove('is-node-selected'));
       dgNode.classList.add('is-node-selected');
-      frame.setPointerCapture(event.pointerId);
+      capturePointer(frame, event.pointerId);
       return;
     }
     const lineEnd = event.target.closest('.line-end');
@@ -970,7 +1003,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       host.tabIndex = -1;
       host.focus({ preventScroll: true });
       gesture = { id: event.pointerId, lineEnd: { end: lineEnd.dataset.lineEnd, node: lineEnd, obj: slide.objects[selected] }, frame, bounds, slide, capture: frame };
-      frame.setPointerCapture(event.pointerId);
+      capturePointer(frame, event.pointerId);
       return;
     }
     const cropHandle = event.target.closest('.crop-handle');
@@ -980,7 +1013,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const node = cropHandle.closest('[data-object]');
       gesture = { id: event.pointerId, crop: { edge: cropHandle.dataset.cropEdge, obj, node, img: node.querySelector('img'),
         initial: { ...coordinates(node) }, start: SlideKit.cropValues(obj.crop) }, frame, bounds, slide, x: event.clientX, y: event.clientY, capture: frame };
-      frame.setPointerCapture(event.pointerId);
+      capturePointer(frame, event.pointerId);
       return;
     }
     // Dragging inside the image while cropping moves the picture within the crop window.
@@ -990,7 +1023,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const obj = cropping.obj;
       gesture = { id: event.pointerId, cropPan: { obj, node: cropBody, img: cropBody.querySelector('img'), start: SlideKit.cropValues(obj.crop), rect: cropBody.getBoundingClientRect() },
         slide, x: event.clientX, y: event.clientY, capture: frame };
-      frame.setPointerCapture(event.pointerId);
+      capturePointer(frame, event.pointerId);
       return;
     }
     if (isCropping() && !event.target.closest('.is-cropping')) { cropping = null; mark(); rebuildPanel(); }
@@ -1009,7 +1042,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const startAngle = Math.atan2(event.clientY - center.y, event.clientX - center.x);
       gesture = { id: event.pointerId, slide, frame, entries, pivot, bounds, center, startAngle,
         rotation: true, original: entries.length === 1 ? entries[0].original : 0, capture: frame };
-      frame.setPointerCapture(event.pointerId);
+      capturePointer(frame, event.pointerId);
       return;
     }
     const groupOutline = event.target.closest('.selection-bounds');
@@ -1022,7 +1055,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       }));
       gesture = { id: event.pointerId, slide, frame, bounds, entries, groupOutline, resize: true,
         selectionBounds: boundsOf(entries.map(e => e.initial)), x: event.clientX, y: event.clientY, capture: frame };
-      frame.setPointerCapture(event.pointerId);
+      capturePointer(frame, event.pointerId);
       return;
     }
     if (!box) {
@@ -1040,7 +1073,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       });
       gesture = { id: event.pointerId, slide, frame, bounds, x: event.clientX, y: event.clientY, outline, candidates,
         original: new Set(selectedIndices), primary: selected, append: event.shiftKey && !selectionLocked(slide), capture: frame };
-      frame.setPointerCapture(event.pointerId);
+      capturePointer(frame, event.pointerId);
       return;
     }
     const resize = event.target.matches('.object-resize');
@@ -1058,7 +1091,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     });
     const initialRotation = resize ? (parseFloat(box.style.rotate) || 0) : 0;
     gesture = { id: event.pointerId, slide, entries, resize, initialRotation, bounds, frame, x: event.clientX, y: event.clientY, capture: box, clicked: index };
-    box.setPointerCapture(event.pointerId);
+    capturePointer(box, event.pointerId);
   });
   host.addEventListener('pointermove', event => {
     const g = gesture;
@@ -1205,6 +1238,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       const base = clamp(delta, -min, 100 - max);
       if (g.resize || event.altKey) return base;
       const anchors = [0, 50, 100, ...(guides?.()?.[axis] || [])];
+      // Guides the author placed win over nearby page or object edges.
+      const guideSet = new Set(guides?.()?.[axis] || []);
       if (view.snapGrid) {
         const [aw, ah] = SlideKit.aspect();
         const step = axis === 'x' ? view.gridStep : view.gridStep * aw / ah;
@@ -1220,8 +1255,10 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       for (const edge of [min, (min + max) / 2, max]) for (const anchor of anchors) {
         const correction = anchor - edge - base;
         const candidate = base + correction;
-        if (Math.abs(correction) < distance && candidate >= -min && candidate <= 100 - max) {
-          distance = Math.abs(correction); match = { anchor, candidate };
+        // A guide counts as half the distance, so it beats an object edge at almost the same spot.
+        const weight = Math.abs(correction) * (guideSet.has(anchor) ? .5 : 1);
+        if (Math.abs(correction) < 6 * 100 / pixels && weight < distance && candidate >= -min && candidate <= 100 - max) {
+          distance = weight; match = { anchor, candidate };
         }
       }
       if (!match) return base;

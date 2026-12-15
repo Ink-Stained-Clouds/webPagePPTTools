@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
+const { launch } = require('./browser');
 const { readHTML } = require('../editor/portable');
 const { validateConfig, buildStandaloneHTML } = require('../cli/slidekit');
 
@@ -12,7 +13,7 @@ const PDB = ['ATOM      1  CA  ALA A   1       0.000   0.000   0.000  1.00  0.00
   'ATOM      5  CA  ALA A   5       0.000   3.800   3.800  1.00  0.00           C'].join('\n');
 
 (async () => {
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', offline: true });
     const errors = [];

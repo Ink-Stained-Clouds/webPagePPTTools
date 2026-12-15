@@ -3,11 +3,12 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
+const { launch } = require('./browser');
 const { buildStandaloneHTML } = require('../cli/slidekit');
 const { readHTML } = require('../editor/portable');
 
 (async () => {
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const browser = await launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage({ offline: true, reducedMotion: 'reduce' });
     const errors = [];

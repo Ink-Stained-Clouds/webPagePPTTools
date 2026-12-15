@@ -2,11 +2,12 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
+const { launch, setColor } = require('./browser');
 const { readHTML } = require('../editor/portable');
 const { validateConfig } = require('../cli/slidekit');
 
 (async () => {
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
+  const browser = await launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', offline: true });
     const errors = [];
@@ -45,8 +46,7 @@ const { validateConfig } = require('../cli/slidekit');
     await strokeWidth.fill('12');
     await strokeWidth.press('Enter');
     assert.equal((await look(0)).width, (await look(1)).width);
-    await strokeColor.fill('#cc3300');
-    await strokeColor.dispatchEvent('change');
+    await setColor(strokeColor, '#cc3300');
     assert.equal((await look(0)).color, 'rgb(204, 51, 0)');
     await page.getByRole('button', { name: '无填充', exact: true }).click();
     assert.deepEqual([(await look(0)).bg, (await look(1)).bg], ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
@@ -56,8 +56,7 @@ const { validateConfig } = require('../cli/slidekit');
     await node(0).click();
     await node(1).click({ modifiers: ['Shift'] });
     await node(2).click({ modifiers: ['Shift'] });
-    await fill.fill('#22aa66');
-    await fill.dispatchEvent('change');
+    await setColor(fill, '#22aa66');
     assert.equal((await look(1)).bg, 'rgb(34, 170, 102)');
     assert.equal(await node(2).evaluate(n => n.style.backgroundColor), '', 'mixed text box keeps its own fill');
     await strokeStyle.selectOption('');

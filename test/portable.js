@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
+const { launch } = require('./browser');
 const { buildStandaloneHTML } = require('../cli/slidekit');
 const { readHTML } = require('../editor/portable');
 
@@ -24,7 +25,7 @@ async function download(page, target) {
 
 (async () => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'slidekit-portable-'));
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const browser = await launch({ channel: 'chrome' });
   try {
     const context = await browser.newContext({ offline: true, reducedMotion: 'reduce', viewport: { width: 1500, height: 900 } });
     const page = await context.newPage();

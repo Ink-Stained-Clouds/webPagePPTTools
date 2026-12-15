@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
+const { launch, setColor } = require('./browser');
 const { readHTML } = require('../editor/portable');
 const { validateConfig } = require('../cli/slidekit');
 
@@ -9,7 +10,7 @@ const { validateConfig } = require('../cli/slidekit');
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP4z8DwHwQYYAwAesgH+YhoKTsAAAAASUVORK5CYII=';
 
 (async () => {
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
+  const browser = await launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', offline: true });
     const errors = [];
@@ -44,7 +45,7 @@ const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KA
       const png = await img(i).screenshot();
       return page.evaluate(async bytes => {
         const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
-        const c = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+        const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height; const c = canvas.getContext('2d');
         c.drawImage(bitmap, 0, 0);
         const { data } = c.getImageData(0, 0, bitmap.width, bitmap.height);
         const at = y => { const o = (y * bitmap.width + Math.floor(bitmap.width / 2)) * 4; return [data[o], data[o + 1], data[o + 2]]; };
@@ -68,8 +69,7 @@ const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KA
     await stroke.selectOption('solid');
     await strokeWidth.fill('12');
     await strokeWidth.press('Enter');
-    await strokeColor.fill('#aa2244');
-    await strokeColor.dispatchEvent('change');
+    await setColor(strokeColor, '#aa2244');
     assert.deepEqual([(await look(1)).border, (await look(1)).color], ['solid', 'rgb(170, 34, 68)']);
     assert.equal(await node(2).locator('.sk-object-shape').evaluate(n => getComputedStyle(n).borderTopStyle), 'none', 'mixed shape untouched');
     await page.locator('#btnUndo').click();

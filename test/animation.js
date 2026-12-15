@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
+const { launch } = require('./browser');
 const { validateConfig, buildStandaloneHTML } = require('../cli/slidekit');
 
 const config = { slides: [
@@ -18,7 +19,7 @@ const root = path.resolve(__dirname, '..');
 (async () => {
   assert.deepEqual(validateConfig(config), []);
   assert.ok(validateConfig({ slides: [{ type: 'quote', paragraphs: [{ text: 'Test', delayMs: -1 }] }] }).some(i => i.level === 'error'));
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
+  const browser = await launch({ channel: 'chrome' });
   try {
     let page = await browser.newPage();
     const errors = [];

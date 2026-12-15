@@ -1,9 +1,10 @@
 /* Smoke test: render examples/demo.html in a headless browser, check slides + interactions. */
 const { chromium } = require('playwright-core');
+const { launch } = require('./browser');
 const path = require('path');
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
+  const browser = await launch({ });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
   page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message));

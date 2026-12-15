@@ -1,12 +1,13 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
+const { launch } = require('./browser');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 const { buildStandaloneHTML, validateConfig } = require('../cli/slidekit');
 const { readHTML } = require('../editor/portable');
 
 (async () => {
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const browser = await launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const errors = [];
@@ -25,7 +26,7 @@ const { readHTML } = require('../editor/portable');
     await page.locator('.sk-canvas-slide.is-active').waitFor();
     assert.equal(await rect.isVisible(), false);
     await page.keyboard.press('ArrowRight');
-    const moved = () => page.waitForFunction(() => document.querySelector('.sk-object-rect').style.transform === 'translate(30px, 0px)');
+    const moved = () => page.waitForFunction(() => document.querySelector('.sk-object-rect').style.transform.replace(', 0px)', ')') === 'translate(30px)');
     await moved();
     await rect.waitFor();
     await page.keyboard.press('ArrowRight');

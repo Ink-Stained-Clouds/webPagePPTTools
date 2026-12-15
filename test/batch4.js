@@ -6,6 +6,7 @@ const zlib = require('node:zlib');
 const { pathToFileURL } = require('node:url');
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright-core');
+const { launch } = require('./browser');
 const { readHTML } = require('../editor/portable');
 const { validateConfig } = require('../cli/slidekit');
 
@@ -40,13 +41,29 @@ function vectorEMF() {
   rec(14, Buffer.alloc(12));
   return Buffer.concat(recs);
 }
+// A vector WMF (placeable header): green rectangle and a black polygon.
+function vectorWMF() {
+  const recs = [];
+  const rec = (fn, ...words) => { const b = Buffer.alloc(6 + words.length * 2); b.writeUInt32LE(3 + words.length, 0); b.writeUInt16LE(fn, 4); words.forEach((w, i) => b.writeInt16LE(w, 6 + i * 2)); recs.push(b); };
+  rec(0x020B, 0, 0); rec(0x020C, 100, 100);
+  // CREATEBRUSHINDIRECT: style (u16) then COLORREF bytes r, g, b, 0 then hatch (u16).
+  const brush = Buffer.alloc(6 + 8); brush.writeUInt32LE(7, 0); brush.writeUInt16LE(0x02FC, 4); brush.writeUInt16LE(0, 6); brush.writeUInt8(0, 8); brush.writeUInt8(192, 9); brush.writeUInt8(0, 10); recs.push(brush);
+  rec(0x012D, 0);
+  rec(0x041B, 60, 60, 10, 10); // rectangle bottom,right,top,left
+  rec(0x0000);
+  const body = Buffer.concat(recs);
+  const header = Buffer.alloc(18); header.writeUInt16LE(1, 0); header.writeUInt16LE(9, 2); header.writeUInt16LE(0x0300, 4); header.writeUInt32LE((18 + body.length) / 2, 6); header.writeUInt16LE(1, 10);
+  const place = Buffer.alloc(22); place.writeUInt32LE(0x9AC6CDD7, 0); place.writeInt16LE(0, 6); place.writeInt16LE(0, 8); place.writeInt16LE(100, 10); place.writeInt16LE(100, 12); place.writeUInt16LE(1440, 14);
+  return Buffer.concat([place, header, body]);
+}
 function xlsx() {
   return zip({
     '[Content_Types].xml': '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
     'xl/workbook.xml': '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>',
     'xl/_rels/workbook.xml.rels': '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
     'xl/sharedStrings.xml': '<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>产品</t></si><si><t>销量</t></si><si><t>甲</t></si></sst>',
-    'xl/worksheets/sheet1.xml': '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>42</v></c></row></sheetData></worksheet>',
+    'xl/styles.xml': '<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts><font/><font><b/></font></fonts><fills><fill/><fill/><fill><patternFill patternType="solid"><fgColor rgb="FFFFEE99"/></patternFill></fill></fills><cellXfs><xf/><xf fontId="1" fillId="2"><alignment horizontal="center"/></xf></cellXfs></styleSheet>',
+    'xl/worksheets/sheet1.xml': '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s" s="1"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>42</v></c></row></sheetData><mergeCells><mergeCell ref="A1:B1"/></mergeCells></worksheet>',
   });
 }
 const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
@@ -62,6 +79,7 @@ function pptx() {
       <p:txBody><a:bodyPr numCol="2" spcCol="228600"/><a:p><a:r><a:rPr sz="3200" b="1"><a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln><a:solidFill><a:srgbClr val="FFCC00"/></a:solidFill>
         <a:effectLst><a:outerShdw blurRad="50800" dist="38100" dir="2700000"><a:srgbClr val="000000"><a:alpha val="60000"/></a:srgbClr></a:outerShdw></a:effectLst><a:latin typeface="Georgia"/></a:rPr><a:t>标题文字</a:t></a:r></a:p></p:txBody></p:sp>
     <p:pic><p:nvPicPr><p:cNvPr id="4" name="矢量图"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdEmf"/></p:blipFill><p:spPr>${xfrm(0, 3000000, 2000000, 2000000)}</p:spPr></p:pic>
+    <p:pic><p:nvPicPr><p:cNvPr id="6" name="矢量图2"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdWmf"/></p:blipFill><p:spPr>${xfrm(2500000, 3000000, 2000000, 2000000)}</p:spPr></p:pic>
     <p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="5" name="表格对象"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="5000000" y="3000000"/><a:ext cx="3000000" cy="2000000"/></p:xfrm>
       <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole"><p:oleObj progId="Excel.Sheet.12" r:id="rIdXl"><p:embed/></p:oleObj></a:graphicData></a:graphic></p:graphicFrame>
   </p:spTree></p:cSld></p:sld>`;
@@ -70,13 +88,13 @@ function pptx() {
     'ppt/presentation.xml': `<?xml version="1.0"?><p:presentation ${NS}><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="${W}" cy="${H}"/></p:presentation>`,
     'ppt/_rels/presentation.xml.rels': rels([['rId1', 'slide', 'slides/slide1.xml']]),
     'ppt/slides/slide1.xml': slide,
-    'ppt/slides/_rels/slide1.xml.rels': rels([['rIdEmf', 'image', '../media/image1.emf'], ['rIdXl', 'package', '../embeddings/book1.xlsx']]),
-    'ppt/media/image1.emf': vectorEMF(), 'ppt/embeddings/book1.xlsx': xlsx(),
+    'ppt/slides/_rels/slide1.xml.rels': rels([['rIdEmf', 'image', '../media/image1.emf'], ['rIdXl', 'package', '../embeddings/book1.xlsx'], ['rIdWmf', 'image', '../media/image2.wmf']]),
+    'ppt/media/image1.emf': vectorEMF(), 'ppt/media/image2.wmf': vectorWMF(), 'ppt/embeddings/book1.xlsx': xlsx(),
   });
 }
 
 (async () => {
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
+  const browser = await launch({ channel: 'chrome' });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-b4-'));
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', offline: true });
@@ -103,7 +121,14 @@ function pptx() {
     assert.ok(word.textEffects.shadow && word.textEffects.outline);
     const vec = o.find(x => x.type === 'image');
     assert.match(vec.src, /^data:image\/png;base64,/, 'vector EMF rasterized');
-    assert.deepEqual(o.find(x => x.type === 'table').rows, [['产品', '销量'], ['甲', '42']]);
+    const xl = o.find(x => x.type === 'table');
+    assert.deepEqual(xl.rows, [['产品', '销量'], ['甲', '42']]);
+    assert.deepEqual(xl.cells['0,0'], { bold: true, fill: '#ffee99', align: 'center', colspan: 2 });
+    // The WMF drew its green rectangle.
+    const wmf = o.filter(x => x.type === 'image')[1];
+    assert.match(wmf.src, /^data:image\/png;base64,/, 'vector WMF rasterized');
+    const wmfPixel = await page.evaluate(async src => { const img = new Image(); img.src = src; await img.decode(); const c = document.createElement('canvas'); c.width = 100; c.height = 100; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 100, 100); return [...g.getImageData(35, 35, 1, 1).data].slice(0, 3); }, wmf.src);
+    assert.deepEqual(wmfPixel, [0, 192, 0]);
     const effectShadow = await page.locator('.is-active .sk-object-text').evaluate(n => getComputedStyle(n).textShadow);
     assert.notEqual(effectShadow, 'none');
     // The EMF really drew red and blue.
@@ -117,7 +142,8 @@ function pptx() {
 
     // 2. Keep proportions when changing aspect: a circle stays round.
     await page.locator('#importFile').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ slides: [{ type: 'canvas', objects: [{ type: 'ellipse', x: 40, y: 30, w: 18, h: 32 }] }] })) });
-    const circle = page.locator('.is-active [data-object="0"]');
+    const circle = page.locator('.is-active .sk-object-ellipse[data-object="0"]');
+    await circle.waitFor();
     const ratio = async () => { const b = await circle.boundingBox(); return b.width / b.height; };
     const before = await ratio();
     await page.locator('.global-panel > summary').click();
@@ -139,7 +165,7 @@ function pptx() {
     assert.ok(await obj(1).locator('text', { hasText: '月份' }).count() === 1 && await obj(1).locator('text', { hasText: '数量' }).count() === 1);
     assert.equal(await obj(2).locator('svg polygon').count(), 5, 'radar grid + one series outline');
     assert.equal(await obj(3).locator('.sk-dg-node').count(), 5);
-    const [c0, c1] = await obj(4).locator('col').evaluateAll(cols => cols.map(c => c.getBoundingClientRect().width));
+    const [c0, c1] = await obj(4).locator('tr').nth(1).locator('td').evaluateAll(cells => cells.map(c => c.getBoundingClientRect().width));
     assert.ok(c0 > c1 * 2.5, 'column widths follow 3:1');
     assert.equal(await obj(4).locator('[data-cell="0,0"]').evaluate(n => [getComputedStyle(n).borderBottomColor, getComputedStyle(n).borderTopStyle].join()), 'rgb(255, 0, 0),none');
     // Rich text: highlight "重点", superscript "2", font name.
