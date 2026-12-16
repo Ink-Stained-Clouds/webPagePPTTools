@@ -39,7 +39,7 @@ const { launch } = require('./browser');
     const pending = page.waitForEvent('download');
     await page.locator('#btnExportHTML').click();
     await pending;
-    assert.match(await page.locator('#draftMessage').textContent(), /已发起导出/);
+    await page.waitForFunction(() => /已发起导出/.test(document.querySelector('#draftMessage').textContent));
     await page.reload();
     assert.equal(await page.locator('#btnRestoreDraft').isVisible(), true, 'export does not erase recovery copy');
     page.once('dialog', dialog => dialog.accept());

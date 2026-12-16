@@ -475,3 +475,6 @@ select.sk-input { cursor: pointer }
   .canvas-ruler-x { height: 22px; } .canvas-ruler-y { width: 22px; }
   .ed-btn, .btn-mini { min-height: 36px; }
 }
+
+.draft-status .is-warning { color: #ffb15c; font-weight: 600; }
+

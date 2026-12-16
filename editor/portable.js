@@ -174,12 +174,14 @@
     };
   }
 
-  function build(config, assets, { edit = false, start = 0, stripNotes = false } = {}) {
+  function build(config, assets, { edit = false, start = 0, stripNotes = false, viewOnly = false } = {}) {
     if (stripNotes) config = { ...config, slides: config.slides.map(({ notes, ...slide }) => slide) };
     const data = `<script type="application/json" id="${dataId}">${encode(config)}</script>`;
-    const resources = `<script type="application/json" id="slidekit-assets">${encode(assets)}</script>`;
+    // A play-only file leaves out the editor (and its re-open button); only the runtime ships.
+    const shipped = viewOnly ? {} : assets;
+    const resources = `<script type="application/json" id="slidekit-assets">${encode(shipped)}</script>`;
     const initAssets = code('window.SlideKitAssets = JSON.parse(document.getElementById("slidekit-assets").textContent); document.getElementById("slidekit-assets").remove();')
-      + (assets.cryptoLite ? code(assets.cryptoLite) : '');
+      + (assets.cryptoLite && (!viewOnly || config.lockedNotes) ? code(assets.cryptoLite) : '');
     const theme = config.theme === 'light' ? 'light' : 'dark';
     const makeDocument = (css, body, className = '') => `<!doctype html><html lang="zh-CN" data-slidekit-theme="${theme}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title(config.brand)}</title>${css}</head><body class="${className}">${body}</body></html>`;
     const has3d = (config.slides || []).some(s => s.objects?.some(o => o?.type === 'scene3d')) ||
@@ -194,7 +196,7 @@
       const start = ${Number.isSafeInteger(start) ? start : 0};
       if (start > 0) deck.goTo(start);
       document.getElementById('sk-presenter').addEventListener('click', SlideKitPortable.presenter(deck, config));
-      document.getElementById('sk-edit-project').addEventListener('click', async () => {
+      document.getElementById('sk-edit-project')?.addEventListener('click', async () => {
         SlideKitPortable.closePresenter();
         let project = config;
         // Editing needs the notes back; without the password the editor opens with notes removed.
@@ -206,7 +208,7 @@
         document.open(); document.write(html); document.close();
       });
     })();`;
-    const editButton = '<div class="sk-project-actions"><button type="button" id="sk-presenter">演讲者视图</button><button type="button" id="sk-edit-project">编辑工程</button></div>';
+    const editButton = '<div class="sk-project-actions"><button type="button" id="sk-presenter">演讲者视图</button>' + (viewOnly ? '' : '<button type="button" id="sk-edit-project">编辑工程</button>') + '</div>';
     const editStyle = '.sk-project-actions{position:fixed;right:16px;bottom:16px;z-index:115;display:flex;gap:6px}.sk-project-actions button{padding:8px 12px;border:1px solid var(--sk-line);border-radius:8px;background:var(--sk-bg);color:var(--sk-fg);cursor:pointer}@media(max-width:700px){.sk-project-actions{bottom:63px}}@media print{.sk-project-actions{display:none}}';
     return makeDocument(style(assets.css + '\n' + editStyle), editButton + data + resources + bootstrap() + initAssets +
       (config.background === 'fluid' && assets.ink && assets.fluid ? code(assets.ink) + code(assets.fluid) : '') + sceneRuntime + code(assets.core) + code(init));

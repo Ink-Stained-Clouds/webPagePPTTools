@@ -625,7 +625,7 @@
     if (src) {
       try {
         const url = new URL(src, document.baseURI);
-        if (['http:', 'https:', 'file:'].includes(url.protocol) || /^data:(video|audio)\/[\w.+-]+;base64,/i.test(src)) media.src = src;
+        if (['http:', 'https:', 'file:', 'blob:'].includes(url.protocol) || /^data:(video|audio)\/[\w.+-]+;base64,/i.test(src)) media.src = src;
       } catch (_) { /* Invalid source: leave the player empty. */ }
     }
     return media;
@@ -661,7 +661,7 @@
   const loadedFonts = new Set();
   function installFonts(fonts) {
     for (const f of Array.isArray(fonts) ? fonts : []) {
-      if (!f || !isCustomFont(f.name) || typeof f.data !== 'string' || !/^data:(font\/(woff2?|ttf|otf)|application\/(font-woff2?|x-font-(ttf|otf)|octet-stream|vnd\.ms-opentype));base64,/.test(f.data)) continue;
+      if (!f || !isCustomFont(f.name) || typeof f.data !== 'string' || !/^(blob:|data:(font\/(woff2?|ttf|otf)|application\/(font-woff2?|x-font-(ttf|otf)|octet-stream|vnd\.ms-opentype));base64,)/.test(f.data)) continue;
       const key = f.name + ':' + f.data.length;
       if (loadedFonts.has(key)) continue;
       loadedFonts.add(key);
@@ -1298,7 +1298,7 @@
           if (src) {
             try {
               const url = new URL(src, document.baseURI);
-              if (['http:', 'https:', 'file:'].includes(url.protocol) || /^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(src)) img.src = src;
+              if (['http:', 'https:', 'file:', 'blob:'].includes(url.protocol) || /^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(src)) img.src = src;
             } catch (_) { /* Invalid source: leave the image empty. */ }
           }
           box.append(img);

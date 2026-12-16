@@ -328,7 +328,7 @@ window.createSceneEditor = function ({ host, changed, refresh, setOrbit }) {
       nodeBox.append(fieldRow('字高', numberInput(el, node.size ?? .5, .05, 5, .05, v => update(() => { node.size = v; }))));
     }
     if (node.kind === 'gltf') {
-      nodeBox.append(el('p', 'canvas-help', `已嵌入模型（约 ${Math.round((node.src || '').length * .75 / 1024)} KB）。模型自带动画会自动播放。`));
+      nodeBox.append(el('p', 'canvas-help', `已嵌入模型（约 ${Math.round((window.SlideKitMedia?.size(node.src) ?? (node.src || '').length * .75) / 1024)} KB）。模型自带动画会自动播放。`));
       nodeBox.append(fieldRow('动画片段名', textInput(node.clip, '留空播放第一段', v => { node.clip = v; clean(node); refresh(); })));
       nodeBox.append(fieldRow('统一着色', selectInput(node.tint ? 'yes' : 'no', ['no', 'yes'], { no: '保留原材质', yes: '使用下方颜色' }, v => update(() => { node.tint = v === 'yes' || undefined; }))));
     }

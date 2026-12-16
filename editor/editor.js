@@ -759,8 +759,10 @@
   const draftMessage = $('#draftMessage');
   const restoreDraft = $('#btnRestoreDraft');
   const discardDraft = $('#btnDiscardDraft');
-  const draftKey = 'slidekit-draft-v1:' + location.pathname;
-  let draftReady = false, cleanJSON, pendingDraft, storedDraft, draftTimer, dirty = false;
+  // Drafts live in IndexedDB (hundreds of MB) with embedded files stored once as Blobs.
+  const draftKey = 'slidekit-draft-v2:' + location.pathname;
+  let draftReady = false, cleanJSON, pendingDraft, storedRev = null, draftTimer, dirty = false;
+  let draftChain = Promise.resolve(), draftFailed = false;
   function warnBeforeExit(event) {
     canvasEditor.finishTextEdit();
     flushDraft();
@@ -771,50 +773,74 @@
     dirty = json !== cleanJSON;
     window[dirty ? 'addEventListener' : 'removeEventListener']('beforeunload', warnBeforeExit);
   }
+  function showDraftFailure(text) {
+    draftFailed = true;
+    draftMessage.textContent = text;
+    draftMessage.classList.add('is-warning');
+  }
   function flushDraft() {
     clearTimeout(draftTimer);
-    if (!draftReady || pendingDraft) return;
-    try {
-      // Do not silently overwrite a draft changed in another tab.
-      if (localStorage.getItem(draftKey) !== storedDraft) {
-        draftMessage.textContent = '另一标签页已更新草稿；请导出当前工程。';
-        return;
+    if (!draftReady || pendingDraft) return draftChain;
+    const json = JSON.stringify(state.config), selected = state.selected, wantSave = dirty;
+    draftChain = draftChain.then(async () => {
+      try {
+        // Do not silently overwrite a draft changed in another tab.
+        if (await SlideKitDrafts.rev(draftKey) !== storedRev) {
+          showDraftFailure('另一标签页已更新草稿；请导出当前工程。');
+          return;
+        }
+        if (!wantSave) {
+          if (storedRev !== null) await SlideKitDrafts.remove(draftKey);
+          storedRev = null;
+          draftMessage.textContent = '无未导出改动';
+        } else {
+          const rev = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+          await SlideKitDrafts.save(draftKey, { rev, json, selected, savedAt: Date.now() }, SlideKitMedia.entries(json));
+          storedRev = rev;
+          draftMessage.textContent = '草稿已保存到此浏览器 · 尚未导出';
+        }
+        draftFailed = false;
+        draftMessage.classList.remove('is-warning');
+      } catch (_) {
+        showDraftFailure('本地草稿保存失败（空间不足或存储受限）· 请导出工程');
       }
-      if (!dirty) {
-        if (storedDraft !== null) localStorage.removeItem(draftKey);
-        storedDraft = null;
-        draftMessage.textContent = '无未导出改动';
-        return;
-      }
-      const record = JSON.stringify({ project: state.config, selected: state.selected, savedAt: Date.now() });
-      localStorage.setItem(draftKey, record);
-      storedDraft = record;
-      draftMessage.textContent = '草稿已保存到此浏览器 · 尚未导出';
-    } catch (_) {
-      draftMessage.textContent = '本地草稿保存失败（空间不足或存储受限）· 请导出工程';
-    }
+    });
+    return draftChain;
   }
   function queueDraft(json) {
+    if (cleanJSON !== undefined) updateDirty(json);
     if (!draftReady) return;
-    updateDirty(json);
     clearTimeout(draftTimer);
     if (pendingDraft) return;
     draftMessage.textContent = dirty ? '正在保存草稿…' : '无未导出改动';
     draftTimer = setTimeout(flushDraft, 650);
   }
   function markExported() {
-    if (dirty) flushDraft(); // A browser download may be cancelled; keep the recovery copy.
+    // A browser download may be cancelled; keep the recovery copy.
+    const saved = dirty ? flushDraft() : draftChain;
     cleanJSON = JSON.stringify(state.config);
     updateDirty(cleanJSON);
-    if (!pendingDraft) draftMessage.textContent = '已发起导出 · 请确认下载完成';
+    if (!pendingDraft) saved.then(() => { if (!draftFailed) draftMessage.textContent = '已发起导出 · 请确认下载完成'; });
   }
-  function prepareDraft() {
+  async function prepareDraft() {
     cleanJSON = JSON.stringify(state.config);
-    draftReady = true;
+    pendingDraft = true; // Hold saves until the stored draft has been checked.
     try {
-      storedDraft = localStorage.getItem(draftKey);
-      if (storedDraft) {
-        const candidate = JSON.parse(storedDraft);
+      // Drafts from the old localStorage format move into IndexedDB once.
+      const legacyKey = 'slidekit-draft-v1:' + location.pathname;
+      let legacy = null;
+      try { legacy = localStorage.getItem(legacyKey); } catch (_) { }
+      if (legacy && await SlideKitDrafts.rev(draftKey) === null) {
+        const old = JSON.parse(legacy);
+        const project = SlideKitMedia.intern(old.project);
+        const json = JSON.stringify(project);
+        await SlideKitDrafts.save(draftKey, { rev: 'legacy', json, selected: old.selected, savedAt: old.savedAt }, SlideKitMedia.entries(json));
+      }
+      if (legacy) try { localStorage.removeItem(legacyKey); } catch (_) { }
+      const candidate = await SlideKitDrafts.load(draftKey);
+      storedRev = candidate?.rev ?? null;
+      draftReady = true;
+      if (candidate) {
         if (!Array.isArray(candidate?.project?.slides) || !candidate.project.slides.length ||
           candidate.project.slides.some(s => !s || !Object.hasOwn(LAYOUT_META, s.type))) throw new Error('Invalid draft');
         pendingDraft = candidate;
@@ -822,8 +848,14 @@
         draftMessage.textContent = '有上次编辑的本地草稿。恢复或丢弃前，不会覆盖它。';
         return;
       }
+      pendingDraft = null;
       draftMessage.textContent = '自动保存已开启';
-    } catch (_) { draftMessage.textContent = '不能读取本地草稿 · 请使用导出保存'; }
+      if (dirty) queueDraft(JSON.stringify(state.config));
+    } catch (_) {
+      pendingDraft = null;
+      draftReady = false;
+      showDraftFailure('不能读取本地草稿 · 请使用导出保存');
+    }
   }
   function closeDraftOffer() {
     pendingDraft = null;
@@ -855,6 +887,7 @@
 
   function checkpoint() {
     if (restoring) return;
+    SlideKitMedia.intern(state.config); // Big embedded files become short blob: references.
     const json = JSON.stringify(state.config);
     if (history[historyIndex]?.json === json) return;
     const focus = document.activeElement;
@@ -1254,7 +1287,7 @@
 
   function exportJSON() {
     canvasEditor.finishTextEdit();
-    download((state.config.brand || 'deck') + '.slidekit.json', JSON.stringify(state.config, null, 2), 'application/json');
+    download((state.config.brand || 'deck') + '.slidekit.json', SlideKitMedia.externalJSON(state.config, 2), 'application/json');
     markExported();
   }
 
@@ -1386,7 +1419,7 @@
       try { config = await SlideKitPortable.lockNotes(config, notes.password); }
       catch (err) { alert('加密失败：' + err.message); return; }
     }
-    download((state.config.brand || 'deck') + '.html', SlideKitPortable.build(config, SlideKitAssets, { stripNotes: notes.mode === 'strip' }), 'text/html');
+    download((state.config.brand || 'deck') + '.html', SlideKitPortable.build(SlideKitMedia.externalize(config), SlideKitAssets, { stripNotes: notes.mode === 'strip' }), 'text/html');
     // A copy without readable notes can't restore the full project; keep the draft marked unexported.
     if (notes.mode === 'keep') markExported();
   }
@@ -1490,11 +1523,18 @@
   $('#btnExportHTML').addEventListener('click', exportHTML);
   const fileMenu = $('.ed-file-menu');
   $('#btnOpenProject').addEventListener('click', () => { fileMenu.open = false; $('#importFile').click(); });
+  $('#btnExportViewOnly').addEventListener('click', async () => {
+    fileMenu.open = false;
+    canvasEditor.finishTextEdit();
+    await embedLocalRefs();
+    const html = SlideKitPortable.build(SlideKitMedia.externalize(state.config), SlideKitAssets, { stripNotes: true, viewOnly: true });
+    download((state.config.brand || 'deck') + '-仅放映.html', html, 'text/html');
+  });
   $('#btnExportAudience').addEventListener('click', async () => {
     fileMenu.open = false;
     canvasEditor.finishTextEdit();
     await embedLocalRefs();
-    const html = SlideKitPortable.build(state.config, SlideKitAssets, { stripNotes: true });
+    const html = SlideKitPortable.build(SlideKitMedia.externalize(state.config), SlideKitAssets, { stripNotes: true });
     download((state.config.brand || 'deck') + '-无备注.html', html, 'text/html');
     // This copy cannot recover the full project, so keep its dirty state.
   });
@@ -2374,7 +2414,8 @@
   /* 放映：全屏新窗口（自包含导出 HTML 的方式太重，直接用 blob） */
   function openPresent() {
     canvasEditor.finishTextEdit();
-    const html = SlideKitPortable.build(state.config, SlideKitAssets, { start: state.selected });
+    // The show window can reopen the editor on its own, so give it real data, not this page's blob: URLs.
+    const html = SlideKitPortable.build(SlideKitMedia.externalize(state.config), SlideKitAssets, { start: state.selected });
     const w = window.open('', '_blank');
     if (!w) { alert('浏览器拦截了弹出窗口，请允许弹出窗口后重试。'); return; }
     w.document.write(html);
