@@ -350,6 +350,7 @@ button.timeline-move { cursor: grab; }
   transition: border-color .2s ease;
 }
 .sk-input:focus { outline: none; border-color: var(--ed-accent) }
+.sk-input:focus-visible { outline: 2px solid var(--ed-accent); outline-offset: 1px; }
 textarea.sk-input { resize: vertical; min-height: 54px; line-height: 1.5 }
 select.sk-input { cursor: pointer }
 

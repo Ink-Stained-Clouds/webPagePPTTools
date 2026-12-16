@@ -33,7 +33,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMD
       { type: 'cards', title: '卡片', items: [{ title: '一', text: 'a' }], offsets: { title: [10, 0] } },
     ] };
     await page.locator('#importFile').setInputFiles({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
-    await page.locator('.is-active .sk-title').waitFor();
+    await page.locator('.is-active .sk-title', { hasText: '封面标题' }).waitFor();
 
     // Build the print documents for each layout from the live project (without opening a print dialog).
     const html = await page.evaluate(async () => {

@@ -58,7 +58,7 @@ const { readHTML } = require('../editor/portable');
     await input.press('End');
     await page.keyboard.insertText('！');
     await input.press('Control+Enter');
-    await page.waitForFunction(() => document.querySelector('#draftMessage').textContent.includes('草稿已保存'), null, { timeout: 30000 });
+    await page.waitForFunction(() => document.querySelector('#draftMessage').textContent.includes('草稿已保存'), null, { timeout: 30000 }).catch(async e => { console.log('draftMessage:', await page.locator('#draftMessage').textContent()); throw e; });
     await page.reload();
     await page.locator('#btnRestoreDraft').waitFor({ state: 'visible', timeout: 30000 });
     await page.locator('#btnRestoreDraft').click();

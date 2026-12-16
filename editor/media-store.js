@@ -122,13 +122,14 @@
   }
   /* record: { rev, json, selected, savedAt }; files: SlideKitMedia.entries(record.json). */
   async function save(key, record, files) {
+    // Files are stored as { type, buffer }: WebKit refuses Blob values in IndexedDB on some pages.
+    const read = (await db()).transaction('assets');
+    const stored = await Promise.all(files.map(f => request(read.objectStore('assets').count(`${key}|${f.hash}`))));
+    const fresh = await Promise.all(files.map(async (f, i) => stored[i] ? null : { id: `${key}|${f.hash}`, value: { type: f.blob.type, buffer: await f.blob.arrayBuffer() } }));
     const tx = (await db()).transaction(['drafts', 'assets'], 'readwrite');
     const assets = tx.objectStore('assets');
     const keep = new Set(files.map(f => `${key}|${f.hash}`));
-    for (const f of files) {
-      const id = `${key}|${f.hash}`;
-      assets.count(id).onsuccess = e => { if (!e.target.result) assets.put(f.blob, id); };
-    }
+    for (const item of fresh) if (item) assets.put(item.value, item.id);
     assets.openCursor(IDBKeyRange.bound(key + '|', key + '|￿')).onsuccess = e => {
       const cursor = e.target.result;
       if (!cursor) return;
@@ -154,7 +155,11 @@
       blobs[url] = await request(tx.objectStore('assets').get(`${key}|${hash}`));
     }
     const fresh = {};
-    for (const [url, blob] of Object.entries(blobs)) if (blob) fresh[url] = await adopt(blob);
+    for (const [url, stored] of Object.entries(blobs)) {
+      if (!stored) continue;
+      const blob = stored instanceof Blob ? stored : new Blob([stored.buffer], { type: stored.type || '' });
+      fresh[url] = await adopt(blob);
+    }
     const json = record.json.replace(/blob:[^"\\\s)]+/g, url => fresh[url] || url);
     return { rev: record.rev, project: JSON.parse(json), selected: record.selected, savedAt: record.savedAt };
   }
