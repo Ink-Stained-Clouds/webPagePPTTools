@@ -60,7 +60,7 @@ function projectAssets() {
   return {
     css: asset('css/slidekit.css'), core: asset('js/slidekit.js'),
     editorCss: asset('editor/editor.css'), editorBody,
-    canvas: asset('editor/media-store.js') + '\n' + asset('editor/pptx.js') + '\n' + asset('editor/pdf.js') + '\n' + asset('editor/scene-editor.js') + '\n' + asset('editor/canvas.js'), editor: asset('editor/editor.js'),
+    canvas: asset('editor/media-store.js') + '\n' + asset('editor/pptx.js') + '\n' + asset('editor/pdf.js') + '\n' + asset('editor/scene-editor.js') + '\n' + asset('editor/grid-editor.js') + '\n' + asset('editor/canvas.js'), editor: asset('editor/find-replace.js') + '\n' + asset('editor/editor.js'),
     ink: asset('js/vendor/fluid-ink.js'), fluid: asset('js/slidekit-background.js'),
     three: asset('js/vendor/three-0.160.1.min.js') + '\n/*\n' + asset('js/vendor/THREE-LICENSE') + '\n*/\n' + asset('js/vendor/three-gltf-loader-0.160.1.js'),
     scene: asset('js/slidekit-3d.js'),
