@@ -39,7 +39,16 @@ const { readHTML } = require('../editor/portable');
     await checkbox.check();
     await checkbox.uncheck();
     // Thin scrollbars where the engine supports scrollbar-width (WebKit does not).
-    if (await page.evaluate(() => CSS.supports('scrollbar-width', 'thin'))) assert.equal(await page.locator('.ed-right').evaluate(n => getComputedStyle(n).scrollbarWidth), 'thin');
+    // Headless Firefox reports 'none' for every element, so first ask whether a bare element reports 'thin'.
+    const reportsThin = await page.evaluate(() => {
+      const probe = document.createElement('div');
+      probe.style.cssText = 'scrollbar-width:thin;overflow:auto;position:absolute;width:10px;height:10px';
+      document.body.append(probe);
+      const value = getComputedStyle(probe).scrollbarWidth;
+      probe.remove();
+      return value === 'thin';
+    });
+    if (reportsThin) assert.equal(await page.locator('.ed-right').evaluate(n => getComputedStyle(n).scrollbarWidth), 'thin');
     const download = page.waitForEvent('download');
     await page.locator('#btnExportHTML').click();
     const chunks = [];

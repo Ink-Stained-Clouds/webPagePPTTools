@@ -107,7 +107,10 @@ function tinyGLTF() {
     assert.ok(pixels > 50, 'the scene draws something in the middle: ' + pixels);
     // Pause and scrub.
     await show.locator('.sk-3d-btn').click();
+    // Wait until the pause has taken effect (WebKit may run one more frame) before scrubbing.
+    await page.waitForFunction(() => { const s = document.querySelector('.sk-3d-bar')?.closest('.sk-object-scene3d')?.slidekitScene; return s && !s.playing; });
     await show.locator('.sk-3d-bar input[type=range]').fill('1');
+    await page.waitForFunction(() => { const s = document.querySelector('.sk-3d-bar')?.closest('.sk-object-scene3d')?.slidekitScene; return s && +s.time.toFixed(2) === 1; }, null, { timeout: 3000 }).catch(() => { });
     assert.equal(await show.evaluate(n => +n.slidekitScene.time.toFixed(2)), 1);
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 

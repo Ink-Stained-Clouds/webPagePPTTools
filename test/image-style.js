@@ -6,8 +6,9 @@ const { launch, setColor } = require('./browser');
 const { readHTML } = require('../editor/portable');
 const { validateConfig } = require('../cli/slidekit');
 
-// A 2×1 PNG, so contain/cover/fill produce visibly different layouts in a square box.
-const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP4z8DwHwQYYAwAesgH+YhoKTsAAAAASUVORK5CYII=';
+// A 40×20 PNG (2:1), so contain/cover/fill produce visibly different layouts in a tall box.
+// WebKit does not paint a 2×1 PNG at all, so the picture is larger than it strictly needs to be.
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAKElEQVR4nO3NMQ0AAAgDMKRNGs7BAy9N+rcmOUvPWYnFYrFYLBb/iRd6vREs2r2fdQAAAABJRU5ErkJggg==';
 
 (async () => {
   const browser = await launch({ channel: 'chrome' });
@@ -42,6 +43,8 @@ const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KA
     // Measure real pixels: share of rows down the box's centre column that show the picture.
     // The canvas behind it is opaque too, so test against the picture's own colour, sampled first.
     const paintedRows = async i => {
+      // WebKit may screenshot before the picture is painted: wait for decode and two frames.
+      await img(i).evaluate(n => (n.decode ? n.decode() : Promise.resolve()).catch(() => { }).then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))));
       const png = await img(i).screenshot();
       return page.evaluate(async bytes => {
         const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
@@ -50,9 +53,11 @@ const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KA
         const { data } = c.getImageData(0, 0, bitmap.width, bitmap.height);
         const at = y => { const o = (y * bitmap.width + Math.floor(bitmap.width / 2)) * 4; return [data[o], data[o + 1], data[o + 2]]; };
         const ink = at(Math.floor(bitmap.height / 2)); // the picture always covers the centre
+        // Skip the selection outline drawn along the top and bottom edges.
+        const edge = Math.ceil(bitmap.height * .04);
         let painted = 0;
-        for (let y = 0; y < bitmap.height; y++) if (at(y).every((v, k) => Math.abs(v - ink[k]) < 24)) painted++;
-        return painted / bitmap.height;
+        for (let y = edge; y < bitmap.height - edge; y++) if (at(y).every((v, k) => Math.abs(v - ink[k]) < 24)) painted++;
+        return painted / (bitmap.height - 2 * edge);
       }, [...png]);
     };
     assert.ok(await paintedRows(0) < 0.8, 'contain leaves empty bands in a tall box');

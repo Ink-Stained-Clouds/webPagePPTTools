@@ -37,7 +37,8 @@ const { readHTML } = require('../editor/portable');
     const [x, y] = await position.jsonValue();
     assert.ok(x > 10 && x < 110 && y < -30);
     await page.keyboard.press('ArrowLeft');
-    assert.equal(await rect.evaluate(n => n.style.transform), 'translate(10px, 0px)');
+    // Compare the position, not the spelling: Firefox writes translate(10px) for translate(10px, 0px).
+    assert.deepEqual(await rect.evaluate(n => { const m = new DOMMatrix(n.style.transform); return [m.m41, m.m42]; }), [10, 0]);
 
     await page.goto(pathToFileURL(path.resolve(__dirname, '../editor/editor.html')).href);
     await page.locator('#importFile').setInputFiles({ name: 'path.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });

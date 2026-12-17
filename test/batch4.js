@@ -161,6 +161,7 @@ function pptx() {
     ] }] })) });
     const obj = i => page.locator(`.is-active .sk-canvas [data-object="${i}"]`);
     await obj(0).waitFor();
+    await obj(1).locator('pattern').nth(1).waitFor({ state: 'attached' }); // charts finish drawing a frame later in WebKit
     assert.equal(await obj(1).locator('pattern').count(), 2, 'series 6–7 are hatched');
     assert.ok(await obj(1).locator('text', { hasText: '月份' }).count() === 1 && await obj(1).locator('text', { hasText: '数量' }).count() === 1);
     assert.equal(await obj(2).locator('svg polygon').count(), 5, 'radar grid + one series outline');

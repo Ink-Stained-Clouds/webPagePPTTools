@@ -196,7 +196,13 @@
       const start = ${Number.isSafeInteger(start) ? start : 0};
       if (start > 0) deck.goTo(start);
       document.getElementById('sk-presenter').addEventListener('click', SlideKitPortable.presenter(deck, config));
-      document.getElementById('sk-edit-project')?.addEventListener('click', async () => {
+      const editButton = document.getElementById('sk-edit-project');
+      // Opened by the SlideKit launcher (file.html#sk-edit): go straight into the editor.
+      if (editButton && location.hash === '#sk-edit') {
+        history.replaceState(null, '', location.pathname + location.search);
+        setTimeout(() => editButton.click());
+      }
+      editButton?.addEventListener('click', async () => {
         SlideKitPortable.closePresenter();
         let project = config;
         // Editing needs the notes back; without the password the editor opens with notes removed.

@@ -79,8 +79,21 @@
     if (!s) return '';
     return String(s).replace(/<[^>]*>/g, '').slice(0, 14);
   }
+  /* Saving: in the Android app (window.SlideKitNative) files go through the system "save as"
+     dialog; elsewhere a normal browser download. */
+  function saveBlob(name, blob) {
+    if (window.SlideKitNative?.saveFile) {
+      const reader = new FileReader();
+      reader.onload = () => window.SlideKitNative.saveFile(name, blob.type || 'application/octet-stream', String(reader.result).split(',')[1] || '');
+      reader.readAsDataURL(blob);
+      return true;
+    }
+    return false;
+  }
+  window.SlideKitSaveBlob = saveBlob;
   function download(name, text, mime) {
     const blob = new Blob([text], { type: mime || 'text/plain' });
+    if (saveBlob(name, blob)) return;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = name;
@@ -1561,13 +1574,15 @@
       try {
         const { blob, pages } = await SlideKitPDF.download({ config: state.config, layout: layout.value,
           range: range.value === 'custom' ? custom.value : range.value, current: state.selected, onStatus: text => { status.textContent = text; } });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = (state.config.brand || 'deck') + '.pdf';
-        dialog.append(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        if (!saveBlob((state.config.brand || 'deck') + '.pdf', blob)) {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = (state.config.brand || 'deck') + '.pdf';
+          dialog.append(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        }
         status.textContent = `已生成 ${pages} 页 PDF。`;
         setTimeout(() => dialog.close(), 600);
       } catch (err) { status.textContent = '生成失败：' + err.message; }

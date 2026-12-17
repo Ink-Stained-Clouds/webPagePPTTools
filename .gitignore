@@ -7,3 +7,8 @@ test/shots/
 test/shot-*.png
 *.log
 test/*.png
+
+installer/dist/
+android/build/
+android/dist/
+android/keystore/

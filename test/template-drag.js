@@ -31,18 +31,30 @@ const { validateConfig } = require('../cli/slidekit');
     await page.keyboard.press('Shift+ArrowDown');
     // A card moves on its own.
     const card = page.locator('.is-active [data-part="item-1"]');
-    const c0 = await card.boundingBox();
+    // Cards slide in with a 0.75 s transform transition: measure only once they stop moving.
+    const settled = async locator => {
+      await locator.evaluate(n => Promise.all(n.getAnimations().map(a => a.finished.catch(() => { }))));
+      let last = await locator.boundingBox();
+      for (let i = 0; i < 40; i++) {
+        await page.waitForTimeout(50);
+        const next = await locator.boundingBox();
+        if (Math.abs(next.y - last.y) < .5 && Math.abs(next.x - last.x) < .5) return next;
+        last = next;
+      }
+      return last;
+    };
+    const c0 = await settled(card);
     await page.mouse.move(c0.x + 10, c0.y + 10);
     await page.mouse.down();
     await page.mouse.move(c0.x + 10, c0.y + 10 - slide.height * .1, { steps: 5 });
     await page.mouse.up();
     // Undo restores the card; redo brings it back.
     await page.locator('#btnUndo').click();
-    assert.ok(Math.abs((await card.boundingBox()).y - c0.y) < 2);
+    assert.ok(Math.abs((await settled(card)).y - c0.y) < 2);
     await page.locator('#btnRedo').click();
     // Reset one part from the panel.
     await page.getByRole('button', { name: '复位选中内容' }).click();
-    assert.ok(Math.abs((await card.boundingBox()).y - c0.y) < 2);
+    assert.ok(Math.abs((await settled(card)).y - c0.y) < 2);
 
     const pending = page.waitForEvent('download');
     await page.locator('#btnExportHTML').click();
