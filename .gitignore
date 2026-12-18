@@ -12,3 +12,5 @@ installer/dist/
 android/build/
 android/dist/
 android/keystore/
+*.jks
+*.keystore
