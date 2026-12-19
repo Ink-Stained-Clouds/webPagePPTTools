@@ -1,6 +1,6 @@
 /* Freeform object editing. The runtime renders the same object data without these controls. */
 window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel, saveText, saveLayerName, masterOf, guides }) {
-  const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', shape: '形状', line: '线条', table: '表格', chart: '图表', diagram: '图示', media: '音视频', scene3d: '3D 场景' };
+  const types = { text: '文本框', image: '图片', rect: '矩形', ellipse: '椭圆', shape: '形状', line: '线条', table: '表格', chart: '图表', diagram: '图示', media: '音视频', scene3d: '3D 场景', ink: '批注' };
   const lineNames = { straight: '直线', arrow: '箭头线', elbow: '肘形连接线' };
   const chartNames = { bar: '柱状图', stackedBar: '堆积柱状图', line: '折线图', area: '面积图', scatter: '散点图', bubble: '气泡图', radar: '雷达图', pie: '饼图', doughnut: '环形图' };
   const diagramNames = { process: '流程图', hierarchy: '层级图', cycle: '循环图', pyramid: '金字塔', funnel: '漏斗', timeline: '时间线', matrix: '矩阵', radial: '辐射图', venn: '韦恩图' };

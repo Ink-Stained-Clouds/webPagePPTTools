@@ -1367,6 +1367,11 @@ body.sk-embedded { overflow: hidden; position: relative }
 
 /* Freeform 16:9 canvas. Objects use percentages of the frame, not the viewport. */
 .sk-slide.sk-canvas-slide { container-type: size; align-items: center; padding: 48px 32px; }
+/* Narrow screens give slides height:auto, which a size container collapses to 0 (and the canvas
+   with it). Keep canvas pages one screen tall there, like on desktop. */
+@media (max-width:720px) {
+  .sk-slide.sk-canvas-slide { height: 100vh; height: 100dvh; padding: 56px 12px 40px; }
+}
 .sk-canvas {
   position: relative;
   container-type: size;
@@ -1490,3 +1495,42 @@ body.sk-embedded { overflow: hidden; position: relative }
 .sk-embedded .sk-run-link { pointer-events: none; }
 .sk-object-table-el { border-collapse: collapse; }
 .sk-object-table-el tr { height: auto; }
+
+/* ============================================================
+   放映批注（slidekit-ink.js）与批注对象
+   ============================================================ */
+.sk-object-ink { overflow: visible; pointer-events: none; }
+.sk-ink-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.sk-ink-layer { position: absolute; z-index: 20; pointer-events: none; touch-action: none; }
+.sk-ink-layer.is-active { pointer-events: auto; }
+.sk-ink-live { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+[data-ink-tool="pen"] .sk-ink-layer.is-active, [data-ink-tool="highlighter"] .sk-ink-layer.is-active { cursor: crosshair; }
+[data-ink-tool="eraser"] .sk-ink-layer.is-active { cursor: cell; }
+[data-ink-tool="laser"] .sk-ink-layer.is-active { cursor: none; }
+.sk-laser {
+  position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #fff 0 18%, #ff2d2d 30%, rgba(255, 45, 45, .35) 62%, transparent 72%);
+  box-shadow: 0 0 14px 6px rgba(255, 45, 45, .55);
+}
+.sk-laser[hidden] { display: none; }
+.sk-ink-bar {
+  position: fixed; left: 50%; bottom: 16px; z-index: 112; translate: -50% 0;
+  display: flex; align-items: center; gap: 4px; padding: 5px 8px; border-radius: 12px;
+  background: rgba(8, 16, 28, .82); border: 1px solid var(--sk-line); backdrop-filter: blur(8px);
+  opacity: .35; transition: opacity .25s ease;
+}
+.sk-ink-bar:hover, .sk-ink-bar:focus-within, .sk-inking .sk-ink-bar { opacity: 1; }
+.sk-ink-btn {
+  min-width: 34px; height: 34px; padding: 0 8px; border-radius: 8px; border: 1px solid transparent;
+  background: transparent; color: var(--sk-fg); font: 600 16px/1 system-ui, sans-serif; cursor: pointer;
+}
+.sk-ink-btn:hover { border-color: var(--sk-line); }
+.sk-ink-btn[aria-pressed="true"] { background: var(--sk-cyan); color: #04121c; }
+.sk-ink-btn:focus-visible, .sk-ink-color:focus-visible { outline: 2px solid var(--sk-cyan); outline-offset: 2px; }
+.sk-ink-colors { display: flex; gap: 4px; padding: 0 6px; border-left: 1px solid var(--sk-line); border-right: 1px solid var(--sk-line); }
+.sk-ink-color { width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .35); cursor: pointer; padding: 0; }
+.sk-ink-color[aria-pressed="true"] { border-color: var(--sk-cyan); box-shadow: 0 0 0 2px var(--sk-cyan); }
+html[data-slidekit-theme="light"] .sk-ink-bar { background: rgba(255, 255, 255, .92); }
+.sk-embedded .sk-ink-bar { display: none; }
+@media (max-width: 700px) { .sk-ink-bar { bottom: 63px; } .sk-ink-colors { display: none; } .sk-inking .sk-ink-colors { display: flex; } }
+@media print { .sk-ink-bar, .sk-laser { display: none; } }

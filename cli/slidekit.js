@@ -61,7 +61,7 @@ function projectAssets() {
     css: asset('css/slidekit.css'), core: asset('js/slidekit.js'),
     editorCss: asset('editor/editor.css'), editorBody,
     canvas: asset('editor/media-store.js') + '\n' + asset('editor/pptx.js') + '\n' + asset('editor/pdf.js') + '\n' + asset('editor/scene-editor.js') + '\n' + asset('editor/grid-editor.js') + '\n' + asset('editor/object-panel.js') + '\n' + asset('editor/canvas.js'), editor: asset('editor/find-replace.js') + '\n' + asset('editor/slide-sorter.js') + '\n' + asset('editor/editor.js'),
-    ink: asset('js/vendor/fluid-ink.js'), fluid: asset('js/slidekit-background.js'),
+    ink: asset('js/vendor/fluid-ink.js'), fluid: asset('js/slidekit-background.js'), annotate: asset('js/slidekit-ink.js'),
     three: asset('js/vendor/three-0.160.1.min.js') + '\n/*\n' + asset('js/vendor/THREE-LICENSE') + '\n*/\n' + asset('js/vendor/three-gltf-loader-0.160.1.js'),
     scene: asset('js/slidekit-3d.js'),
     cryptoLite: asset('editor/crypto-lite.js'),
@@ -137,7 +137,7 @@ function validateConfig(config) {
     if (!Array.isArray(objects)) { err(at, '应为对象数组（可为空）'); return; }
     objects.forEach((obj, index) => {
       const loc = `${at}[${index}]`;
-      const TYPES = ['text', 'image', 'rect', 'ellipse', 'shape', 'scene3d', 'line', 'table', 'chart', 'diagram', 'media'];
+      const TYPES = ['text', 'image', 'rect', 'ellipse', 'shape', 'scene3d', 'line', 'table', 'chart', 'diagram', 'media', 'ink'];
       if (!obj || !TYPES.includes(obj.type)) { err(loc, `对象类型应为 ${TYPES.join('、')}`); return; }
       if (obj.id != null && (typeof obj.id !== 'string' || !obj.id.trim())) err(`${loc}.id`, '对象 ID 应为非空字符串');
       if (obj.link != null && !(typeof obj.link === 'string' && (/^(next|prev|first|last)$/.test(obj.link) || /^scene(@[\w-]{1,40})?:(play|pause|toggle|reset|next|prev|chapter:\d{1,3})$/.test(obj.link) || /^slide:\d{1,4}$/.test(obj.link) || /^(https?:\/\/|mailto:)\S+$/i.test(obj.link)))) {
@@ -147,6 +147,9 @@ function validateConfig(config) {
       if (obj.sceneMode != null && !['hide', 'dim'].includes(obj.sceneMode)) err(`${loc}.sceneMode`, '应为 hide 或 dim');
       for (const key of ['sceneText', 'sceneTarget', 'toggleLabels']) if (obj[key] != null && typeof obj[key] !== 'string') err(`${loc}.${key}`, '应为字符串');
       if (obj.type === 'scene3d' && obj.chapters != null && (!Array.isArray(obj.chapters) || obj.chapters.some(ch => !ch || !Number.isFinite(ch.t)))) err(`${loc}.chapters`, '应为 [{t(秒), name}]');
+      if (obj.type === 'ink' && (!Array.isArray(obj.strokes) || obj.strokes.some(s => !s || !Array.isArray(s.points) || s.points.some(p => !Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1]))))) {
+        err(`${loc}.strokes`, '应为 [{points:[[x%,y%],…], color, width}]');
+      }
       if (obj.type === 'line') {
         if (obj.direction != null && !['h', 'v', 'down', 'up'].includes(obj.direction)) err(`${loc}.direction`, '应为 h、v、down 或 up');
         if (obj.lineShape != null && obj.lineShape !== 'elbow') err(`${loc}.lineShape`, '应为 elbow 或省略');

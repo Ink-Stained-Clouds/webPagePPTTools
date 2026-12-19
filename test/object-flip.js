@@ -57,7 +57,9 @@ const { validateConfig } = require('../cli/slidekit');
     await page.mouse.up();
     assert.equal((await style(0))[0], '1 -1');
     assert.ok(await node(0).evaluate(n => parseFloat(n.style.width)) > widthBefore, 'dragging the handle outward still grows a flipped object');
-    await page.locator('summary').getByText('页面对象', { exact: true }).click().catch(() => {});
+    // Template pages fold the object list into 「页面对象」; canvas pages show it directly.
+    const folded = page.locator('summary').getByText('页面对象', { exact: true });
+    if (await folded.count()) await folded.click();
     await page.getByLabel('对象', { exact: true }).selectOption('2');
     assert.equal(await flipH.isDisabled(), true, 'locked objects cannot flip');
     const pending = page.waitForEvent('download');

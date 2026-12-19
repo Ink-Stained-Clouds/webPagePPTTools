@@ -13,21 +13,10 @@ permissions:
   contents: read
 
 jobs:
+  # A release must pass on all four browsers.
   test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm ci
-      - name: Editor bundle is up to date
-        run: node cli/pack-editor.js --check
-      - name: Tests (Google Chrome is preinstalled on ubuntu-latest)
-        run: |
-          export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable)"
-          node cli/run-tests.js chrome
-      - name: Linux opener self-test
-        run: sh installer/linux/test.sh
+    uses: ./.github/workflows/test.yml
+    with: { all-browsers: true }
 
   android:
     needs: test

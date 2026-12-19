@@ -76,12 +76,158 @@
     return { config: copy, missing: [...missing] };
   }
 
+  /* Drawing pad in the presenter view: a still copy of the current page with a pen surface over
+     it. Strokes go to the show window over a BroadcastChannel, so the audience sees them live. */
+  function inkPad(view, deck, channelName) {
+    const doc = view.document;
+    const bus = new view.BroadcastChannel(channelName);
+    const strokes = new Map();
+    let shown = -1, tool = 'pen', color = '#ff4d4f', drawing = null;
+    const wrap = doc.createElement('section');
+    wrap.className = 'ink-pad';
+    const style = doc.createElement('style');
+    style.textContent = `.ink-pad{margin:16px 0;padding:12px}.ink-stage{position:relative;width:100%;aspect-ratio:var(--ar,16/9);border-radius:8px;overflow:hidden;background:#060b14}
+      .ink-stage>.shot{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.ink-stage svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+      .ink-tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}.ink-tools button[aria-pressed=true]{background:#8bddff;color:#04121c}
+      .ink-tools .sw{width:26px;height:26px;padding:0;border-radius:50%}`;
+    doc.head.append(style);
+    const stage = doc.createElement('div');
+    stage.className = 'ink-stage';
+    const shot = doc.createElement('div');
+    shot.className = 'shot';
+    const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    stage.append(shot, svg);
+    const tools = doc.createElement('div');
+    tools.className = 'ink-tools';
+    const pressed = {};
+    const btn = (label, key, run) => {
+      const b = doc.createElement('button');
+      b.type = 'button'; b.textContent = label;
+      if (key) { pressed[key] = b; b.setAttribute('aria-pressed', String(tool === key)); }
+      b.addEventListener('click', run);
+      tools.append(b);
+      return b;
+    };
+    const setTool = t => { tool = t; for (const [k, b] of Object.entries(pressed)) b.setAttribute('aria-pressed', String(k === t)); };
+    btn('画笔', 'pen', () => setTool('pen'));
+    btn('荧光笔', 'highlighter', () => setTool('highlighter'));
+    btn('橡皮', 'eraser', () => setTool('eraser'));
+    btn('激光笔', 'laser', () => setTool('laser'));
+    for (const c of ['#ff4d4f', '#ffd43b', '#4dabf7', '#51cf66', '#ffffff']) {
+      const b = btn('', null, () => { color = c; if (tool === 'eraser' || tool === 'laser') setTool('pen'); });
+      b.className = 'sw'; b.style.background = c; b.setAttribute('aria-label', '颜色 ' + c);
+    }
+    btn('清除本页', null, () => { strokes.set(shown, []); paint(); bus.postMessage({ type: 'set', index: shown, strokes: [] }); });
+    const head = doc.createElement('h2');
+    head.textContent = '在此批注（观众同步看到）';
+    wrap.append(head, stage, tools);
+
+    const size = () => [stage.clientWidth || 1, stage.clientHeight || 1];
+    const smooth = pts => pts.length === 1 ? `M${pts[0][0]},${pts[0][1]} l0.01,0`
+      : pts.slice(1).reduce((d, p, i) => d + (i < pts.length - 2 ? ` Q${p[0]},${p[1]} ${(p[0] + pts[i + 2][0]) / 2},${(p[1] + pts[i + 2][1]) / 2}` : ` L${p[0]},${p[1]}`), `M${pts[0][0]},${pts[0][1]}`);
+    function pathFor(s) {
+      const [w, h] = size();
+      const p = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('d', smooth(s.points.map(([x, y]) => [x * w / 100, y * h / 100])));
+      Object.entries({ fill: 'none', stroke: s.color, 'stroke-width': s.width * w / 1000, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: s.highlighter ? .4 : 1 })
+        .forEach(([k, v]) => p.setAttribute(k, v));
+      return p;
+    }
+    function paint() {
+      const [w, h] = size();
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      svg.replaceChildren(...(strokes.get(shown) || []).map(pathFor));
+    }
+    const at = e => { const r = stage.getBoundingClientRect(); return [+((e.clientX - r.left) / r.width * 100).toFixed(2), +((e.clientY - r.top) / r.height * 100).toFixed(2)]; };
+    const near = (p, s) => s.points.some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 2.5);
+    svg.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      try { svg.setPointerCapture(e.pointerId); } catch (_) { }
+      const p = at(e);
+      if (tool === 'laser') { drawing = { laser: true }; bus.postMessage({ type: 'laser', index: shown, at: p }); return; }
+      if (tool === 'eraser') { drawing = { eraser: true }; erase(p); return; }
+      const s = { points: [p], color, width: tool === 'highlighter' ? 18 : 4 };
+      if (tool === 'highlighter') s.highlighter = true;
+      if (!strokes.has(shown)) strokes.set(shown, []);
+      strokes.get(shown).push(s);
+      drawing = { s, path: pathFor(s) };
+      svg.append(drawing.path);
+    });
+    function erase(p) {
+      const list = strokes.get(shown) || [];
+      const keep = list.filter(s => !near(p, s));
+      if (keep.length === list.length) return;
+      strokes.set(shown, keep); paint();
+      bus.postMessage({ type: 'set', index: shown, strokes: keep });
+    }
+    svg.addEventListener('pointermove', e => {
+      if (!drawing) return;
+      const p = at(e);
+      if (drawing.laser) { bus.postMessage({ type: 'laser', index: shown, at: p }); return; }
+      if (drawing.eraser) { erase(p); return; }
+      const pts = drawing.s.points, last = pts[pts.length - 1];
+      if (Math.hypot(p[0] - last[0], p[1] - last[1]) < .15) return;
+      pts.push(p);
+      const [w, h] = size();
+      drawing.path.setAttribute('d', smooth(pts.map(([x, y]) => [x * w / 100, y * h / 100])));
+    });
+    const up = () => {
+      if (!drawing) return;
+      if (drawing.laser) bus.postMessage({ type: 'laser', index: shown, at: null });
+      else if (drawing.s) bus.postMessage({ type: 'set', index: shown, strokes: strokes.get(shown) });
+      drawing = null;
+    };
+    svg.addEventListener('pointerup', up);
+    svg.addEventListener('pointercancel', up);
+    bus.onmessage = ({ data }) => {
+      if (data?.type === 'set' && Number.isInteger(data.index)) { strokes.set(data.index, data.strokes || []); if (data.index === shown) paint(); }
+      else if (data?.type === 'all') { for (const [i, list] of data.strokes || []) strokes.set(i, list); paint(); }
+    };
+    bus.postMessage({ type: 'hello' });
+    view.addEventListener('resize', paint);
+
+    // A still copy of the page as the show window draws it (cloned; live media become stills).
+    function show(index) {
+      if (index === shown) return;
+      shown = index;
+      const source = deck.slides[index]?.element;
+      shot.replaceChildren();
+      if (source) {
+        const canvas = source.querySelector('.sk-canvas:not(.sk-template-objects)') || source;
+        const r = canvas.getBoundingClientRect();
+        stage.style.setProperty('--ar', `${r.width || 16}/${r.height || 9}`);
+        const clone = canvas.cloneNode(true);
+        clone.querySelectorAll('video,audio,canvas,iframe,script').forEach(n => n.replaceWith(doc.createElement('span')));
+        clone.querySelectorAll('.sk-ink-layer').forEach(n => n.remove());
+        // Same CSS as the show, scaled to the pad's width.
+        if (!doc.getElementById('sk-pad-css')) {
+          const css = doc.createElement('style');
+          css.id = 'sk-pad-css';
+          css.textContent = [...root.document.querySelectorAll('style')].map(s => s.textContent).join('\n');
+          doc.head.append(css);
+          doc.documentElement.setAttribute('data-slidekit-theme', root.document.documentElement.getAttribute('data-slidekit-theme') || 'dark');
+        }
+        Object.assign(clone.style, { position: 'absolute', left: '0', top: '0', width: r.width + 'px', height: r.height + 'px', transformOrigin: '0 0', margin: '0' });
+        clone.classList.add('is-active');
+        clone.querySelectorAll('.sk-reveal,.sk-entrance,.sk-entrance-pending').forEach(n => { n.style.opacity = '1'; n.style.transform = 'none'; });
+        const holder = doc.createElement('div');
+        holder.setAttribute('data-slidekit', '');
+        holder.style.cssText = 'position:absolute;inset:0;overflow:hidden';
+        holder.append(clone);
+        shot.append(holder);
+        requestAnimationFrame(() => { clone.style.transform = `scale(${stage.clientWidth / (r.width || 1)})`; });
+      }
+      paint();
+    }
+    return { element: wrap, show };
+  }
+
   let popup;
   function closePresenter() {
     if (popup && !popup.closed) popup.close();
     popup = null;
   }
-  function presenter(deck, config) {
+  function presenter(deck, config, { channel } = {}) {
     root.addEventListener('pagehide', closePresenter);
     return function openPresenter() {
       if (popup && !popup.closed) { popup.focus(); return; }
@@ -145,7 +291,8 @@
       let started = Date.now();
       action('上一步', deck.retreat); action('下一步', deck.advance);
       action('重置计时', () => { started = Date.now(); });
-      main.append(header, pages, notesBox, actions);
+      const pad = channel ? inkPad(view, deck, channel) : null;
+      main.append(header, ...(pad ? [pad.element] : []), pages, notesBox, actions);
       doc.body.replaceChildren(main);
       function label(slide, index) {
         const heading = slide.title || slide.cn || slide.en || (slide.grad && [slide.grad.before, slide.grad.text, slide.grad.after].join('')) || slide.kicker || '未命名';
@@ -155,6 +302,7 @@
         const { index, count, group, groups } = deck.presentationState();
         const slide = config.slides[index];
         if (!slide) return;
+        pad?.show(index);
         current.textContent = label(slide, index);
         next.textContent = index + 1 < count ? label(config.slides[index + 1], index + 1) : '已到末页';
         steps.textContent = `${index + 1} / ${count} 页 · 动画 ${group} / ${groups} 组`;
@@ -195,7 +343,11 @@
       const deck = SlideKit.render(config);
       const start = ${Number.isSafeInteger(start) ? start : 0};
       if (start > 0) deck.goTo(start);
-      document.getElementById('sk-presenter').addEventListener('click', SlideKitPortable.presenter(deck, config));
+      // Pen annotations; the presenter view draws on the same pages through a shared channel.
+      const channel = 'slidekit-ink-' + Math.random().toString(36).slice(2);
+      const ink = window.SlideKitInk ? SlideKitInk(deck, { host: document.body, channel }) : null;
+      window.SlideKitInkApi = ink;
+      document.getElementById('sk-presenter').addEventListener('click', SlideKitPortable.presenter(deck, config, { channel }));
       const editButton = document.getElementById('sk-edit-project');
       // Opened by the SlideKit launcher (file.html#sk-edit): go straight into the editor.
       if (editButton && location.hash === '#sk-edit') {
@@ -210,6 +362,10 @@
           const pass = prompt('此文件的演讲者备注已加密。输入密码以编辑备注（取消则不带备注编辑）：');
           if (pass) { try { project = await SlideKitPortable.unlockNotes(config, pass); } catch (err) { alert(err.message + '，将不带备注打开编辑器。'); } }
         }
+        // Ink drawn during the show can come along into the editor as page objects.
+        if (ink?.hasInk() && confirm('保留放映时画的批注？\\n确定：作为对象加到对应页面，可在编辑器里修改或删除\\n取消：丢弃批注')) {
+          project = SlideKitPortable.withInk(project, ink.inkObjects());
+        }
         const html = SlideKitPortable.build(project, SlideKitAssets, { edit: true });
         document.open(); document.write(html); document.close();
       });
@@ -217,7 +373,8 @@
     const editButton = '<div class="sk-project-actions"><button type="button" id="sk-presenter">演讲者视图</button>' + (viewOnly ? '' : '<button type="button" id="sk-edit-project">编辑工程</button>') + '</div>';
     const editStyle = '.sk-project-actions{position:fixed;right:16px;bottom:16px;z-index:115;display:flex;gap:6px}.sk-project-actions button{padding:8px 12px;border:1px solid var(--sk-line);border-radius:8px;background:var(--sk-bg);color:var(--sk-fg);cursor:pointer}@media(max-width:700px){.sk-project-actions{bottom:63px}}@media print{.sk-project-actions{display:none}}';
     return makeDocument(style(assets.css + '\n' + editStyle), editButton + data + resources + bootstrap() + initAssets +
-      (config.background === 'fluid' && assets.ink && assets.fluid ? code(assets.ink) + code(assets.fluid) : '') + sceneRuntime + code(assets.core) + code(init));
+      (config.background === 'fluid' && assets.ink && assets.fluid ? code(assets.ink) + code(assets.fluid) : '') + sceneRuntime + code(assets.core) +
+      (assets.annotate ? code(assets.annotate) : '') + code(init));
   }
 
   function readHTML(source) {
@@ -225,7 +382,15 @@
     if (!match) throw new Error('不是包含工程数据的 SlideKit HTML 文件');
     return JSON.parse(match[1]);
   }
-  const api = { build, getProject, readHTML, presenter, closePresenter, mediaSlots, localRefs, bundle, lockNotes, unlockNotes };
+  /* Add kept show annotations ({ pageIndex: inkObject }) to a copy of the project. */
+  function withInk(config, objectsByPage) {
+    const slides = config.slides.map((slide, i) => {
+      const obj = objectsByPage[i];
+      return obj ? { ...slide, objects: [...(slide.objects || []), obj] } : slide;
+    });
+    return { ...config, slides };
+  }
+  const api = { build, getProject, readHTML, presenter, closePresenter, mediaSlots, localRefs, bundle, lockNotes, unlockNotes, withInk };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SlideKitPortable = api;
 })(typeof window !== 'undefined' ? window : null);

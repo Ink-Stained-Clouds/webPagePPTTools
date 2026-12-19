@@ -2165,6 +2165,32 @@
     w.document.write(html);
     w.document.close();
     try { w.document.documentElement.requestFullscreen().catch(() => { }); } catch (_) { }
+    // When the show window closes, offer to keep what was drawn on it.
+    const deckConfig = state.config;
+    const watch = setInterval(() => {
+      let ink;
+      try { ink = w.SlideKitInkApi; } catch (_) { }
+      if (ink) inkSeen = ink.inkObjects();
+      if (!w.closed) return;
+      clearInterval(watch);
+      const pages = inkSeen;
+      inkSeen = null;
+      if (!pages || !Object.keys(pages).length || state.config !== deckConfig) return;
+      if (!confirm('保留放映时画的批注？\n确定：作为对象加到对应页面（可撤销）\n取消：丢弃')) return;
+      keepShowInk(pages);
+    }, 500);
+    let inkSeen = null;
+  }
+  /* Kept show ink becomes an 'ink' object on each page (one undo step). */
+  function keepShowInk(pages) {
+    for (const [index, obj] of Object.entries(pages)) {
+      const slide = state.config.slides[Number(index)];
+      if (!slide) continue;
+      slide.objects = [...(slide.objects || []), obj];
+    }
+    refreshAll();
+    selectSlide(state.selected);
+    buildPanel();
   }
 
   /* ---------------- 启动：加载示例或上次内容 ---------------- */

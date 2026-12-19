@@ -63,7 +63,9 @@ const { readHTML } = require('../editor/portable');
     assert.equal(await page.locator('#ribbonAlignStatus').textContent(), '');
     // Locked objects are never moved, and locked selections disable alignment.
     await node(3).click({ force: true }).catch(() => {});
-    await page.locator('summary').getByText('页面对象', { exact: true }).click().catch(() => {});
+    // Template pages fold the object list into 「页面对象」; canvas pages show it directly.
+    const folded = page.locator('summary').getByText('页面对象', { exact: true });
+    if (await folded.count()) await folded.click();
     await page.getByLabel('对象', { exact: true }).selectOption('3');
     assert.equal(await align.isDisabled(), true);
     const pending = page.waitForEvent('download');

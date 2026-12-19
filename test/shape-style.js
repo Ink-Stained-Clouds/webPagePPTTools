@@ -86,7 +86,9 @@ const { validateConfig } = require('../cli/slidekit');
     await page.locator('#btnRedo').click();
     await node(1).click();
     assert.equal(await radius.isDisabled(), true, 'an ellipse alone has no corner radius');
-    await page.locator('summary').getByText('页面对象', { exact: true }).click().catch(() => {});
+    // Template pages fold the object list into 「页面对象」; canvas pages show it directly.
+    const folded = page.locator('summary').getByText('页面对象', { exact: true });
+    if (await folded.count()) await folded.click();
     await page.getByLabel('对象', { exact: true }).selectOption('3');
     assert.equal(await fill.isDisabled(), true, 'locked shapes keep their style');
     const pending = page.waitForEvent('download');

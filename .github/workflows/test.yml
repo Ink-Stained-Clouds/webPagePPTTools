@@ -1,0 +1,53 @@
+# Browser tests on GitHub's machines, so they don't load the author's computer.
+#   every push / pull request: Chrome
+#   manual run, or called by the release workflow: Chrome, Edge, Firefox and WebKit in parallel
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      all-browsers:
+        description: Run Edge, Firefox and WebKit too
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      all-browsers:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browsers:
+    name: ${{ matrix.browser }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Chrome always; the others only when asked for (manual run or a release).
+        include: ${{ fromJSON(inputs.all-browsers && '[{"browser":"chrome","os":"ubuntu-latest"},{"browser":"msedge","os":"windows-latest"},{"browser":"firefox","os":"ubuntu-latest"},{"browser":"webkit","os":"ubuntu-latest"}]' || '[{"browser":"chrome","os":"ubuntu-latest"}]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Editor bundle is up to date
+        run: node cli/pack-editor.js --check
+      - name: Install Playwright's ${{ matrix.browser }}
+        if: matrix.browser == 'firefox' || matrix.browser == 'webkit'
+        run: npx playwright-core install --with-deps ${{ matrix.browser }}
+      - name: Tests on ${{ matrix.browser }}
+        run: node cli/run-tests.js ${{ matrix.browser }}
+      - name: Linux opener self-test
+        if: matrix.browser == 'chrome'
+        run: sh installer/linux/test.sh

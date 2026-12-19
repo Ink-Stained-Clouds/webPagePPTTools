@@ -52,7 +52,9 @@ const { readHTML } = require('../editor/portable');
     await same.click();
     assert.deepEqual((await geo())[1], [30, 5, 10, 10], 'reference switches with the last pick');
     // Locked objects in the selection block the action.
-    await page.locator('summary').getByText('页面对象', { exact: true }).click().catch(() => {});
+    // Template pages fold the object list into 「页面对象」; canvas pages show it directly.
+    const folded = page.locator('summary').getByText('页面对象', { exact: true });
+    if (await folded.count()) await folded.click();
     await page.getByLabel('对象', { exact: true }).selectOption('3');
     await node(0).click({ modifiers: ['Shift'] });
     assert.equal(await same.isDisabled(), true);

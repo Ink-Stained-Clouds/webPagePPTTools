@@ -147,7 +147,7 @@
     const svg = svgNode('svg', { class: cls, viewBox: `0 0 ${w * ASPECT[0]} ${h * ASPECT[1]}`, preserveAspectRatio: 'none' });
     return svg;
   }
-  const OBJECT_TYPES = ['text', 'image', 'rect', 'ellipse', 'shape', 'scene3d', 'line', 'table', 'chart', 'diagram', 'media'];
+  const OBJECT_TYPES = ['text', 'image', 'rect', 'ellipse', 'shape', 'scene3d', 'line', 'table', 'chart', 'diagram', 'media', 'ink'];
   const finite = (v, fallback, lo, hi) => clamp(Number.isFinite(v) ? v : fallback, lo, hi);
 
   /* Line endpoints in canvas percent. Connected ends attach to the edge of the target object
@@ -209,6 +209,38 @@
     // A wide transparent twin makes thin lines easy to click.
     svg.append(svgNode('path', { d, fill: 'none', class: 'sk-line-hit' }, { stroke: 'transparent', strokeWidth: Math.max(24, width * 3) }), path);
     return svg;
+  }
+
+  /* Pen annotations kept in the project: { type: 'ink', x, y, w, h, strokes: [{ points: [[x, y], …],
+     color, width, highlighter? }] }. Points are percent of the object box; width is in thousandths
+     of the slide width, so strokes keep their look at any size. */
+  const INK_COLOR = /^#[0-9a-f]{3,8}$/i;
+  function inkSvg(obj, w, h) {
+    const svg = unitSvg(w, h, 'sk-ink-svg');
+    const sx = w * ASPECT[0] / 100, sy = h * ASPECT[1] / 100;
+    for (const stroke of Array.isArray(obj.strokes) ? obj.strokes : []) {
+      const points = (Array.isArray(stroke?.points) ? stroke.points : []).filter(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+      if (!points.length) continue;
+      svg.append(svgNode('path', { d: inkPath(points.map(([x, y]) => [x * sx, y * sy])), fill: 'none' }, {
+        stroke: INK_COLOR.test(stroke.color) ? stroke.color : '#ff4d4f',
+        // The slide is 100 × ASPECT[0] units wide, so a thousandth of its width is ASPECT[0] / 10.
+        strokeWidth: finite(stroke.width, 4, .5, 60) * ASPECT[0] / 10,
+        strokeLinecap: 'round', strokeLinejoin: 'round',
+        opacity: stroke.highlighter === true ? .4 : 1, vectorEffect: 'none',
+      }));
+    }
+    return svg;
+  }
+  /* A smooth path through the points (quadratic curves between midpoints). */
+  function inkPath(pts) {
+    if (pts.length === 1) return `M${pts[0][0]},${pts[0][1]} l0.01,0`;
+    let d = `M${pts[0][0]},${pts[0][1]}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [x, y] = pts[i], [nx, ny] = pts[i + 1];
+      d += ` Q${x},${y} ${(x + nx) / 2},${(y + ny) / 2}`;
+    }
+    const last = pts[pts.length - 1];
+    return d + ` L${last[0]},${last[1]}`;
   }
 
   /* Series colors follow the theme accents in a fixed order; text stays in text inks. */
@@ -1319,6 +1351,9 @@
         } else if (obj.type === 'scene3d') {
           if (global.SlideKitScene) global.SlideKitScene(box, obj);
           else box.append(el('span', 'sk-3d-fallback', obj.label || '3D 场景'));
+        } else if (obj.type === 'ink') {
+          box.append(inkSvg(obj, w, h));
+          box.setAttribute('aria-hidden', 'true');
         } else if (obj.type === 'shape') {
           box.append(presetShape(obj));
           if (['soft', 'strong'].includes(obj.boxShadow)) box.dataset.boxShadow = obj.boxShadow;
@@ -1749,6 +1784,7 @@
       document.body.classList.toggle('sk-is-thanks', !!(last && last.config.type === 'thankyou' && current === slides.length - 1));
       dismissPreview();
       if (options.onSlideChange) options.onSlideChange(current, slides[current]);
+      deck.dispatchEvent(new CustomEvent('slidekit:slide', { detail: { index: current } }));
     }
 
     /* ---- 构建与增删改 ---- */
