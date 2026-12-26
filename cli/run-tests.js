@@ -18,7 +18,7 @@ for (const browser of browsers) {
     const run = spawnSync(process.execPath, [path.join(dir, test)], { env: { ...process.env, SK_BROWSER: browser }, encoding: 'utf8', timeout: 180000 });
     const ok = run.status === 0;
     if (!ok) failed++;
-    const tail = (run.stdout + run.stderr).trim().split('\n').slice(ok ? -1 : -6).join('\n    ');
+    const tail = (run.stdout + run.stderr).trim().split('\n').slice(ok ? -1 : -30).join('\n    ');
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${test} (${((Date.now() - started) / 1000).toFixed(1)}s)${ok ? '' : '\n    ' + (run.error?.message || tail)}`);
   }
 }
