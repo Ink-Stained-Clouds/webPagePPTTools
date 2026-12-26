@@ -184,18 +184,7 @@
       typedTimer = setTimeout(clearTyped, 3000);
     }
     function clearTyped() { typed = ''; jumpBox.hidden = true; }
-    // A scroll still settling from an earlier jump can land after this one and pull the deck back
-    // to that page; confirm the target once scrolling has settled.
-    function go(index) {
-      resetZoom();
-      deck.goTo(index);
-      let tries = 0;
-      const confirm = () => {
-        if (state().index !== index) deck.goTo(index);
-        if (++tries < 4) setTimeout(confirm, 120);
-      };
-      setTimeout(confirm, 120);
-    }
+    function go(index) { resetZoom(); deck.goTo(index); }
 
     /* ---------------- Overview (all pages) ---------------- */
     let overview = null;

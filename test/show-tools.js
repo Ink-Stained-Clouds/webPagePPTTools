@@ -8,6 +8,7 @@ const { buildStandaloneHTML } = require('../cli/slidekit');
   const browser = await launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    if (process.env.SK_THROTTLE && require('./browser').isChromium()) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.SK_THROTTLE });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     const project = { slides: Array.from({ length: 12 }, (_, i) => i === 0
