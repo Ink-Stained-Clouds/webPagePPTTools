@@ -201,6 +201,8 @@
         card.setAttribute('aria-label', `第 ${i + 1} 页`);
         const shot = el('div', 'sk-overview-shot');
         shot.setAttribute('data-slidekit', '');
+        // Full size from the start (aspect-ratio), so a quick click never meets a collapsed card.
+        shot.style.aspectRatio = `${innerWidth} / ${innerHeight}`;
         const copy = slide.element.cloneNode(true);
         copy.removeAttribute('id');
         copy.classList.add('is-active');
@@ -219,7 +221,6 @@
         for (const shot of overview.querySelectorAll('.sk-overview-shot')) {
           const s = shot.clientWidth / 1280;
           shot.firstChild.style.transform = `scale(${s})`;
-          shot.style.height = `${1280 * innerHeight / innerWidth * s}px`;
         }
         overview.querySelector('.is-current')?.focus();
         overview.querySelector('.is-current')?.scrollIntoView({ block: 'center' });
