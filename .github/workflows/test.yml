@@ -40,7 +40,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm install --no-audit --no-fund   # the repo keeps no lock file
+      # The repo keeps no package.json: install the one dependency, pinned.
+      - run: npm install --no-audit --no-fund --no-save playwright-core@1.65.1
       - name: Editor bundle is up to date
         run: node cli/pack-editor.js --check
       - name: Install Playwright's ${{ matrix.browser }}
