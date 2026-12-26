@@ -74,7 +74,11 @@ const { buildStandaloneHTML } = require('../cli/slidekit');
     assert.equal(await page.locator('.sk-overview-card').count(), 12);
     assert.equal(await page.locator('.sk-overview-card.is-current .sk-overview-num').textContent(), '11');
     await page.locator('.sk-overview-card').nth(2).click();
-    await page.waitForFunction(() => document.querySelector('.sk-page-readout b').textContent === '03');
+    await page.waitForFunction(() => document.querySelector('.sk-page-readout b').textContent === '03', null, { timeout: 5000 }).catch(async e => {
+      console.log('overview jump state:', await page.evaluate(() => ({ readout: document.querySelector('.sk-page-readout b').textContent,
+        overviewOpen: !!document.querySelector('.sk-overview'), scrollTop: document.querySelector('.sk-deck').scrollTop, inkTool: document.body.dataset.inkTool })));
+      throw e;
+    });
     assert.equal(await page.locator('.sk-overview').count(), 0);
 
     // Right-click menu: page actions and the pen tools.
