@@ -1,0 +1,117 @@
+/* WPS-style show tools: zoom and pan, magnifier, black/white screen, jump to page, overview,
+   right-click menu, timer, notes as subtitles and the idle cursor. */
+const assert = require('node:assert/strict');
+const { launch } = require('./browser');
+const { buildStandaloneHTML } = require('../cli/slidekit');
+
+(async () => {
+  const browser = await launch({ channel: 'chrome' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    const project = { slides: Array.from({ length: 12 }, (_, i) => i === 0
+      ? { type: 'canvas', notes: '第一页的备注', objects: [{ type: 'text', text: '第一页', x: 5, y: 5, w: 40, h: 12 }] }
+      : { type: 'section', title: `第${i + 1}页` }) };
+    await page.setContent(buildStandaloneHTML(project));
+    await page.locator('.sk-ink-bar').waitFor();
+    const readout = () => page.locator('.sk-page-readout b').textContent();
+    const active = () => page.locator('.sk-slide.is-active');
+    const transform = () => active().evaluate(n => n.style.transform);
+
+    // Zoom: + zooms the page; 0 resets; Ctrl+wheel zooms around the cursor; the page doesn't turn.
+    await page.keyboard.press('=');
+    assert.match(await transform(), /scale\(1\.25\)/);
+    await page.keyboard.press('0');
+    assert.equal(await transform(), '');
+    await page.mouse.move(300, 300);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -100);
+    await page.mouse.wheel(0, -100);
+    await page.keyboard.up('Control');
+    assert.match(await transform(), /scale\(1\.44\)/);
+    assert.equal(await readout(), '01', 'zooming does not turn the page');
+    // Drag pans and is not a click that turns the page.
+    const before = await transform();
+    await page.mouse.move(600, 400);
+    await page.mouse.down();
+    await page.mouse.move(500, 350, { steps: 5 });
+    await page.mouse.up();
+    assert.notEqual(await transform(), before, 'dragging pans');
+    assert.equal(await readout(), '01', 'a pan is not a click');
+    await page.keyboard.press('Escape');
+    assert.equal(await transform(), '', 'Escape resets zoom');
+
+    // Magnifier follows the pointer.
+    await page.keyboard.press('z');
+    await page.mouse.move(400, 300);
+    assert.equal(await page.locator('.sk-lens').evaluate(n => !n.hidden && n.querySelector('.sk-slide') !== null), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.sk-lens').count(), 0);
+
+    // Black and white screens; any key brings the slide back without turning it.
+    await page.keyboard.press('b');
+    assert.equal(await page.locator('.sk-curtain').getAttribute('data-kind'), 'black');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('.sk-curtain').isHidden(), true);
+    assert.equal(await readout(), '01', 'the key that lifts the curtain does not also advance');
+    await page.keyboard.press('w');
+    assert.equal(await page.locator('.sk-curtain').getAttribute('data-kind'), 'white');
+    await page.keyboard.press('w');
+    assert.equal(await page.locator('.sk-curtain').isHidden(), true, 'W again toggles back');
+
+    // Type a page number and Enter.
+    await page.keyboard.type('11');
+    assert.match(await page.locator('.sk-jump').textContent(), /11/);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.sk-page-readout b').textContent === '11');
+    await page.keyboard.type('99');
+    await page.keyboard.press('Enter');
+    assert.equal(await readout(), '11', 'an out-of-range page is ignored');
+
+    // Overview: G shows every page; arrow keys and Enter pick one.
+    await page.keyboard.press('g');
+    assert.equal(await page.locator('.sk-overview-card').count(), 12);
+    assert.equal(await page.locator('.sk-overview-card.is-current .sk-overview-num').textContent(), '11');
+    await page.locator('.sk-overview-card').nth(2).click();
+    await page.waitForFunction(() => document.querySelector('.sk-page-readout b').textContent === '03');
+    assert.equal(await page.locator('.sk-overview').count(), 0);
+
+    // Right-click menu: page actions and the pen tools.
+    await page.mouse.click(640, 400, { button: 'right' });
+    const menu = page.locator('.sk-show-menu');
+    await menu.waitFor();
+    await menu.getByRole('menuitem', { name: /第一页/ }).click();
+    await page.waitForFunction(() => document.querySelector('.sk-page-readout b').textContent === '01');
+    await page.mouse.click(640, 400, { button: 'right' });
+    await menu.getByRole('menuitemcheckbox', { name: /画笔/ }).click();
+    assert.equal(await page.locator('body').getAttribute('data-ink-tool'), 'pen');
+    await page.keyboard.press('Escape');
+    // Menu keyboard: arrows and Escape.
+    await page.mouse.click(640, 400, { button: 'right' });
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Escape');
+    assert.equal(await menu.count(), 0);
+
+    // Timer and notes as subtitles.
+    await page.keyboard.press('t');
+    await page.waitForFunction(() => /^\d\d:\d\d:\d\d {2}· {2}\d\d:\d\d$/.test(document.querySelector('.sk-show-timer').textContent));
+    await page.keyboard.press('s');
+    assert.equal(await page.locator('.sk-subtitle').textContent(), '第一页的备注');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.querySelector('.sk-page-readout b').textContent === '02');
+    assert.equal(await page.locator('.sk-subtitle').isHidden(), true, 'pages without notes show no subtitle');
+
+    // The cursor hides after two idle seconds and comes back on movement.
+    await page.mouse.move(700, 420);
+    await page.waitForFunction(() => document.body.classList.contains('sk-cursor-idle'), null, { timeout: 4000 });
+    await page.mouse.move(710, 430);
+    assert.equal(await page.locator('body').evaluate(n => n.classList.contains('sk-cursor-idle')), false);
+
+    // Arrow keys still turn pages normally.
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => document.querySelector('.sk-page-readout b').textContent === '01');
+    assert.deepEqual(errors, []);
+    console.log('Show tools: zoom, pan, magnifier, black/white screen, jump, overview, menu, timer, subtitles and idle cursor passed');
+  } finally { await browser.close(); }
+})().catch(e => { console.error(e); process.exitCode = 1; });

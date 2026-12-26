@@ -192,6 +192,8 @@ function pptx() {
     await page.getByLabel('文字字体').selectOption('__add');
     await page.getByLabel('字体名称').fill('Georgia');
     await page.getByRole('button', { name: '添加', exact: true }).click();
+    // The dialog closes and applies the font asynchronously.
+    await page.waitForFunction(() => /Georgia/.test(document.querySelector('.is-active .sk-canvas [data-object="0"]')?.style.fontFamily || ''), null, { timeout: 3000 }).catch(() => { });
     assert.match(await obj(0).evaluate(n => n.style.fontFamily), /Georgia/);
 
     // 4. Encrypted notes open over plain http (no crypto.subtle) and the PDF has a text layer.

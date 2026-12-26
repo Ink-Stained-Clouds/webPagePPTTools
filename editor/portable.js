@@ -347,6 +347,8 @@
       const channel = 'slidekit-ink-' + Math.random().toString(36).slice(2);
       const ink = window.SlideKitInk ? SlideKitInk(deck, { host: document.body, channel }) : null;
       window.SlideKitInkApi = ink;
+      // WPS-style show tools: zoom, magnifier, black/white screen, jump, overview, menu, timer, subtitles.
+      window.SlideKitShowApi = window.SlideKitShow ? SlideKitShow(deck, { host: document.body, config, ink: () => ink }) : null;
       document.getElementById('sk-presenter').addEventListener('click', SlideKitPortable.presenter(deck, config, { channel }));
       const editButton = document.getElementById('sk-edit-project');
       // Opened by the SlideKit launcher (file.html#sk-edit): go straight into the editor.
@@ -374,7 +376,7 @@
     const editStyle = '.sk-project-actions{position:fixed;right:16px;bottom:16px;z-index:115;display:flex;gap:6px}.sk-project-actions button{padding:8px 12px;border:1px solid var(--sk-line);border-radius:8px;background:var(--sk-bg);color:var(--sk-fg);cursor:pointer}@media(max-width:700px){.sk-project-actions{bottom:63px}}@media print{.sk-project-actions{display:none}}';
     return makeDocument(style(assets.css + '\n' + editStyle), editButton + data + resources + bootstrap() + initAssets +
       (config.background === 'fluid' && assets.ink && assets.fluid ? code(assets.ink) + code(assets.fluid) : '') + sceneRuntime + code(assets.core) +
-      (assets.annotate ? code(assets.annotate) : '') + code(init));
+      (assets.annotate ? code(assets.annotate) : '') + (assets.show ? code(assets.show) : '') + code(init));
   }
 
   function readHTML(source) {
