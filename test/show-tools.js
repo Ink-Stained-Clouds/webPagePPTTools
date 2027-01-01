@@ -99,7 +99,15 @@ const { buildStandaloneHTML } = require('../cli/slidekit');
     await page.mouse.click(640, 400, { button: 'right' });
     const menu = page.locator('.sk-show-menu');
     await menu.waitFor();
-    await page.evaluate(() => { window.__clicks = []; });
+    await page.evaluate(() => {
+      window.__clicks = [];
+      const deck = document.querySelector('.sk-deck');
+      deck.addEventListener('slidekit:slide', e => window.__clicks.push('slide→' + e.detail.index));
+      deck.addEventListener('scroll', () => window.__clicks.push('scroll ' + Math.round(deck.scrollTop)), { passive: true });
+      const orig = deck.scrollTo.bind(deck);
+      deck.scrollTo = (...a) => { window.__clicks.push('scrollTo ' + JSON.stringify(a[0])); return orig(...a); };
+      window.addEventListener('error', e => window.__clicks.push('error ' + e.message));
+    });
     await menu.getByRole('menuitem', { name: /第一页/ }).click();
     await page.waitForFunction(() => document.querySelector('.sk-page-readout b').textContent === '01', null, { timeout: 5000 }).catch(async e => {
       console.log('menu jump state:', JSON.stringify(await page.evaluate(() => ({ readout: document.querySelector('.sk-page-readout b').textContent,
