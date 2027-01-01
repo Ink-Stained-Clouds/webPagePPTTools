@@ -217,14 +217,12 @@
       overview.append(grid);
       overview.addEventListener('click', event => { if (event.target === overview) toggleOverview(false); });
       host.append(overview);
-      requestAnimationFrame(() => {
-        for (const shot of overview.querySelectorAll('.sk-overview-shot')) {
-          const s = shot.clientWidth / 1280;
-          shot.firstChild.style.transform = `scale(${s})`;
-        }
-        overview.querySelector('.is-current')?.focus();
-        overview.querySelector('.is-current')?.scrollIntoView({ block: 'center' });
-      });
+      // Scroll to the current page right away, not a frame later: a click that lands while the grid
+      // is still moving would hit the gap between cards.
+      const currentCard = overview.querySelector('.is-current');
+      currentCard?.scrollIntoView({ block: 'center' });
+      currentCard?.focus({ preventScroll: true });
+      for (const shot of overview.querySelectorAll('.sk-overview-shot')) shot.firstChild.style.transform = `scale(${shot.clientWidth / 1280})`;
     }
 
     /* ---------------- Timer and clock ---------------- */

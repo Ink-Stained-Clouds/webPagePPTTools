@@ -1602,3 +1602,14 @@ html[data-slidekit-theme="light"] .sk-show-menu { background: rgba(255, 255, 255
   opacity: 1 !important; transform: none !important; visibility: visible !important; transition: none !important; animation: none !important;
 }
 .sk-overview-shot *, .sk-lens-frame * { transition: none !important; animation: none !important; }
+
+/* ============================================================
+   编辑器里保持静止：不淡入、不循环、不切换动画，按「试播动画」时才动
+   ============================================================ */
+.sk-embedded:not(.sk-previewing) .sk-slide .sk-reveal { opacity: 1; transform: none; transition: none !important; }
+.sk-embedded:not(.sk-previewing) .sk-slide,
+.sk-embedded:not(.sk-previewing) .sk-slide *:not(.sk-object-scene3d canvas) { animation-play-state: paused !important; }
+.sk-embedded:not(.sk-previewing) .sk-slide::before,
+.sk-embedded:not(.sk-previewing) .sk-slide::after,
+.sk-embedded:not(.sk-previewing) .sk-slide *::before,
+.sk-embedded:not(.sk-previewing) .sk-slide *::after { animation-play-state: paused !important; }

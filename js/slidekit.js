@@ -1146,7 +1146,8 @@
         const media = el(item.type === 'video' ? 'video' : 'img');
         media.alt = item.cap || '';
         if (item.type === 'video') {
-          media.muted = true; media.loop = true; media.autoplay = true;
+          // Looping preview clips play in the show; the editor keeps them on their first frame.
+          media.muted = true; media.loop = true; media.autoplay = !document.querySelector('.sk-embedded');
           media.setAttribute('playsinline', '');
           media.setAttribute('preload', 'metadata');
           if (item.poster) media.poster = item.poster;
@@ -1163,7 +1164,7 @@
           media.addEventListener('load', () => size(media.naturalWidth, media.naturalHeight));
         }
         media.src = item.src || '';
-        if (item.type === 'video') media.play().catch(() => { });
+        if (item.type === 'video' && media.autoplay) media.play().catch(() => { });
         fig.append(media, el('span', null, item.cap || ''));
         grid.append(fig);
       });
@@ -1732,6 +1733,7 @@
       const slide = slides[current];
       if (!slide) return;
       previewing = !!options.embedded;
+      host.classList.toggle('sk-previewing', previewing);
       playTransition(slide);
       resetTimeline(slide);
       scheduleAuto(played ? groupDuration(groups[played - 1]) : 0);
@@ -1739,6 +1741,7 @@
 
     function stopPreview() {
       previewing = false;
+      host.classList.remove('sk-previewing');
       resetTimeline(slides[current], true);
     }
 
@@ -1762,7 +1765,8 @@
       if (options.embedded && previewing) stopPreview();
       if (current !== next) {
         slides[current]?.element.classList.remove(...T_CLASSES);
-        playTransition(slide);
+        // The editor switches pages without the page transition; 试播 (replay) still shows it.
+        if (!options.embedded) playTransition(slide);
       }
       current = next;
       deck.scrollTo({ top: slide.element.offsetTop, behavior: 'instant' });
@@ -1771,7 +1775,7 @@
 
     function syncUI(complete = false) {
       if (timelineSlide !== slides[current]) {
-        if (options.embedded) previewing = false;
+        if (options.embedded) { previewing = false; host.classList.remove('sk-previewing'); }
         resetTimeline(slides[current], complete);
         scheduleAuto(!complete && played ? groupDuration(groups[played - 1]) : 0);
       }
