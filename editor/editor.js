@@ -2216,6 +2216,22 @@
   }
   boot();
 
+  /* The slide preview can take keyboard focus. While it has focus, Tab moves between the
+     page's objects (Esc, then Tab, leaves it), arrows move, Alt+arrows resize, Ctrl+[ / ] rotate,
+     Enter edits. Everywhere else Tab keeps its usual meaning. */
+  const previewHost = $('#skEditorPreview');
+  previewHost.tabIndex = 0;
+  previewHost.setAttribute('role', 'application');
+  previewHost.setAttribute('aria-label', '幻灯片画布。Tab 选择对象，方向键移动，Alt+方向键调整大小，Ctrl+[ 或 ] 旋转，回车编辑，Esc 取消选择');
+  previewHost.addEventListener('keydown', e => {
+    if (e.target !== previewHost && !e.target.closest('.sk-object')) return;
+    // Esc with nothing selected, then Tab, leaves the canvas as usual.
+    if (e.key === 'Tab' && !canvasEditor.getSelection().indices.length && previewHost.dataset.leaving === '1') { delete previewHost.dataset.leaving; return; }
+    if (e.key === 'Escape' && !canvasEditor.getSelection().indices.length) { previewHost.dataset.leaving = '1'; return; }
+    delete previewHost.dataset.leaving;
+    if (canvasEditor.keyboard(e)) { e.preventDefault(); e.stopPropagation(); previewHost.focus({ preventScroll: true }); }
+  });
+
   /* 键盘：Delete 删除选中页 */
   document.addEventListener('keydown', e => {
     if (e.target.matches('input,textarea,select') || e.target.isContentEditable) return;

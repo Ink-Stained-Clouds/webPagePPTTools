@@ -479,3 +479,7 @@ select.sk-input { cursor: pointer }
 
 .draft-status .is-warning { color: #ffb15c; font-weight: 600; }
 
+
+/* Keyboard focus on the slide canvas; screen-reader-only announcements. */
+#skEditorPreview:focus-visible { outline: 2px solid var(--ed-accent); outline-offset: -2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

@@ -1910,6 +1910,95 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     }
     return true;
   }
+  /* Keyboard-only editing, like PowerPoint:
+       Tab / Shift+Tab   select the next / previous object (groups count as one)
+       Alt+arrows        resize (Alt+Shift: 10 px steps); Alt+←/→ narrower/wider, Alt+↑/↓ shorter/taller
+       Ctrl+[ / Ctrl+]   rotate 15° left / right (with Shift: 1°)
+       Enter             edit the selected text box, or the data of a table or chart
+       Escape            clear the selection
+     The selection is announced to screen readers. */
+  function cycleSelection(back) {
+    const slide = selection();
+    const objects = slide?.objects || [];
+    if (!objects.length) return false;
+    // One stop per group, in layer order; hidden objects are skipped.
+    const stops = [];
+    objects.forEach((o, i) => { if (o.hidden === true) return; if (o.group && stops.some(j => objects[j].group === o.group)) return; stops.push(i); });
+    if (!stops.length) return false;
+    const at = stops.findIndex(i => selectedIndices.has(i));
+    const next = at < 0 ? (back ? stops.length - 1 : 0) : (at + (back ? -1 : 1) + stops.length) % stops.length;
+    choose(slide, stops[next]);
+    mark();
+    rebuildPanel();
+    announce(slide.objects[stops[next]], stops[next]);
+    return true;
+  }
+  function resizeSelection(key, fast) {
+    const slide = selection();
+    const frame = host.querySelector('.is-active .sk-canvas');
+    if (!slide || !frame || !selectedIndices.size || selectionLocked(slide)) return !!selectedIndices.size;
+    const axis = key === 'ArrowLeft' || key === 'ArrowRight' ? 'w' : 'h';
+    const [aw, ah] = SlideKit.aspect();
+    const step = (fast ? 10 : 1) * 100 / (axis === 'w' ? 1600 : 1600 * ah / aw);
+    const grow = key === 'ArrowRight' || key === 'ArrowDown' ? step : -step;
+    let modified = false;
+    for (const i of selectedIndices) {
+      const obj = slide.objects[i];
+      if (!obj || obj.type === 'line') continue;
+      const pos = axis === 'w' ? 'x' : 'y';
+      const rect = coordinates(frame.querySelector(`[data-object="${i}"]`));
+      const next = clamp(rect[axis] + grow, 1, 100 - rect[pos]);
+      if (Math.abs(next - rect[axis]) > 1e-6) { obj[axis] = Math.round(next * 10000) / 10000; modified = true; }
+    }
+    if (modified) changed();
+    return true;
+  }
+  function rotateSelection(delta) {
+    const slide = selection();
+    if (!slide || !selectedIndices.size || selectionLocked(slide)) return !!selectedIndices.size;
+    for (const i of selectedIndices) {
+      const obj = slide.objects[i];
+      if (!obj || obj.type === 'line') continue;
+      const angle = ((((obj.rotation || 0) + delta) % 360) + 360) % 360;
+      if (angle) obj.rotation = angle; else delete obj.rotation;
+    }
+    changed();
+    return true;
+  }
+  function editSelection() {
+    const box = host.querySelector(`.is-active .sk-canvas [data-object="${selected}"]`);
+    if (!box || selectedIndices.size !== 1) return false;
+    if (box.classList.contains('sk-object-text')) { startTextEdit(box); return true; }
+    if (box.matches('.sk-object-table, .sk-object-chart')) { startGridEdit(box); return true; }
+    return false;
+  }
+  // A polite live region says what got selected.
+  let live;
+  function announce(obj, index) {
+    if (!live) {
+      live = document.createElement('div');
+      live.className = 'sr-only';
+      live.setAttribute('aria-live', 'polite');
+      document.body.append(live);
+    }
+    const name = obj?.layerName || (obj?.type === 'text' ? String(obj.text || '').slice(0, 20) : '') || types[obj?.type] || '对象';
+    live.textContent = `已选中第 ${index + 1} 个对象：${name}。方向键移动，Alt+方向键调整大小，Ctrl+[ 或 ] 旋转，回车编辑。`;
+  }
+  function keyboard(event) {
+    if (event.defaultPrevented || textEdit || gridEditor.active()) return false;
+    const slide = selection();
+    if (!slide || (slide.type !== 'canvas' && !slide.objects?.length)) return false;
+    const arrow = /^Arrow(Left|Right|Up|Down)$/.test(event.key);
+    if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return cycleSelection(event.shiftKey);
+    if (arrow && event.altKey && !event.ctrlKey && !event.metaKey) return resizeSelection(event.key, event.shiftKey);
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.code === 'BracketLeft' || event.code === 'BracketRight')) {
+      return rotateSelection((event.code === 'BracketLeft' ? -1 : 1) * (event.shiftKey ? 1 : 15));
+    }
+    if (event.key === 'Enter' && !event.ctrlKey && !event.altKey && !event.metaKey) return editSelection();
+    if (event.key === 'Escape' && selectedIndices.size) { choose(slide, -1); mark(); rebuildPanel(); return true; }
+    return false;
+  }
+
   /* Template parts: drag offsets stored as slide.offsets[key] = [dx%, dy%]. */
   let selectedPart = null;
   function selectPart(key) {
@@ -1967,7 +2056,7 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
     const line = editorText(textEdit.input).slice(0, textEdit.range.start).split('\n').length - 1;
     return paras?.[line]?.align || textEdit.obj.align || 'left';
   }
-  return { paragraphState, paragraphAlign, finishGridEdit, selectedPart: () => selectedPart, resetParts, selectPart, selectionFormat, setRibbonRefresh: fn => { rebuildRibbon = fn; }, editingText: () => !!textEdit, mark, panel, removeSelection, getSelection, restoreSelection, toggleCrop, isCropping, resetImageAdjustments, gradientState, setGradient, setView, viewState, nudge, finishTextEdit, lockedIndices,
+  return { keyboard, paragraphState, paragraphAlign, finishGridEdit, selectedPart: () => selectedPart, resetParts, selectPart, selectionFormat, setRibbonRefresh: fn => { rebuildRibbon = fn; }, editingText: () => !!textEdit, mark, panel, removeSelection, getSelection, restoreSelection, toggleCrop, isCropping, resetImageAdjustments, gradientState, setGradient, setView, viewState, nudge, finishTextEdit, lockedIndices,
     toggleTextBrush, clearTextBrush, textBrushMode: () => textBrush?.mode, textBrushChars: () => !!textBrush?.chars, applyTextStyle, clearTextFormatting,
     insertObject, ribbonState, selectedText, formatText, openLayers, toggleLock, toggleHidden, flipSelection, matchSize, shapeState, setShapeField, imageState, setImageField, previewOpacity, setOpacity, selectionOpacity, selectedIndexList: () => { selection(); return [...selectedIndices]; }, groupObjects, alignObjects, moveSelectedLayers: direction => { const slide = selection(); if (slide) moveLayers(slide, direction); },
     isSelected: (slide, index) => selectedSlide === slide && selectedIndices.size === 1 && selected === index };
