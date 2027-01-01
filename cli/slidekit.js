@@ -60,16 +60,25 @@ function projectAssets() {
   return {
     css: asset('css/slidekit.css'), core: asset('js/slidekit.js'),
     editorCss: asset('editor/editor.css'), editorBody,
-    canvas: asset('editor/media-store.js') + '\n' + asset('editor/pptx.js') + '\n' + asset('editor/pdf.js') + '\n' + asset('editor/scene-editor.js') + '\n' + asset('editor/grid-editor.js') + '\n' + asset('editor/object-panel.js') + '\n' + asset('editor/canvas.js'), editor: asset('editor/find-replace.js') + '\n' + asset('editor/slide-sorter.js') + '\n' + asset('editor/editor.js'),
+    canvas: asset('editor/media-store.js') + '\n' + asset('editor/pptx.js') + '\n' + asset('editor/pdf.js') + '\n' + asset('editor/scene-editor.js') + '\n' + asset('editor/grid-editor.js') + '\n' + asset('editor/text-editor.js') + '\n' + asset('editor/object-panel.js') + '\n' + asset('editor/canvas.js'), editor: asset('editor/find-replace.js') + '\n' + asset('editor/slide-sorter.js') + '\n' + asset('editor/editor.js'),
     ink: asset('js/vendor/fluid-ink.js'), fluid: asset('js/slidekit-background.js'), annotate: asset('js/slidekit-ink.js'), show: asset('js/slidekit-show.js'),
     three: asset('js/vendor/three-0.160.1.min.js') + '\n/*\n' + asset('js/vendor/THREE-LICENSE') + '\n*/\n' + asset('js/vendor/three-gltf-loader-0.160.1.js'),
     scene: asset('js/slidekit-3d.js'),
     cryptoLite: asset('editor/crypto-lite.js'),
   };
 }
+/* The parts only needed to edit (editor code, its CSS and markup, and three.js when there is no
+   3D on the pages) are stored gzip-compressed as base64 in exported files and unpacked with the
+   browser's DecompressionStream when someone clicks 编辑工程. Cuts a typical export by more than half. */
+const EDIT_ONLY = ['editorCss', 'editorBody', 'canvas', 'editor', 'three', 'scene', 'cryptoLite'];
+function packedAssets(assets = projectAssets()) {
+  const zlib = require('zlib');
+  const raw = JSON.stringify(Object.fromEntries(EDIT_ONLY.map(k => [k, assets[k]])));
+  return { ...assets, packed: zlib.gzipSync(Buffer.from(raw), { level: 9 }).toString('base64'), packedKeys: EDIT_ONLY };
+}
 
 function buildStandaloneHTML(config, opts) {
-  return build(opts?.fluid ? { ...config, background: 'fluid' } : config, projectAssets(), { stripNotes: opts?.stripNotes });
+  return build(opts?.fluid ? { ...config, background: 'fluid' } : config, packedAssets(), { stripNotes: opts?.stripNotes });
 }
 
 /* ---------------- 校验 ---------------- */
@@ -510,4 +519,4 @@ async function main(argv) {
 if (require.main === module) main(process.argv.slice(2)).catch(e => { console.error(e); process.exit(1); });
 
 /* 供 Node 脚本 require：const { buildStandaloneHTML, validateConfig } = require('./cli/slidekit.js') */
-module.exports = { buildStandaloneHTML, validateConfig, schemaText, projectAssets, VERSION };
+module.exports = { buildStandaloneHTML, validateConfig, schemaText, projectAssets, packedAssets, VERSION };

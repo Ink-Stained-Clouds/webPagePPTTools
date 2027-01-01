@@ -1432,7 +1432,7 @@
       try { config = await SlideKitPortable.lockNotes(config, notes.password); }
       catch (err) { alert('加密失败：' + err.message); return; }
     }
-    download((state.config.brand || 'deck') + '.html', SlideKitPortable.build(SlideKitMedia.externalize(config), SlideKitAssets, { stripNotes: notes.mode === 'strip' }), 'text/html');
+    download((state.config.brand || 'deck') + '.html', SlideKitPortable.build(config, SlideKitAssets, { stripNotes: notes.mode === 'strip', media: SlideKitMedia.dataOf }), 'text/html');
     // A copy without readable notes can't restore the full project; keep the draft marked unexported.
     if (notes.mode === 'keep') markExported();
   }
@@ -1540,14 +1540,14 @@
     fileMenu.open = false;
     canvasEditor.finishTextEdit();
     await embedLocalRefs();
-    const html = SlideKitPortable.build(SlideKitMedia.externalize(state.config), SlideKitAssets, { stripNotes: true, viewOnly: true });
+    const html = SlideKitPortable.build(state.config, SlideKitAssets, { stripNotes: true, viewOnly: true, media: SlideKitMedia.dataOf });
     download((state.config.brand || 'deck') + '-仅放映.html', html, 'text/html');
   });
   $('#btnExportAudience').addEventListener('click', async () => {
     fileMenu.open = false;
     canvasEditor.finishTextEdit();
     await embedLocalRefs();
-    const html = SlideKitPortable.build(SlideKitMedia.externalize(state.config), SlideKitAssets, { stripNotes: true });
+    const html = SlideKitPortable.build(state.config, SlideKitAssets, { stripNotes: true, media: SlideKitMedia.dataOf });
     download((state.config.brand || 'deck') + '-无备注.html', html, 'text/html');
     // This copy cannot recover the full project, so keep its dirty state.
   });
@@ -2159,7 +2159,7 @@
   function openPresent() {
     canvasEditor.finishTextEdit();
     // The show window can reopen the editor on its own, so give it real data, not this page's blob: URLs.
-    const html = SlideKitPortable.build(SlideKitMedia.externalize(state.config), SlideKitAssets, { start: state.selected });
+    const html = SlideKitPortable.build(state.config, SlideKitAssets, { start: state.selected, media: SlideKitMedia.dataOf });
     const w = window.open('', '_blank');
     if (!w) { alert('浏览器拦截了弹出窗口，请允许弹出窗口后重试。'); return; }
     w.document.write(html);

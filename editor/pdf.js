@@ -32,7 +32,8 @@
     Object.assign(frame.style, { position: 'fixed', left: '-10000px', top: '0', width: STAGE_W + 'px', height: STAGE_H + 'px', border: '0' });
     document.body.append(frame);
     const doc = frame.contentDocument;
-    const assets = global.SlideKitAssets;
+    // three.js may still be packed (file opened from a compact export): unpack it first.
+    const assets = global.SlideKitPortable?.unpackAssets ? await global.SlideKitPortable.unpackAssets(global.SlideKitAssets) : global.SlideKitAssets;
     const theme = config.theme === 'light' ? 'light' : 'dark';
     doc.open();
     doc.write(`<!doctype html><html data-slidekit-theme="${theme}"><head><meta charset="utf-8"><style>${assets.css}

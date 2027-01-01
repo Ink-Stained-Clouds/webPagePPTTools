@@ -49,8 +49,11 @@ const { readHTML } = require('../editor/portable');
     assert.equal(exported.slides[0].objects[1].src, video, 'JSON export restores the embedded video');
     assert.equal(exported.slides[0].objects[0].text, '标题一二三四五六七八九十');
     const pendingHTML = page.waitForEvent('download');
+    const exportStart = Date.now();
     await page.locator('#btnExportHTML').click();
-    const html = require('node:fs').readFileSync(await (await pendingHTML).path(), 'utf8');
+    const download = await pendingHTML;
+    console.log(`HTML export with a 24 MB video: ${Date.now() - exportStart} ms`);
+    const html = require('node:fs').readFileSync(await download.path(), 'utf8');
     assert.equal(readHTML(html).slides[0].objects[1].src, video, 'HTML export restores the embedded video');
 
     // Edit again, then check the draft (far over localStorage's limit) restores after reload.

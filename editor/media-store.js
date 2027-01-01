@@ -94,7 +94,8 @@
     });
   }
 
-  global.SlideKitMedia = { intern, externalize, externalJSON, size, has, entries, adopt, MIN_CHARS };
+  const dataOf = url => byUrl.get(url)?.data || null;
+  global.SlideKitMedia = { intern, externalize, externalJSON, dataOf, size, has, entries, adopt, MIN_CHARS };
 
   /* ---------------- Drafts in IndexedDB ---------------- */
   let dbPromise;

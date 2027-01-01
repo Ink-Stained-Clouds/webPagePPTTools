@@ -322,11 +322,20 @@
     };
   }
 
-  function build(config, assets, { edit = false, start = 0, stripNotes = false, viewOnly = false } = {}) {
+  /* media: optional (blobUrl) => dataUrl. The editor keeps big files as short blob: URLs; the
+     project is serialized with those short references and each one is swapped for its data
+     URL only at the very end, so a 50 MB video is copied once instead of being stringified,
+     parsed and stringified again. (Data URLs contain no '<', so they need no escaping.) */
+  function build(config, assets, { edit = false, start = 0, stripNotes = false, viewOnly = false, media = null } = {}) {
     if (stripNotes) config = { ...config, slides: config.slides.map(({ notes, ...slide }) => slide) };
-    const data = `<script type="application/json" id="${dataId}">${encode(config)}</script>`;
+    let projectJSON = encode(config);
+    if (media) projectJSON = projectJSON.replace(/"(blob:[^"\\]+)"/g, (m, url) => { const data = media(url); return data ? `"${data}"` : m; });
+    const data = `<script type="application/json" id="${dataId}">${projectJSON}</script>`;
     // A play-only file leaves out the editor (and its re-open button); only the runtime ships.
-    const shipped = viewOnly ? {} : assets;
+    // A full export carries the editor gzip-packed (see packedAssets in cli/slidekit.js).
+    const shipped = viewOnly ? {} : assets.packed
+      ? Object.fromEntries(Object.entries(assets).filter(([k]) => !assets.packedKeys.includes(k)))
+      : assets;
     const resources = `<script type="application/json" id="slidekit-assets">${encode(shipped)}</script>`;
     const initAssets = code('window.SlideKitAssets = JSON.parse(document.getElementById("slidekit-assets").textContent); document.getElementById("slidekit-assets").remove();')
       + (assets.cryptoLite && (!viewOnly || config.lockedNotes) ? code(assets.cryptoLite) : '');
@@ -368,7 +377,10 @@
         if (ink?.hasInk() && confirm('保留放映时画的批注？\\n确定：作为对象加到对应页面，可在编辑器里修改或删除\\n取消：丢弃批注')) {
           project = SlideKitPortable.withInk(project, ink.inkObjects());
         }
-        const html = SlideKitPortable.build(project, SlideKitAssets, { edit: true });
+        let assets;
+        try { assets = await SlideKitPortable.unpackAssets(SlideKitAssets); }
+        catch (err) { alert('这个浏览器无法解压编辑器（需要较新的 Chrome、Edge、Firefox 或 Safari 16.4+）：' + err.message); return; }
+        const html = SlideKitPortable.build(project, assets, { edit: true });
         document.open(); document.write(html); document.close();
       });
     })();`;
@@ -392,7 +404,16 @@
     });
     return { ...config, slides };
   }
-  const api = { build, getProject, readHTML, presenter, closePresenter, mediaSlots, localRefs, bundle, lockNotes, unlockNotes, withInk };
+  /* Restore the gzip-packed editor parts into the assets object (kept packed as well, so the
+     editor can export again). */
+  async function unpackAssets(assets) {
+    if (!assets.packed || assets.editor) return assets;
+    if (!root.DecompressionStream) throw new Error('不支持 DecompressionStream');
+    const bin = Uint8Array.from(root.atob(assets.packed), c => c.charCodeAt(0));
+    const text = await new Response(new Blob([bin]).stream().pipeThrough(new root.DecompressionStream('gzip'))).text();
+    return Object.assign(assets, JSON.parse(text));
+  }
+  const api = { build, getProject, readHTML, presenter, closePresenter, mediaSlots, localRefs, bundle, lockNotes, unlockNotes, withInk, unpackAssets };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SlideKitPortable = api;
 })(typeof window !== 'undefined' ? window : null);
