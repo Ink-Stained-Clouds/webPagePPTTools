@@ -99,8 +99,15 @@ const { buildStandaloneHTML } = require('../cli/slidekit');
     await page.mouse.click(640, 400, { button: 'right' });
     const menu = page.locator('.sk-show-menu');
     await menu.waitFor();
+    await page.evaluate(() => { window.__clicks = []; });
     await menu.getByRole('menuitem', { name: /第一页/ }).click();
-    await page.waitForFunction(() => document.querySelector('.sk-page-readout b').textContent === '01');
+    await page.waitForFunction(() => document.querySelector('.sk-page-readout b').textContent === '01', null, { timeout: 5000 }).catch(async e => {
+      console.log('menu jump state:', JSON.stringify(await page.evaluate(() => ({ readout: document.querySelector('.sk-page-readout b').textContent,
+        deckScroll: document.querySelector('.sk-deck').scrollTop, slideTops: [...document.querySelectorAll('.sk-slide')].slice(0, 3).map(s => s.offsetTop),
+        active: [...document.querySelectorAll('.sk-slide')].findIndex(s => s.classList.contains('is-active')), events: [...new Set(window.__clicks)].slice(0, 30),
+        snap: getComputedStyle(document.querySelector('.sk-deck')).scrollSnapType, behavior: getComputedStyle(document.querySelector('.sk-deck')).scrollBehavior }))));
+      throw e;
+    });
     await page.mouse.click(640, 400, { button: 'right' });
     await menu.getByRole('menuitemcheckbox', { name: /画笔/ }).click();
     assert.equal(await page.locator('body').getAttribute('data-ink-tool'), 'pen');
