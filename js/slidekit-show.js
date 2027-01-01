@@ -210,12 +210,20 @@
         copy.querySelectorAll('.sk-reveal,.sk-entrance,.sk-entrance-pending').forEach(n => { n.style.opacity = '1'; n.style.transform = 'none'; });
         Object.assign(copy.style, { position: 'absolute', left: '0', top: '0', width: '1280px', height: `${1280 * innerHeight / innerWidth}px`, transformOrigin: '0 0', transform: 'none', pointerEvents: 'none' });
         shot.append(copy);
+        card.dataset.index = i;
         card.append(shot, el('span', 'sk-overview-num', String(i + 1)));
-        card.addEventListener('click', event => { event.stopPropagation(); toggleOverview(false); go(i); });
         grid.append(card);
       });
       overview.append(grid);
-      overview.addEventListener('click', event => { if (event.target === overview) toggleOverview(false); });
+      // One handler on the overview, on pointerup (a click can be swallowed by the copies of the
+      // pages inside the cards or by the deck's own click handling on some engines).
+      const pick = event => {
+        const card = event.target.closest?.('.sk-overview-card');
+        if (card) { event.preventDefault(); event.stopPropagation(); toggleOverview(false); go(Number(card.dataset.index)); }
+        else if (event.target === overview) toggleOverview(false);
+      };
+      overview.addEventListener('pointerup', event => { if (event.button === 0) pick(event); });
+      overview.addEventListener('click', event => { event.stopPropagation(); if (event.detail === 0) pick(event); }); // keyboard Enter/Space
       host.append(overview);
       // Scroll to the current page right away, not a frame later: a click that lands while the grid
       // is still moving would hit the gap between cards.
