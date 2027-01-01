@@ -291,7 +291,11 @@
         if (opts.check != null) b.setAttribute('aria-checked', String(!!opts.check));
         b.disabled = !!opts.disabled;
         b.append(el('span', null, (opts.check ? '✓ ' : '') + label), el('kbd', null, key || ''));
-        b.addEventListener('click', event => { event.stopPropagation(); closeMenu(); run(); });
+        // Act on pointerup, like the overview: on Linux Chrome the click on a freshly shown menu
+        // never reached the button's handler. Keyboard activation still arrives as a click.
+        const act = event => { event.preventDefault(); event.stopPropagation(); if (b.disabled) return; closeMenu(); run(); };
+        b.addEventListener('pointerup', event => { if (event.button === 0) act(event); });
+        b.addEventListener('click', event => { event.stopPropagation(); if (event.detail === 0) act(event); });
         menu.append(b);
       };
       const sep = () => menu.append(el('hr'));
