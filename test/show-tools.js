@@ -74,10 +74,21 @@ const { buildStandaloneHTML } = require('../cli/slidekit');
     await page.keyboard.press('g');
     assert.equal(await page.locator('.sk-overview-card').count(), 12);
     assert.equal(await page.locator('.sk-overview-card.is-current .sk-overview-num').textContent(), '11');
-    await page.locator('.sk-overview-card').nth(2).click();
+    // Record what actually receives the click, in case something covers the card.
+    await page.evaluate(() => {
+      window.__clicks = [];
+      for (const type of ['pointerdown', 'pointerup', 'click']) document.addEventListener(type, e => {
+        const t = e.target;
+        window.__clicks.push(`${type}:${t.tagName}.${(t.className?.baseVal ?? t.className) || ''}${e.defaultPrevented ? ' (prevented)' : ''}`);
+      }, true);
+    });
+    const card3 = page.locator('.sk-overview-card').nth(2);
+    await card3.scrollIntoViewIfNeeded();
+    const hit = await card3.evaluate(n => { const r = n.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { rect: [r.left, r.top, r.width, r.height].map(Math.round), top: `${top?.tagName}.${(top?.className?.baseVal ?? top?.className) || ''}` }; });
+    await card3.click();
     await page.waitForFunction(() => document.querySelector('.sk-page-readout b').textContent === '03', null, { timeout: 5000 }).catch(async e => {
-      console.log('overview jump state:', await page.evaluate(() => ({ readout: document.querySelector('.sk-page-readout b').textContent,
-        overviewOpen: !!document.querySelector('.sk-overview'), scrollTop: document.querySelector('.sk-deck').scrollTop, inkTool: document.body.dataset.inkTool })));
+      console.log('overview jump state:', JSON.stringify({ hit, ...(await page.evaluate(() => ({ readout: document.querySelector('.sk-page-readout b').textContent,
+        overviewOpen: !!document.querySelector('.sk-overview'), clicks: window.__clicks, gridScroll: document.querySelector('.sk-overview')?.scrollTop }))) }));
       throw e;
     });
     assert.equal(await page.locator('.sk-overview').count(), 0);
