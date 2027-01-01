@@ -77,6 +77,8 @@ const { buildStandaloneHTML } = require('../cli/slidekit');
     // Record what actually receives the click, in case something covers the card.
     await page.evaluate(() => {
       window.__clicks = [];
+      document.querySelector('.sk-deck').addEventListener('slidekit:slide', e => window.__clicks.push('slide→' + e.detail.index));
+      document.querySelector('.sk-deck').addEventListener('scroll', () => window.__clicks.push('scroll ' + Math.round(document.querySelector('.sk-deck').scrollTop)), { passive: true });
       for (const type of ['pointerdown', 'pointerup', 'click']) document.addEventListener(type, e => {
         const t = e.target;
         window.__clicks.push(`${type}:${t.tagName}.${(t.className?.baseVal ?? t.className) || ''}${e.defaultPrevented ? ' (prevented)' : ''}`);
@@ -88,7 +90,7 @@ const { buildStandaloneHTML } = require('../cli/slidekit');
     await card3.click();
     await page.waitForFunction(() => document.querySelector('.sk-page-readout b').textContent === '03', null, { timeout: 5000 }).catch(async e => {
       console.log('overview jump state:', JSON.stringify({ hit, ...(await page.evaluate(() => ({ readout: document.querySelector('.sk-page-readout b').textContent,
-        overviewOpen: !!document.querySelector('.sk-overview'), clicks: window.__clicks, gridScroll: document.querySelector('.sk-overview')?.scrollTop }))) }));
+        overviewOpen: !!document.querySelector('.sk-overview'), clicks: [...new Set(window.__clicks)].slice(0, 30), gridScroll: document.querySelector('.sk-overview')?.scrollTop }))) }));
       throw e;
     });
     assert.equal(await page.locator('.sk-overview').count(), 0);
