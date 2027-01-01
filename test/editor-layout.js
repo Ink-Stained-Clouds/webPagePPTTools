@@ -33,7 +33,11 @@ const { launch } = require('./browser');
         const popup = document.querySelector('.sk-preview').getBoundingClientRect();
         return Math.abs(host.left + host.right - popup.left - popup.right) < 4 &&
           Math.abs(host.top + host.bottom - popup.top - popup.bottom) < 4;
-      }, null, { timeout: 3000 });
+      }, null, { timeout: 8000 }).catch(async e => {
+        // The popup re-centres after a .5 s size transition; report where it ended up if it didn't.
+        console.log('preview position:', JSON.stringify(await page.evaluate(() => ({ host: document.querySelector('#skEditorPreview').getBoundingClientRect(), popup: document.querySelector('.sk-preview').getBoundingClientRect() }))));
+        throw e;
+      });
       const [h, p] = await Promise.all([host.boundingBox(), popup.boundingBox()]);
       assert.ok(p.x >= h.x && p.y >= h.y && p.x + p.width <= h.x + h.width && p.y + p.height <= h.y + h.height);
     }

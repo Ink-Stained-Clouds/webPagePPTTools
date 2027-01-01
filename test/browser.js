@@ -14,6 +14,8 @@ function launch(options = {}) {
   const { type, name } = engine();
   if (type !== playwright.chromium) {
     const { args: _a, channel: _c, executablePath: _e, ...rest } = options;
+    // Headless Firefox on a GPU-less Linux machine (CI) turns WebGL off; allow the software renderer.
+    if (name === 'firefox') rest.firefoxUserPrefs = { 'webgl.force-enabled': true, 'webgl.disabled': false, ...rest.firefoxUserPrefs };
     return type.launch(rest);
   }
   if (process.env.CHROME_PATH && name === 'chrome') return type.launch({ ...options, channel: undefined, executablePath: process.env.CHROME_PATH });

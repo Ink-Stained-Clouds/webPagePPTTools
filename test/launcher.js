@@ -36,7 +36,10 @@ const { buildStandaloneHTML } = require('../cli/slidekit');
   const saved = /Browser\s+REG_SZ\s+(.+)/.exec(before.stdout || '')?.[1]?.trim();
   reg('add', 'HKCU\\Software\\SlideKit', '/v', 'Browser', '/d', fake, '/f');
   try {
-    for (const f of [project, plain]) assert.equal(spawnSync(exe, [f]).status, 0);
+    for (const f of [project, plain]) {
+      const run = spawnSync(exe, [f]);
+      assert.equal(run.status, 0, `launcher did not run: ${run.error?.message || ''} (exe exists: ${fs.existsSync(exe)}; dist: ${fs.readdirSync(path.dirname(exe)).join(', ')})`);
+    }
     const waitFor = n => { for (let i = 0; i < 50; i++) { if (fs.existsSync(log) && fs.readFileSync(log, 'utf8').trim().split('\n').length >= n) return; spawnSync('cmd', ['/c', 'timeout /t 0 >nul']); } };
     waitFor(2);
   } finally {
