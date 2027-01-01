@@ -1769,9 +1769,13 @@
         if (!options.embedded) playTransition(slide);
       }
       current = next;
+      // While this jump's scroll settles, a scroll event from an earlier position must not
+      // pull the page back (seen on Linux Chrome after quick successive jumps).
+      jumpTarget = { index: next, until: performance.now() + 400 };
       deck.scrollTo({ top: slide.element.offsetTop, behavior: 'instant' });
       syncUI(complete);
     }
+    let jumpTarget = null;
 
     function syncUI(complete = false) {
       if (timelineSlide !== slides[current]) {
@@ -1973,6 +1977,12 @@
       requestAnimationFrame(() => {
         scrollPending = false;
         const index = nearestSlide();
+        if (jumpTarget && performance.now() < jumpTarget.until && index !== jumpTarget.index) {
+          // A stale position: put the deck back on the page we just jumped to.
+          deck.scrollTo({ top: slides[jumpTarget.index].element.offsetTop, behavior: 'instant' });
+          return;
+        }
+        jumpTarget = null;
         if (index !== current) { current = index; syncUI(); }
       });
     }, { passive: true });
