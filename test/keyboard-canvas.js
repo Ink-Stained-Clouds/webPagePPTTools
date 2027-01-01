@@ -72,9 +72,10 @@ const { launch } = require('./browser');
     await page.keyboard.press('Control+Enter');
     assert.equal(await node(0).textContent(), '标题！');
 
-    // Delete removes the selected object.
+    // Delete removes the selected object. (The text box is still selected after editing, so
+    // two Tabs go group → last object.)
     await canvas.focus();
-    await page.keyboard.press('Tab');
+    assert.deepEqual(await selected(), [0], 'the edited text box stays selected');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     assert.deepEqual(await selected(), [4]);
