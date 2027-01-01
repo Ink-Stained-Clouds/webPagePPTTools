@@ -2229,7 +2229,12 @@
     if (e.key === 'Tab' && !canvasEditor.getSelection().indices.length && previewHost.dataset.leaving === '1') { delete previewHost.dataset.leaving; return; }
     if (e.key === 'Escape' && !canvasEditor.getSelection().indices.length) { previewHost.dataset.leaving = '1'; return; }
     delete previewHost.dataset.leaving;
-    if (canvasEditor.keyboard(e)) { e.preventDefault(); e.stopPropagation(); previewHost.focus({ preventScroll: true }); }
+    if (canvasEditor.keyboard(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      // Keep focus on the canvas, unless Enter just opened a text or table editor inside it.
+      if (!canvasEditor.editingText() && !document.querySelector('.grid-editor')) previewHost.focus({ preventScroll: true });
+    }
   });
 
   /* 键盘：Delete 删除选中页 */

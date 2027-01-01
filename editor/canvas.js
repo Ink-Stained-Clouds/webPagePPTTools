@@ -1659,7 +1659,8 @@ window.createCanvasEditor = function ({ host, activeSlide, refresh, rebuildPanel
       return rotateSelection((event.code === 'BracketLeft' ? -1 : 1) * (event.shiftKey ? 1 : 15));
     }
     if (event.key === 'Enter' && !event.ctrlKey && !event.altKey && !event.metaKey) return editSelection();
-    if (event.key === 'Escape' && selectedIndices.size) { choose(slide, -1); mark(); rebuildPanel(); return true; }
+    // Escape belongs to the format brush, a running drag and cropping first.
+    if (event.key === 'Escape' && selectedIndices.size && !textBrush && !gesture && !isCropping()) { choose(slide, -1); mark(); rebuildPanel(); return true; }
     return false;
   }
 
