@@ -1,4 +1,4 @@
-# Builds installer\dist\SlideKit安装.exe with the .NET Framework compiler that ships with Windows.
+﻿# Builds installer\dist\SlideKit安装.exe with the .NET Framework compiler that ships with Windows.
 $ErrorActionPreference = 'Stop'
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $dist = Join-Path $PSScriptRoot 'dist'

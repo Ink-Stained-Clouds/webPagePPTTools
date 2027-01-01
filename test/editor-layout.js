@@ -35,7 +35,11 @@ const { launch } = require('./browser');
           Math.abs(host.top + host.bottom - popup.top - popup.bottom) < 4;
       }, null, { timeout: 8000 }).catch(async e => {
         // The popup re-centres after a .5 s size transition; report where it ended up if it didn't.
-        console.log('preview position:', JSON.stringify(await page.evaluate(() => ({ host: document.querySelector('#skEditorPreview').getBoundingClientRect(), popup: document.querySelector('.sk-preview').getBoundingClientRect() }))));
+        console.log('preview position:', JSON.stringify(await page.evaluate(() => {
+          const pv = document.querySelector('.sk-preview'), cs = getComputedStyle(pv);
+          return { host: document.querySelector('#skEditorPreview').getBoundingClientRect(), popup: pv.getBoundingClientRect(), body: document.body.className, cls: pv.className,
+            transform: cs.transform, transition: cs.transitionProperty, target: [cs.getPropertyValue('--pv-target-x'), cs.getPropertyValue('--pv-target-y')], animations: pv.getAnimations().map(a => `${a.transitionProperty || a.animationName}:${a.playState}:${Math.round(a.currentTime)}`) };
+        })));
         throw e;
       });
       const [h, p] = await Promise.all([host.boundingBox(), popup.boundingBox()]);

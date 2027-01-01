@@ -108,9 +108,16 @@ function tinyGLTF() {
     // Pause and scrub.
     await show.locator('.sk-3d-btn').click();
     // Wait until the pause has taken effect (WebKit may run one more frame) before scrubbing.
-    await page.waitForFunction(() => { const s = document.querySelector('.sk-3d-bar')?.closest('.sk-object-scene3d')?.slidekitScene; return s && !s.playing; });
+    // (Read it from the scene we clicked: the first .sk-3d-bar on the page can belong to another one.)
+    await show.evaluate(n => new Promise((resolve, reject) => {
+      const t0 = Date.now();
+      (function wait() { if (!n.slidekitScene.playing) resolve(); else if (Date.now() - t0 > 5000) reject(new Error('scene did not pause')); else setTimeout(wait, 30); })();
+    }));
     await show.locator('.sk-3d-bar input[type=range]').fill('1');
-    await page.waitForFunction(() => { const s = document.querySelector('.sk-3d-bar')?.closest('.sk-object-scene3d')?.slidekitScene; return s && +s.time.toFixed(2) === 1; }, null, { timeout: 3000 }).catch(() => { });
+    await show.evaluate(n => new Promise(resolve => {
+      const t0 = Date.now();
+      (function wait() { if (+n.slidekitScene.time.toFixed(2) === 1 || Date.now() - t0 > 3000) resolve(); else setTimeout(wait, 30); })();
+    }));
     assert.equal(await show.evaluate(n => +n.slidekitScene.time.toFixed(2)), 1);
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 
