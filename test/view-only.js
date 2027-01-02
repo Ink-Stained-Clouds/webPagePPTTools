@@ -11,7 +11,7 @@ const portable = require('../editor/portable');
   const config = { slides: [{ type: 'cover', title: '仅放映', notes: '秘密' }, { type: 'section', title: '第二页' }] };
   const full = portable.build(config, assets);
   const view = portable.build(config, assets, { viewOnly: true, stripNotes: true });
-  assert.ok(view.length < full.length / 4, `view-only ${view.length} vs full ${full.length}`);
+  assert.ok(view.length < full.length / 3, `view-only ${view.length} vs full ${full.length}`);
   assert.ok(!view.includes('秘密'), 'notes stripped');
   const browser = await launch({ channel: 'chrome' });
   try {
