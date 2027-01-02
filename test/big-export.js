@@ -66,7 +66,13 @@ const { readHTML } = require('../editor/portable');
       throw e;
     });
     console.log(`open exported file: ${Date.now() - t1} ms`);
-    assert.equal(await show.locator('#sk-media-1').count() + await show.locator('#sk-media-0').count(), 1, 'only the page-1 image has been decoded');
+    const state = await show.evaluate(() => ({
+      blocks: [...document.querySelectorAll('script[type="application/octet-stream"]')].map(n => n.id + ':' + n.dataset.type),
+      img: document.querySelector('.sk-slide.is-active img')?.getAttribute('src')?.slice(0, 40),
+      video: document.querySelector('video')?.getAttribute('src')?.slice(0, 40) ?? null,
+      slides: document.querySelectorAll('.sk-slide').length,
+    }));
+    assert.equal(state.blocks.length, 1, 'only the page-1 image has been decoded: ' + JSON.stringify(state));
     assert.match(await show.locator('.sk-slide.is-active img').getAttribute('src'), /^blob:/);
     // Going to page 2 brings page 3's video into range and decodes it.
     await show.keyboard.press('ArrowRight');
