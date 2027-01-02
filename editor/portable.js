@@ -324,9 +324,9 @@
 
   /* One file, fast to open, light on memory.
      Big files are not written into the project JSON. The project refers to each by id
-     ("sk-media:3"), and the files sit at the very end of the HTML as
-       <script type="application/octet-stream" id="sk-media-3" data-type="video/mp4">base64…</script>
-     so the page (styles, scripts, project, first slide) arrives and renders before the media
+     (sk-media:N), and the files sit at the very end of the HTML, one octet-stream script
+     element per file (id sk-media-N, data-type = MIME type, base64 text inside), so the page
+     (styles, scripts, project, first slide) arrives and renders before the media
      text is even parsed. Each file becomes a Blob only when it's needed, and its base64 text is
      dropped from the page right after. Files written before this (data: URLs inline) still open.
 
@@ -427,11 +427,18 @@
      the editor, or the command line): positions, so nothing is copied until a file is used. */
   function mediaIndex(source) {
     const index = new Map();
+    // A real block holds only base64 up to its </script>. The same tag text also appears inside
+    // the bundled editor code (in this very function), so anything else is skipped.
     const re = /<script type="application\/octet-stream" id="sk-media-(\d+)" data-type="([^"]*)">/g;
+    const base64 = /[^A-Za-z0-9+/=]/g;
     let m;
     while ((m = re.exec(source))) {
       const start = m.index + m[0].length;
       const end = source.indexOf('</script>', start);
+      if (end < 0) break;
+      base64.lastIndex = start;
+      const stray = base64.exec(source);
+      if (stray && stray.index < end) continue;
       index.set(MEDIA_REF + m[1], { type: m[2], start, end });
       re.lastIndex = end;
     }

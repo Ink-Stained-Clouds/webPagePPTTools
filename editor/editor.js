@@ -1540,9 +1540,10 @@
     if (!JSON.stringify(project).includes(SlideKitPortable.MEDIA_REF)) return project;
     // Media blocks: their byte positions, found by scanning for the ASCII markers.
     const marker = new TextEncoder().encode('<script type="application/octet-stream" id="sk-media-');
-    const blocks = new Map();
+    const candidates = [];
     // Windows overlap by 256 bytes so a marker (and its short tag) is never split; a marker is
     // only taken when it starts inside the window's own CHUNK, so none is counted twice.
+    // Real blocks come after the bundled scripts, so scanning starts at the project block.
     for (let pos = 0; pos < file.size; pos += CHUNK) {
       const bytes = new Uint8Array(await file.slice(pos, Math.min(file.size, pos + CHUNK + 256)).arrayBuffer());
       for (let i = bytes.indexOf(marker[0]); i >= 0 && i < CHUNK; i = bytes.indexOf(marker[0], i + 1)) {
@@ -1552,20 +1553,27 @@
         const tagEnd = bytes.indexOf(62 /* > */, i);
         if (tagEnd < 0) continue;
         const m = /id="sk-media-(\d+)" data-type="([^"]*)">/.exec(dec.decode(bytes.subarray(i, tagEnd + 1)));
-        if (m) blocks.set(SlideKitPortable.MEDIA_REF + m[1], { type: m[2], start: pos + tagEnd + 1 });
+        if (m) candidates.push({ ref: SlideKitPortable.MEDIA_REF + m[1], type: m[2], start: pos + tagEnd + 1 });
       }
     }
-    // Each block ends at the next '</script>'; decode its base64 from a slice of the file.
+    // Each block ends at the next '<' ('</script>'); decode its base64 from a slice of the file.
+    // The bundled editor code contains the same tag text; those matches are followed by code,
+    // not base64, and are skipped.
     const resolved = new Map();
-    for (const [ref, block] of blocks) {
-      let end = block.start;
+    const isBase64 = b => (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 47 && b <= 57) || b === 43 || b === 61;
+    for (const block of candidates) {
+      const { ref } = block;
+      if (resolved.has(ref)) continue;
+      let end = block.start, real = true;
       for (;;) {
         const bytes = new Uint8Array(await file.slice(end, end + CHUNK).arrayBuffer());
-        const lt = bytes.indexOf(60 /* < */);
-        if (lt >= 0) { end += lt; break; }
+        let i = 0;
+        while (i < bytes.length && isBase64(bytes[i])) i++;
+        if (i < bytes.length) { end += i; real = bytes[i] === 60 /* < */; break; }
         if (!bytes.length) break;
         end += bytes.length;
       }
+      if (!real || end === block.start) continue;
       const base64 = await file.slice(block.start, end).text();
       resolved.set(ref, SlideKitMedia.fromBlob(new Blob([SlideKitMedia.bytesFromBase64(base64)], { type: block.type })));
     }
