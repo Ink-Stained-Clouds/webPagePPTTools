@@ -55,7 +55,11 @@ const { readHTML } = require('../editor/portable');
     show.on('dialog', d => d.accept());
     const t1 = Date.now();
     await show.goto(pathToFileURL(file).href);
-    await show.locator('.sk-slide.is-active .sk-object-text').waitFor();
+    await show.locator('.sk-slide.is-active .sk-object-text').waitFor({ timeout: 8000 }).catch(async e => {
+      console.log('show state:', JSON.stringify({ errors: showErrors, slides: await show.locator('.sk-slide').count(), active: await show.locator('.sk-slide.is-active').count(),
+        text: await show.locator('.sk-object-text').count(), body: (await show.locator('body').innerText()).slice(0, 200) }));
+      throw e;
+    });
     console.log(`open exported file: ${Date.now() - t1} ms`);
     assert.equal(await show.locator('#sk-media-1').count() + await show.locator('#sk-media-0').count(), 1, 'only the page-1 image has been decoded');
     assert.match(await show.locator('.sk-slide.is-active img').getAttribute('src'), /^blob:/);
