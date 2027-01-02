@@ -1956,8 +1956,13 @@
       const reuse = context === builtContext;
       builtContext = context;
       // Old pages by spec text, so moved or duplicated pages are still reused.
+      // The page on screen is always rebuilt: the editor patches its elements in place (text
+      // edits, drags, crops), so its markup may no longer match the spec it was built from.
       const pool = new Map();
-      if (reuse) for (const s of slides) { if (s.key == null) continue; const bucket = pool.get(s.key) || []; bucket.push(s); pool.set(s.key, bucket); }
+      if (reuse) for (const s of slides) {
+        if (s.key == null || s === slides[current] || s.element.classList.contains('is-active')) continue;
+        const bucket = pool.get(s.key) || []; bucket.push(s); pool.set(s.key, bucket);
+      }
       const next = list.map(spec => {
         const key = keyOf(spec);
         const old = key != null && pool.get(key)?.shift();

@@ -40,7 +40,9 @@ const { readHTML } = require('../editor/portable');
     const html = fs.readFileSync(file, 'utf8');
     const projectAt = html.indexOf('id="slidekit-project-v1"'), mediaAt = html.indexOf('id="sk-media-0"'), initAt = html.lastIndexOf('SlideKitPortable.pageMedia');
     assert.ok(projectAt > 0 && mediaAt > initAt && initAt > projectAt, 'media come after the project and the startup script');
-    assert.equal((html.match(/id="sk-media-\d+"/g) || []).length, 2, 'one block per file (image and video)');
+    const blocks = [...html.matchAll(/id="sk-media-(\d+)" data-type="([^"]*)">/g)].map(m => `${m[1]}:${m[2]}`);
+    const refs = [...new Set(html.slice(projectAt, html.indexOf('</script>', projectAt)).match(/sk-media:\d+/g) || [])];
+    assert.equal(blocks.length, 2, `one block per file (image and video); blocks ${blocks}, refs in project ${refs}`);
     const saved = readHTML(html); // command-line reading turns refs back into data: URLs
     assert.equal(saved.slides[2].objects[0].src, 'data:video/mp4;base64,' + video.toString('base64'), 'the video survives byte for byte');
     assert.equal(saved.slides[0].objects[1].src, 'data:image/png;base64,' + bigPng);
