@@ -666,20 +666,33 @@
   let mediaResolver = null;
   const isMediaRef = src => typeof src === 'string' && src.startsWith('sk-media:');
   const safeProtocol = src => { try { return ['http:', 'https:', 'file:', 'blob:'].includes(new URL(src, document.baseURI).protocol); } catch (_) { return false; } };
-  function resolveSrc(src) {
+  // Refs that could not be resolved yet (their block not parsed), with what to fill in later.
+  const unresolved = [];
+  function resolveSrc(src, fill) {
     if (!isMediaRef(src)) return src;
-    return mediaResolver?.(src) || '';
+    const url = mediaResolver?.(src) || '';
+    if (!url && fill) unresolved.push({ src, fill });
+    return url;
   }
   function setMediaResolver(fn) { mediaResolver = typeof fn === 'function' ? fn : null; }
-  // Attach now if the element is already on a near page; otherwise when its page comes near.
+  /* Fill in everything that asked for a file before the file's block was parsed. */
+  function retryMedia() {
+    const list = unresolved.splice(0);
+    for (const { src, fill } of list) { const url = mediaResolver?.(src); if (url) fill(url); else unresolved.push({ src, fill }); }
+    for (const slide of document.querySelectorAll('.sk-slide.is-active')) {
+      attachSources(slide);
+      for (const near of [slide.previousElementSibling, slide.nextElementSibling]) if (near) attachSources(near);
+    }
+  }
+  // Video and audio wait until their page comes near (attachSources).
   function lazySource(media, src) {
     media.dataset.skSrc = src;
   }
   function attachSources(scope) {
     for (const media of scope.querySelectorAll('[data-sk-src]')) {
       const src = resolveSrc(media.dataset.skSrc);
+      if (!src) continue; // not parsed yet: retryMedia tries again
       delete media.dataset.skSrc;
-      if (!src) continue;
       media.src = src;
       if (media.autoplay) media.play().catch(() => { });
     }
@@ -715,7 +728,8 @@
   const loadedFonts = new Set();
   function installFonts(fonts) {
     for (const f of Array.isArray(fonts) ? fonts : []) {
-      const data = resolveSrc(f?.data);
+      // A font whose block isn't parsed yet installs once it is (retryMedia).
+      const data = resolveSrc(f?.data, () => installFonts([f]));
       if (!f || !isCustomFont(f.name) || typeof data !== 'string' || !/^(blob:|data:(font\/(woff2?|ttf|otf)|application\/(font-woff2?|x-font-(ttf|otf)|octet-stream|vnd\.ms-opentype));base64,)/.test(data)) continue;
       const key = f.name + ':' + String(f.data).length + ':' + String(f.data).slice(-24);
       if (loadedFonts.has(key)) continue;
@@ -1162,10 +1176,10 @@
         const fig = part(el('figure', 'sk-thumb sk-expand-card'), 'item-' + i, cfg);
         bindEntrance(fig, item);
         fig.tabIndex = 0;
-        fig.dataset.img = resolveSrc(item.src || '');
+        fig.dataset.img = resolveSrc(item.src || '', url => { fig.dataset.img = url; });
         fig.dataset.cap = item.cap || '';
         fig.dataset.type = item.type || 'image';
-        if (item.poster) fig.dataset.poster = resolveSrc(item.poster);
+        if (item.poster) fig.dataset.poster = resolveSrc(item.poster, url => { fig.dataset.poster = url; });
         const media = el(item.type === 'video' ? 'video' : 'img');
         media.alt = item.cap || '';
         if (item.type === 'video') {
@@ -1173,7 +1187,7 @@
           media.muted = true; media.loop = true; media.autoplay = !document.querySelector('.sk-embedded');
           media.setAttribute('playsinline', '');
           media.setAttribute('preload', 'metadata');
-          if (item.poster) media.poster = resolveSrc(item.poster);
+          if (item.poster) media.poster = resolveSrc(item.poster, url => { media.poster = url; });
         }
         const size = (nw, nh) => {
           const maxW = 158, maxH = 210;
@@ -1187,7 +1201,7 @@
           media.addEventListener('load', () => size(media.naturalWidth, media.naturalHeight));
         }
         if (item.type === 'video') lazySource(media, item.src || '');
-        else media.src = resolveSrc(item.src || '');
+        else media.src = resolveSrc(item.src || '', url => { media.src = url; });
         fig.append(media, el('span', null, item.cap || ''));
         grid.append(fig);
       });
@@ -1353,7 +1367,7 @@
           const src = typeof obj.src === 'string' ? obj.src.trim() : '';
           if (src) {
             // Images resolve at once (small, and pages may need their size); refs decode on first use.
-            if (isMediaRef(src)) img.src = resolveSrc(src);
+            if (isMediaRef(src)) img.src = resolveSrc(src, url => { img.src = url; });
             else if (safeProtocol(src) || /^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(src)) img.src = src;
           }
           img.decoding = 'async';
@@ -2398,5 +2412,5 @@
     return deck;
   }
 
-  global.SlideKit = { create, render, layouts, renderObjectText, installFonts, fontStack, isCustomFont, parseAspect, aspect: () => ASPECT, lineGeometry, styleParagraph, paraKeys: ['align', 'lineHeight', 'spaceBefore', 'indent', 'fill', 'border', 'borderColor'], textRuns, mergeRuns, sliceRuns, styleRun, runKeys: RUN_KEYS, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, setMediaResolver, resolveSrc, isMediaRef, version: '1.1.0' };
+  global.SlideKit = { create, render, layouts, renderObjectText, installFonts, fontStack, isCustomFont, parseAspect, aspect: () => ASPECT, lineGeometry, styleParagraph, paraKeys: ['align', 'lineHeight', 'spaceBefore', 'indent', 'fill', 'border', 'borderColor'], textRuns, mergeRuns, sliceRuns, styleRun, runKeys: RUN_KEYS, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, setMediaResolver, resolveSrc, isMediaRef, retryMedia, version: '1.1.0' };
 })(window);

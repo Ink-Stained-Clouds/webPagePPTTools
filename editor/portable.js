@@ -375,8 +375,11 @@
     const init = `(() => {
       const config = SlideKitPortable.getProject(document);
       // Big files at the end of this file decode when a page first needs them.
+      // The blocks come after this script: until the document has loaded they are not parsed
+      // yet, and elements that asked for them are filled in as soon as it has.
       const resolveMedia = SlideKitPortable.pageMedia(document);
       SlideKit.setMediaResolver(resolveMedia);
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => SlideKit.retryMedia(), { once: true });
       const deck = SlideKit.render(config);
       const start = ${Number.isSafeInteger(start) ? start : 0};
       if (start > 0) deck.goTo(start);
@@ -481,7 +484,7 @@
       for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
       return out;
     };
-    return ref => {
+    const decode = ref => {
       if (urls.has(ref)) return urls.get(ref);
       const node = doc.getElementById('sk-media-' + ref.slice(MEDIA_REF.length));
       if (!node) return null;
@@ -492,6 +495,7 @@
       urls.set(ref, url);
       return url;
     };
+    return decode;
   }
   /* Add kept show annotations ({ pageIndex: inkObject }) to a copy of the project. */
   function withInk(config, objectsByPage) {
