@@ -315,7 +315,8 @@
 
   function buildGLTF(node, onReady) {
     const group = new T.Group();
-    const src = typeof node.src === 'string' ? node.src.trim() : '';
+    let src = typeof node.src === 'string' ? node.src.trim() : '';
+    if (global.SlideKit?.isMediaRef?.(src)) src = global.SlideKit.resolveSrc(src);
     if (!src || !T.GLTFLoader) return group;
     let ok = false;
     try { const url = new URL(src, document.baseURI); ok = ['http:', 'https:', 'file:', 'blob:'].includes(url.protocol) || /^data:(model\/gltf-binary|model\/gltf\+json|application\/octet-stream|application\/json);base64,/i.test(src); } catch (_) { }

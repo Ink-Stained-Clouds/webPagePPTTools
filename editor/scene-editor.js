@@ -159,16 +159,10 @@ window.createSceneEditor = function ({ host, changed, refresh, setOrbit }) {
       if (!file) return;
       if (file.size > 25 * 1024 * 1024) { status.textContent = '模型文件需小于 25 MB。'; return; }
       if (/\.gltf$/i.test(file.name)) status.textContent = '.gltf 若引用外部 .bin 或贴图将无法嵌入，建议导出为单文件 .glb。';
-      const reader = new FileReader();
-      reader.onload = () => {
-        const mime = /\.glb$/i.test(file.name) ? 'model/gltf-binary' : 'model/gltf+json';
-        const data = String(reader.result).replace(/^data:[^;]*;/, `data:${mime};`);
-        obj.nodes.push({ id: uniqueId(obj, 'model'), kind: 'gltf', src: data, name: file.name.replace(/\.(glb|gltf)$/i, '') });
-        selectedNode = obj.nodes.length - 1;
-        changed();
-      };
-      reader.onerror = () => { status.textContent = '无法读取该文件。'; };
-      reader.readAsDataURL(file);
+      const mime = /\.glb$/i.test(file.name) ? 'model/gltf-binary' : 'model/gltf+json';
+      obj.nodes.push({ id: uniqueId(obj, 'model'), kind: 'gltf', src: SlideKitMedia.fromBlob(file, mime), name: file.name.replace(/\.(glb|gltf)$/i, '') });
+      selectedNode = obj.nodes.length - 1;
+      changed();
     });
     head.append(button('导入 GLB / GLTF', () => upload.click()), upload);
     root.append(head, status);

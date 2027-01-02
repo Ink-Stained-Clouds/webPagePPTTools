@@ -654,13 +654,35 @@
     media.preload = 'metadata';
     if (kind === 'video') media.playsInline = true;
     const src = typeof obj.src === 'string' ? obj.src.trim() : '';
-    if (src) {
-      try {
-        const url = new URL(src, document.baseURI);
-        if (['http:', 'https:', 'file:', 'blob:'].includes(url.protocol) || /^data:(video|audio)\/[\w.+-]+;base64,/i.test(src)) media.src = src;
-      } catch (_) { /* Invalid source: leave the player empty. */ }
-    }
+    if (src && (isMediaRef(src) || /^data:(video|audio)\/[\w.+-]+;base64,/i.test(src) || safeProtocol(src))) lazySource(media, src);
     return media;
+  }
+
+  /* ---------------- Media sources ----------------
+     Exported files keep big media at the end of the HTML and refer to them as "sk-media:N".
+     A resolver (set by the page) turns a ref into a blob: URL the first time it is needed.
+     Video and audio get their source only when their page is at or next to the current one,
+     so a deck with 300 MB of video opens without decoding any of it. */
+  let mediaResolver = null;
+  const isMediaRef = src => typeof src === 'string' && src.startsWith('sk-media:');
+  const safeProtocol = src => { try { return ['http:', 'https:', 'file:', 'blob:'].includes(new URL(src, document.baseURI).protocol); } catch (_) { return false; } };
+  function resolveSrc(src) {
+    if (!isMediaRef(src)) return src;
+    return mediaResolver?.(src) || '';
+  }
+  function setMediaResolver(fn) { mediaResolver = typeof fn === 'function' ? fn : null; }
+  // Attach now if the element is already on a near page; otherwise when its page comes near.
+  function lazySource(media, src) {
+    media.dataset.skSrc = src;
+  }
+  function attachSources(scope) {
+    for (const media of scope.querySelectorAll('[data-sk-src]')) {
+      const src = resolveSrc(media.dataset.skSrc);
+      delete media.dataset.skSrc;
+      if (!src) continue;
+      media.src = src;
+      if (media.autoplay) media.play().catch(() => { });
+    }
   }
 
   /* Links: next | prev | first | last | slide:N | http(s)/mailto URL. */
@@ -693,13 +715,14 @@
   const loadedFonts = new Set();
   function installFonts(fonts) {
     for (const f of Array.isArray(fonts) ? fonts : []) {
-      if (!f || !isCustomFont(f.name) || typeof f.data !== 'string' || !/^(blob:|data:(font\/(woff2?|ttf|otf)|application\/(font-woff2?|x-font-(ttf|otf)|octet-stream|vnd\.ms-opentype));base64,)/.test(f.data)) continue;
-      const key = f.name + ':' + f.data.length;
+      const data = resolveSrc(f?.data);
+      if (!f || !isCustomFont(f.name) || typeof data !== 'string' || !/^(blob:|data:(font\/(woff2?|ttf|otf)|application\/(font-woff2?|x-font-(ttf|otf)|octet-stream|vnd\.ms-opentype));base64,)/.test(data)) continue;
+      const key = f.name + ':' + String(f.data).length + ':' + String(f.data).slice(-24);
       if (loadedFonts.has(key)) continue;
       loadedFonts.add(key);
       const style = document.createElement('style');
       style.dataset.skFont = f.name;
-      style.textContent = `@font-face{font-family:"${f.name.replace(/"/g, '')}";src:url(${f.data});font-display:swap}`;
+      style.textContent = `@font-face{font-family:"${f.name.replace(/"/g, '')}";src:url(${data});font-display:swap}`;
       document.head.append(style);
     }
   }
@@ -1139,10 +1162,10 @@
         const fig = part(el('figure', 'sk-thumb sk-expand-card'), 'item-' + i, cfg);
         bindEntrance(fig, item);
         fig.tabIndex = 0;
-        fig.dataset.img = item.src || '';
+        fig.dataset.img = resolveSrc(item.src || '');
         fig.dataset.cap = item.cap || '';
         fig.dataset.type = item.type || 'image';
-        if (item.poster) fig.dataset.poster = item.poster;
+        if (item.poster) fig.dataset.poster = resolveSrc(item.poster);
         const media = el(item.type === 'video' ? 'video' : 'img');
         media.alt = item.cap || '';
         if (item.type === 'video') {
@@ -1150,7 +1173,7 @@
           media.muted = true; media.loop = true; media.autoplay = !document.querySelector('.sk-embedded');
           media.setAttribute('playsinline', '');
           media.setAttribute('preload', 'metadata');
-          if (item.poster) media.poster = item.poster;
+          if (item.poster) media.poster = resolveSrc(item.poster);
         }
         const size = (nw, nh) => {
           const maxW = 158, maxH = 210;
@@ -1163,8 +1186,8 @@
         } else {
           media.addEventListener('load', () => size(media.naturalWidth, media.naturalHeight));
         }
-        media.src = item.src || '';
-        if (item.type === 'video' && media.autoplay) media.play().catch(() => { });
+        if (item.type === 'video') lazySource(media, item.src || '');
+        else media.src = resolveSrc(item.src || '');
         fig.append(media, el('span', null, item.cap || ''));
         grid.append(fig);
       });
@@ -1329,11 +1352,11 @@
           }
           const src = typeof obj.src === 'string' ? obj.src.trim() : '';
           if (src) {
-            try {
-              const url = new URL(src, document.baseURI);
-              if (['http:', 'https:', 'file:', 'blob:'].includes(url.protocol) || /^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(src)) img.src = src;
-            } catch (_) { /* Invalid source: leave the image empty. */ }
+            // Images resolve at once (small, and pages may need their size); refs decode on first use.
+            if (isMediaRef(src)) img.src = resolveSrc(src);
+            else if (safeProtocol(src) || /^data:image\/(png|jpeg|gif|webp|avif);base64,/i.test(src)) img.src = src;
           }
+          img.decoding = 'async';
           box.append(img);
         } else if (obj.type === 'line') {
           box.append(lineSvg(obj, geometry));
@@ -1790,6 +1813,8 @@
       slides.forEach((slide, index) => slide.element.classList.toggle('is-active', index === current));
       const last = slides[slides.length - 1];
       document.body.classList.toggle('sk-is-thanks', !!(last && last.config.type === 'thankyou' && current === slides.length - 1));
+      // Video and audio load for this page and its neighbours only; far pages stay empty.
+      for (const i of [current, current + 1, current - 1]) if (slides[i]) attachSources(slides[i].element);
       dismissPreview();
       if (options.onSlideChange) options.onSlideChange(current, slides[current]);
       deck.dispatchEvent(new CustomEvent('slidekit:slide', { detail: { index: current } }));
@@ -1916,13 +1941,52 @@
       syncUI();
     }
 
+    /* Rebuild the deck from a list of slide specs. Pages whose spec is unchanged since they were
+       built keep their elements (and loaded media), so editing one page of a 60-page deck
+       rebuilds that page only. A page also rebuilds when anything it depends on outside its own
+       spec changed: masters, aspect, footer, theme and fonts all count. */
+    const keyOf = spec => { try { return JSON.stringify(spec); } catch (_) { return null; } };
+    // Footers are repainted on every rebuild (renumber) and fonts are global, so only what the
+    // page markup itself is built from counts here.
+    const contextKey = () => keyOf([options.masters || null, options.aspect || null, options.theme || null, ASPECT]);
+    let builtContext = null;
     function rebuild(list, keepIndex) {
-      deck.replaceChildren();
-      dotsNav.replaceChildren();
+      list = list || [];
+      const context = contextKey();
+      const reuse = context === builtContext;
+      builtContext = context;
+      // Old pages by spec text, so moved or duplicated pages are still reused.
+      const pool = new Map();
+      if (reuse) for (const s of slides) { if (s.key == null) continue; const bucket = pool.get(s.key) || []; bucket.push(s); pool.set(s.key, bucket); }
+      const next = list.map(spec => {
+        const key = keyOf(spec);
+        const old = key != null && pool.get(key)?.shift();
+        if (old) {
+          old.config = spec;
+          // Editor marks belong to the current selection, which the editor repaints after this.
+          old.element.querySelectorAll('.canvas-inline-text, .grid-editor, .object-resize, .object-rotate, .selection-bounds, .line-end, .crop-handle, .canvas-grid, .canvas-guide, .canvas-ruler, .object-marquee, .sk-ink-layer').forEach(n => n.remove());
+          const marks = ['is-selected', 'is-primary', 'is-locked', 'is-editing-text', 'is-editing-grid', 'is-cropping', 'is-part-selected', 'is-node-selected', 'sk-3d-editing'];
+          old.element.querySelectorAll(marks.map(c => '.' + c).join(',')).forEach(n => n.classList.remove(...marks));
+          old.element.classList.remove(...T_CLASSES);
+          return old;
+        }
+        const built = buildSlide(spec);
+        built.key = key;
+        return built;
+      });
+      // Put the elements in order, removing the ones not reused.
+      const keep = new Set(next.map(s => s.element));
+      for (const s of slides) if (!keep.has(s.element)) s.element.remove();
+      next.forEach((s, i) => { if (deck.children[i] !== s.element) deck.insertBefore(s.element, deck.children[i] || null); });
       slides.length = 0;
+      slides.push(...next);
+      dotsNav.replaceChildren();
       dots.length = 0;
-      (list || []).forEach(spec => add(spec));
+      slides.forEach(built => { const dot = makeDot(built); dots.push(dot); dotsNav.append(dot); });
+      renumber();
       current = clamp(keepIndex || 0, 0, Math.max(0, slides.length - 1));
+      // A page kept across the rebuild must have its timeline replayed as if new.
+      timelineSlide = null;
       if (slides[current]) deck.scrollTo({ top: slides[current].element.offsetTop, behavior: 'auto' });
       syncUI();
     }
@@ -2329,5 +2393,5 @@
     return deck;
   }
 
-  global.SlideKit = { create, render, layouts, renderObjectText, installFonts, fontStack, isCustomFont, parseAspect, aspect: () => ASPECT, lineGeometry, styleParagraph, paraKeys: ['align', 'lineHeight', 'spaceBefore', 'indent', 'fill', 'border', 'borderColor'], textRuns, mergeRuns, sliceRuns, styleRun, runKeys: RUN_KEYS, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, version: '1.1.0' };
+  global.SlideKit = { create, render, layouts, renderObjectText, installFonts, fontStack, isCustomFont, parseAspect, aspect: () => ASPECT, lineGeometry, styleParagraph, paraKeys: ['align', 'lineHeight', 'spaceBefore', 'indent', 'fill', 'border', 'borderColor'], textRuns, mergeRuns, sliceRuns, styleRun, runKeys: RUN_KEYS, applyImageCrop, cropValues, objectTypes: OBJECT_TYPES, setMediaResolver, resolveSrc, isMediaRef, version: '1.1.0' };
 })(window);

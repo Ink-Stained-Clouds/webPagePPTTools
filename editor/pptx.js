@@ -6,46 +6,60 @@
 (function (global) {
   'use strict';
 
-  /* ---------------- zip ---------------- */
-  async function unzip(buffer) {
-    const bytes = new Uint8Array(buffer);
-    const view = new DataView(buffer);
+  /* ---------------- zip ----------------
+     Reads straight from the File (or Blob): only the directory and the parts asked for are
+     loaded, so a 340 MB deck never sits in memory as one buffer. Media are handed out as Blobs
+     — an uncompressed entry is just a slice of the file on disk. XML parts are cached. */
+  async function unzip(source) {
+    const file = source instanceof Blob ? source : new Blob([source]);
+    const readAt = async (start, length) => new DataView(await file.slice(start, start + length).arrayBuffer());
+    const tailLen = Math.min(file.size, 65557);
+    const tail = await readAt(file.size - tailLen, tailLen);
     let eocd = -1;
-    for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
-      if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
-    }
+    for (let i = tailLen - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
     if (eocd < 0) throw new Error('不是有效的 .pptx（找不到 zip 目录）');
-    const count = view.getUint16(eocd + 10, true);
-    let p = view.getUint32(eocd + 16, true);
+    const count = tail.getUint16(eocd + 10, true);
+    const dirSize = tail.getUint32(eocd + 12, true), dirStart = tail.getUint32(eocd + 16, true);
+    const dir = await readAt(dirStart, dirSize);
     const utf8 = new TextDecoder('utf-8');
     const entries = new Map();
-    for (let n = 0; n < count; n++) {
-      if (view.getUint32(p, true) !== 0x02014b50) throw new Error('zip 目录损坏');
-      const method = view.getUint16(p + 10, true);
-      const compSize = view.getUint32(p + 20, true);
-      const nameLen = view.getUint16(p + 28, true), extraLen = view.getUint16(p + 30, true), commentLen = view.getUint16(p + 32, true);
-      const local = view.getUint32(p + 42, true);
-      const name = utf8.decode(bytes.subarray(p + 46, p + 46 + nameLen));
+    for (let n = 0, p = 0; n < count; n++) {
+      if (dir.getUint32(p, true) !== 0x02014b50) throw new Error('zip 目录损坏');
+      const method = dir.getUint16(p + 10, true);
+      const compSize = dir.getUint32(p + 20, true), rawSize = dir.getUint32(p + 24, true);
+      const nameLen = dir.getUint16(p + 28, true), extraLen = dir.getUint16(p + 30, true), commentLen = dir.getUint16(p + 32, true);
+      const local = dir.getUint32(p + 42, true);
+      const name = utf8.decode(new Uint8Array(dir.buffer, dir.byteOffset + p + 46, nameLen));
       p += 46 + nameLen + extraLen + commentLen;
-      const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
-      entries.set(name, { method, data: bytes.subarray(start, start + compSize) });
+      entries.set(name, { method, local, compSize, rawSize });
+    }
+    async function dataStart(entry) {
+      if (entry.start == null) {
+        const head = await readAt(entry.local, 30);
+        entry.start = entry.local + 30 + head.getUint16(26, true) + head.getUint16(28, true);
+      }
+      return entry.start;
+    }
+    // The part as a Blob (decompressed if needed). Nothing is kept in memory for stored parts.
+    async function blobOf(name, type = '') {
+      const entry = entries.get(name);
+      if (!entry) return null;
+      const start = await dataStart(entry);
+      const raw = file.slice(start, start + entry.compSize);
+      if (entry.method === 0) return new Blob([raw], { type });
+      if (entry.method !== 8) throw new Error(`不支持的压缩方式 ${entry.method}：${name}`);
+      const out = await new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+      return type ? new Blob([out], { type }) : out;
     }
     const cache = new Map();
     async function bytesOf(name) {
-      const entry = entries.get(name);
-      if (!entry) return null;
-      if (cache.has(name)) return cache.get(name);
-      let out;
-      if (entry.method === 0) out = entry.data;
-      else if (entry.method === 8) {
-        const stream = new Blob([entry.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-        out = new Uint8Array(await new Response(stream).arrayBuffer());
-      } else throw new Error(`不支持的压缩方式 ${entry.method}：${name}`);
-      cache.set(name, out);
-      return out;
+      if (!entries.has(name)) return null;
+      if (!cache.has(name)) cache.set(name, blobOf(name).then(b => b.arrayBuffer()).then(a => new Uint8Array(a)));
+      return cache.get(name);
     }
-    return { has: name => entries.has(name), bytes: bytesOf, size: name => entries.get(name)?.data.length || 0,
-      text: async name => { const b = await bytesOf(name); return b ? utf8.decode(b) : null; } };
+    return { has: name => entries.has(name), bytes: bytesOf, blob: blobOf, size: name => entries.get(name)?.rawSize || entries.get(name)?.compSize || 0,
+      text: async name => { const b = await bytesOf(name); return b ? utf8.decode(b) : null; },
+      forget: name => cache.delete(name) };
   }
 
   /* ---------------- xml helpers (match by local name, ignore prefixes) ---------------- */
@@ -131,15 +145,19 @@
   const mimeOf = name => ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml',
     mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav' })[name.split('.').pop().toLowerCase()] || '';
 
+  /* A media part as a URL. In the editor (SlideKitMedia present) it is a blob: URL over the
+     part's bytes — no base64 copy, and stored parts are read from disk on demand. Elsewhere
+     (command-line tools) it is a data: URL as before. */
   async function dataURL(zip, path) {
-    const b = await zip.bytes(path);
-    if (!b) return '';
-    const blob = new Blob([b], { type: mimeOf(path) || 'application/octet-stream' });
+    const type = mimeOf(path) || 'application/octet-stream';
+    const blob = await zip.blob(path, type);
+    if (!blob) return '';
+    if (global.SlideKitMedia?.fromBlob) return global.SlideKitMedia.fromBlob(blob, type);
     return new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); });
   }
 
-  async function read(buffer, { name = '' } = {}) {
-    const zip = await unzip(buffer);
+  async function read(source, { name = '' } = {}) {
+    const zip = await unzip(source);
     const warnings = [];
     const warn = msg => { if (!warnings.includes(msg)) warnings.push(msg); };
     const presPart = 'ppt/presentation.xml';
@@ -1037,7 +1055,7 @@
       else if (rel) {
         // Always embed so nothing goes missing; very large media make the HTML big, so say so.
         media.src = await dataURL(ctx.zip, rel.target);
-        if (ctx.zip.size(rel.target) > MEDIA_LIMIT) ctx.warn(`已嵌入较大的音视频（${rel.target.split('/').pop()}，约 ${Math.round(ctx.zip.size(rel.target) / 1048576)} MB），导出的 HTML 会相应变大。`);
+        if (ctx.zip.size(rel.target) > MEDIA_LIMIT) ctx.warn(`已嵌入较大的音视频（${rel.target.split('/').pop()}，约 ${Math.round(ctx.zip.size(rel.target) / 1048576)} MB），会一起保存在导出的 HTML 里。`);
       }
       if (name) media.layerName = name.slice(0, 80);
       out.objects.push(media);

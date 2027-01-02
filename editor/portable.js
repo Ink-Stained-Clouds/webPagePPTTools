@@ -322,15 +322,40 @@
     };
   }
 
-  /* media: optional (blobUrl) => dataUrl. The editor keeps big files as short blob: URLs; the
-     project is serialized with those short references and each one is swapped for its data
-     URL only at the very end, so a 50 MB video is copied once instead of being stringified,
-     parsed and stringified again. (Data URLs contain no '<', so they need no escaping.) */
+  /* One file, fast to open, light on memory.
+     Big files are not written into the project JSON. The project refers to each by id
+     ("sk-media:3"), and the files sit at the very end of the HTML as
+       <script type="application/octet-stream" id="sk-media-3" data-type="video/mp4">base64…</script>
+     so the page (styles, scripts, project, first slide) arrives and renders before the media
+     text is even parsed. Each file becomes a Blob only when it's needed, and its base64 text is
+     dropped from the page right after. Files written before this (data: URLs inline) still open.
+
+     media: (blobUrl) => Blob | null. When given, build() returns parts for
+     SlideKitMedia.toBlob: strings, and { base64Of: Blob } that are encoded in chunks as the file
+     is written, so a 400 MB export never exists as one string. Without it, build() returns the
+     HTML string (command-line tools, or projects without blob: URLs). */
+  const MEDIA_REF = 'sk-media:';
   function build(config, assets, { edit = false, start = 0, stripNotes = false, viewOnly = false, media = null } = {}) {
     if (stripNotes) config = { ...config, slides: config.slides.map(({ notes, ...slide }) => slide) };
     let projectJSON = encode(config);
-    if (media) projectJSON = projectJSON.replace(/"(blob:[^"\\]+)"/g, (m, url) => { const data = media(url); return data ? `"${data}"` : m; });
+    const files = [];
+    if (media) {
+      const ids = new Map();
+      projectJSON = projectJSON.replace(/"(blob:[^"\\]+)"/g, (m, url) => {
+        const blob = media(url);
+        if (!blob) return m;
+        if (!ids.has(url)) { ids.set(url, files.length); files.push(blob); }
+        return `"${MEDIA_REF}${ids.get(url)}"`;
+      });
+    }
     const data = `<script type="application/json" id="${dataId}">${projectJSON}</script>`;
+    // Placed last in <body>: after the scripts that render the show.
+    const mediaParts = files.flatMap((blob, i) => [`<script type="application/octet-stream" id="sk-media-${i}" data-type="${String(blob.type || 'application/octet-stream').replace(/[^\w.+\/-]/g, '')}">`, { base64Of: blob }, '</script>']);
+    const finish = html => {
+      if (!media) return html;
+      const at = html.lastIndexOf('</body>');
+      return [html.slice(0, at), ...mediaParts, html.slice(at)];
+    };
     // A play-only file leaves out the editor (and its re-open button); only the runtime ships.
     // A full export carries the editor gzip-packed (see packedAssets in cli/slidekit.js).
     const shipped = viewOnly ? {} : assets.packed
@@ -345,10 +370,13 @@
       (config.masters || []).some(m => m.objects?.some(o => o?.type === 'scene3d'));
     const sceneRuntime = assets.three && assets.scene && (edit || has3d) ? code(assets.three) + code(assets.scene) : '';
     if (edit) {
-      return makeDocument(style(assets.css + '\n' + assets.editorCss), assets.editorBody + data + resources + bootstrap() + initAssets + sceneRuntime + code(assets.core) + code(assets.canvas) + code(assets.editor), 'ed-body');
+      return finish(makeDocument(style(assets.css + '\n' + assets.editorCss), assets.editorBody + data + resources + bootstrap() + initAssets + sceneRuntime + code(assets.core) + code(assets.canvas) + code(assets.editor), 'ed-body'));
     }
     const init = `(() => {
       const config = SlideKitPortable.getProject(document);
+      // Big files at the end of this file decode when a page first needs them.
+      const resolveMedia = SlideKitPortable.pageMedia(document);
+      SlideKit.setMediaResolver(resolveMedia);
       const deck = SlideKit.render(config);
       const start = ${Number.isSafeInteger(start) ? start : 0};
       if (start > 0) deck.goTo(start);
@@ -380,21 +408,83 @@
         let assets;
         try { assets = await SlideKitPortable.unpackAssets(SlideKitAssets); }
         catch (err) { alert('这个浏览器无法解压编辑器（需要较新的 Chrome、Edge、Firefox 或 Safari 16.4+）：' + err.message); return; }
+        // Every media ref becomes a blob: URL; the editor adopts the same Blobs (window.__skMedia
+        // survives document.write), so nothing is decoded or copied twice.
+        project = SlideKitPortable.resolveMedia(JSON.parse(JSON.stringify(project)), resolveMedia);
         const html = SlideKitPortable.build(project, assets, { edit: true });
         document.open(); document.write(html); document.close();
       });
     })();`;
     const editButton = '<div class="sk-project-actions"><button type="button" id="sk-presenter">演讲者视图</button>' + (viewOnly ? '' : '<button type="button" id="sk-edit-project">编辑工程</button>') + '</div>';
     const editStyle = '.sk-project-actions{position:fixed;right:16px;bottom:16px;z-index:115;display:flex;gap:6px}.sk-project-actions button{padding:8px 12px;border:1px solid var(--sk-line);border-radius:8px;background:var(--sk-bg);color:var(--sk-fg);cursor:pointer}@media(max-width:700px){.sk-project-actions{bottom:63px}}@media print{.sk-project-actions{display:none}}';
-    return makeDocument(style(assets.css + '\n' + editStyle), editButton + data + resources + bootstrap() + initAssets +
+    return finish(makeDocument(style(assets.css + '\n' + editStyle), editButton + data + resources + bootstrap() + initAssets +
       (config.background === 'fluid' && assets.ink && assets.fluid ? code(assets.ink) + code(assets.fluid) : '') + sceneRuntime + code(assets.core) +
-      (assets.annotate ? code(assets.annotate) : '') + (assets.show ? code(assets.show) : '') + code(init));
+      (assets.annotate ? code(assets.annotate) : '') + (assets.show ? code(assets.show) : '') + code(init)));
   }
 
+  /* Media blocks at the end of the file: id → { type, text or start/end }.
+     In a page: the <script> nodes (decoded lazily, then removed). From text (opening a file in
+     the editor, or the command line): positions, so nothing is copied until a file is used. */
+  function mediaIndex(source) {
+    const index = new Map();
+    const re = /<script type="application\/octet-stream" id="sk-media-(\d+)" data-type="([^"]*)">/g;
+    let m;
+    while ((m = re.exec(source))) {
+      const start = m.index + m[0].length;
+      const end = source.indexOf('</script>', start);
+      index.set(MEDIA_REF + m[1], { type: m[2], start, end });
+      re.lastIndex = end;
+    }
+    return index;
+  }
+  // Swap sk-media:N refs in a project for what resolve(ref) returns (blob: URL or data: URL).
+  function resolveMedia(config, resolve) {
+    const walk = node => {
+      if (Array.isArray(node)) node.forEach((v, i) => { if (typeof v === 'string' && v.startsWith(MEDIA_REF)) node[i] = resolve(v) ?? v; else if (v && typeof v === 'object') walk(v); });
+      else if (node && typeof node === 'object') for (const k of Object.keys(node)) { const v = node[k]; if (typeof v === 'string' && v.startsWith(MEDIA_REF)) node[k] = resolve(v) ?? v; else if (v && typeof v === 'object') walk(v); }
+    };
+    walk(config);
+    return config;
+  }
+  /* The project from an exported HTML text. Media come back as data: URLs (command line), or —
+     in the editor, with SlideKitMedia — as blob: URLs decoded straight from the text. */
   function readHTML(source) {
     const match = /<script type="application\/json" id="slidekit-project-v1">([^<]*)<\/script>/.exec(source);
     if (!match) throw new Error('不是包含工程数据的 SlideKit HTML 文件');
-    return JSON.parse(match[1]);
+    const config = JSON.parse(match[1]);
+    if (!match[1].includes(MEDIA_REF)) return config;
+    const index = mediaIndex(source);
+    const media = root?.SlideKitMedia;
+    return resolveMedia(config, ref => {
+      const at = index.get(ref);
+      if (!at) return null;
+      const text = source.slice(at.start, at.end);
+      return media ? media.fromBlob(new Blob([media.bytesFromBase64(text)], { type: at.type })) : `data:${at.type};base64,${text}`;
+    });
+  }
+  /* In an opened export: turn each media block into a Blob the first time a page needs it.
+     Returns resolve(ref) → blob: URL, and keeps a Map of URL → Blob in window.__skMedia so the
+     editor (opened from this page) can adopt them without another copy. */
+  function pageMedia(doc) {
+    const made = root.__skMedia instanceof Map ? root.__skMedia : (root.__skMedia = new Map());
+    const urls = new Map();
+    const bytesFrom = text => {
+      if (Uint8Array.fromBase64) { try { return Uint8Array.fromBase64(text); } catch (_) { } }
+      const bin = root.atob(text); const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    };
+    return ref => {
+      if (urls.has(ref)) return urls.get(ref);
+      const node = doc.getElementById('sk-media-' + ref.slice(MEDIA_REF.length));
+      if (!node) return null;
+      const blob = new Blob([bytesFrom(node.textContent)], { type: node.dataset.type || '' });
+      node.remove(); // drop the base64 text once the bytes exist
+      const url = URL.createObjectURL(blob);
+      made.set(url, blob);
+      urls.set(ref, url);
+      return url;
+    };
   }
   /* Add kept show annotations ({ pageIndex: inkObject }) to a copy of the project. */
   function withInk(config, objectsByPage) {
@@ -413,7 +503,7 @@
     const text = await new Response(new Blob([bin]).stream().pipeThrough(new root.DecompressionStream('gzip'))).text();
     return Object.assign(assets, JSON.parse(text));
   }
-  const api = { build, getProject, readHTML, presenter, closePresenter, mediaSlots, localRefs, bundle, lockNotes, unlockNotes, withInk, unpackAssets };
+  const api = { build, getProject, readHTML, presenter, closePresenter, mediaSlots, localRefs, bundle, lockNotes, unlockNotes, withInk, unpackAssets, pageMedia, resolveMedia, mediaIndex, MEDIA_REF };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SlideKitPortable = api;
 })(typeof window !== 'undefined' ? window : null);

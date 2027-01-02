@@ -91,14 +91,40 @@
     return false;
   }
   window.SlideKitSaveBlob = saveBlob;
-  function download(name, text, mime) {
-    const blob = new Blob([text], { type: mime || 'text/plain' });
+  /* content: a string, a Blob, or the parts build() returns for projects with big files
+     (assembled as a stream, so a 400 MB file never exists as one string). */
+  async function download(name, content, mime) {
+    const type = mime || 'text/plain';
+    const blob = content instanceof Blob ? content
+      : Array.isArray(content) ? await SlideKitMedia.toBlob(content, type)
+      : new Blob([content], { type });
     if (saveBlob(name, blob)) return;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = name;
     a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    // A big file may take a moment to be handed to the download; free the URL later.
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  /* Export wrapper: shows progress for big projects and keeps the button from being pressed twice. */
+  let exporting = false;
+  async function exportFile(name, make, mime) {
+    if (exporting) return false;
+    exporting = true;
+    const big = SlideKitMedia.entries(JSON.stringify(state.config)).reduce((n, f) => n + f.blob.size, 0) > 20 * 1024 * 1024;
+    if (big) { draftMessage.textContent = '正在生成文件…'; document.body.classList.add('ed-busy'); }
+    try {
+      await new Promise(r => setTimeout(r)); // let the message paint
+      await download(name, await make(), mime);
+      return true;
+    } catch (err) {
+      alert('导出失败：' + err.message);
+      return false;
+    } finally {
+      exporting = false;
+      document.body.classList.remove('ed-busy');
+      if (big && draftMessage.textContent === '正在生成文件…') draftMessage.textContent = '已发起导出 · 请确认下载完成';
+    }
   }
 
   /* ---------------- 缩略图栏 ---------------- */
@@ -814,8 +840,12 @@
         }
         draftFailed = false;
         draftMessage.classList.remove('is-warning');
-      } catch (_) {
-        showDraftFailure('本地草稿保存失败（空间不足或存储受限）· 请导出工程');
+      } catch (err) {
+        // Say how much room is missing, so the author knows to export (Ctrl+S keeps working).
+        const mb = n => Math.max(1, Math.round(n / 1048576));
+        showDraftFailure(err?.name === 'QuotaExceededError' && err.need
+          ? `本地草稿需要约 ${mb(err.need)} MB，浏览器只剩约 ${mb(err.free)} MB · 文字改动已无法自动保存，请导出 HTML`
+          : '本地草稿保存失败（空间不足或存储受限）· 请导出工程');
       }
     });
     return draftChain;
@@ -1101,6 +1131,8 @@
     checkpoint();
     editorSyncing = true;
     deck.setOption('masters', state.config.masters);
+    // The deck keeps pages whose spec didn't change, so a copy is still needed (the deck must not
+    // share objects with the project the editor mutates) but only changed pages are rebuilt.
     deck.rebuild(deepClone(state.config.slides), state.selected);
     deck.setOption('transition', state.config.transition);
     canvasEditor.mark();
@@ -1300,14 +1332,15 @@
 
   function exportJSON() {
     canvasEditor.finishTextEdit();
-    download((state.config.brand || 'deck') + '.slidekit.json', SlideKitMedia.externalJSON(state.config, 2), 'application/json');
-    markExported();
+    exportFile((state.config.brand || 'deck') + '.slidekit.json', () => SlideKitMedia.jsonParts(JSON.stringify(state.config, null, 2)), 'application/json')
+      .then(ok => { if (ok) markExported(); });
   }
 
   /* Local references (relative paths, file:) are embedded on export; web addresses stay as links.
      First try to load each one relative to this page; whatever is left can come from a folder the
      author picks. Successfully embedded files also replace the reference in the open project. */
-  const blobToDataURL = blob => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); });
+  // Bundled local files are registered as Blobs (no base64 copy in memory).
+  const blobToDataURL = blob => Promise.resolve(SlideKitMedia.fromBlob(blob));
   const MEDIA_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml',
     mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/mp4', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', glb: 'model/gltf-binary', gltf: 'model/gltf+json' };
   const typedBlob = (blob, ref) => {
@@ -1432,16 +1465,17 @@
       try { config = await SlideKitPortable.lockNotes(config, notes.password); }
       catch (err) { alert('加密失败：' + err.message); return; }
     }
-    download((state.config.brand || 'deck') + '.html', SlideKitPortable.build(config, SlideKitAssets, { stripNotes: notes.mode === 'strip', media: SlideKitMedia.dataOf }), 'text/html');
+    const ok = await exportFile((state.config.brand || 'deck') + '.html', () => SlideKitPortable.build(config, SlideKitAssets, { stripNotes: notes.mode === 'strip', media: SlideKitMedia.blobOf }), 'text/html');
     // A copy without readable notes can't restore the full project; keep the draft marked unexported.
-    if (notes.mode === 'keep') markExported();
+    if (ok && notes.mode === 'keep') markExported();
   }
 
   async function importPPTX(file) {
     if (dirty && !confirm('打开 PPTX 会替换当前编辑内容（可撤销）。继续？')) return;
     draftMessage.textContent = `正在读取 ${file.name}…`;
     try {
-      const { config, warnings } = await SlideKitPPTX.read(await file.arrayBuffer(), { name: file.name });
+      // The File itself: the reader pulls only the parts it needs from disk.
+      const { config, warnings } = await SlideKitPPTX.read(file, { name: file.name });
       canvasEditor.clearTextBrush();
       state.config = config;
       state.selected = 0;
@@ -1487,12 +1521,63 @@
       catch (err) { alert(err.message); }
     }
   }
+  /* An exported HTML, read without holding it all as text: the file is scanned in chunks for
+     the project and the media blocks; each media block is decoded from a slice of the file. */
+  async function readHTMLFile(file) {
+    const CHUNK = 8 * 1024 * 1024;
+    const dec = new TextDecoder();
+    const head = '<script type="application/json" id="slidekit-project-v1">';
+    // Find the project block (it sits before the media, near the start of the file).
+    let text = '', offset = 0, project = null;
+    while (offset < file.size && !project) {
+      text += dec.decode(new Uint8Array(await file.slice(offset, offset + CHUNK).arrayBuffer()), { stream: true });
+      offset += CHUNK;
+      const at = text.indexOf(head);
+      const end = at < 0 ? -1 : text.indexOf('</script>', at);
+      if (end > 0) project = JSON.parse(text.slice(at + head.length, end));
+    }
+    if (!project) throw new Error('不是包含工程数据的 SlideKit HTML 文件');
+    if (!JSON.stringify(project).includes(SlideKitPortable.MEDIA_REF)) return project;
+    // Media blocks: their byte positions, found by scanning for the ASCII markers.
+    const marker = new TextEncoder().encode('<script type="application/octet-stream" id="sk-media-');
+    const blocks = new Map();
+    // Windows overlap by 256 bytes so a marker (and its short tag) is never split; a marker is
+    // only taken when it starts inside the window's own CHUNK, so none is counted twice.
+    for (let pos = 0; pos < file.size; pos += CHUNK) {
+      const bytes = new Uint8Array(await file.slice(pos, Math.min(file.size, pos + CHUNK + 256)).arrayBuffer());
+      for (let i = bytes.indexOf(marker[0]); i >= 0 && i < CHUNK; i = bytes.indexOf(marker[0], i + 1)) {
+        let match = i + marker.length <= bytes.length;
+        for (let k = 1; k < marker.length && match; k++) match = bytes[i + k] === marker[k];
+        if (!match) continue;
+        const tagEnd = bytes.indexOf(62 /* > */, i);
+        if (tagEnd < 0) continue;
+        const m = /id="sk-media-(\d+)" data-type="([^"]*)">/.exec(dec.decode(bytes.subarray(i, tagEnd + 1)));
+        if (m) blocks.set(SlideKitPortable.MEDIA_REF + m[1], { type: m[2], start: pos + tagEnd + 1 });
+      }
+    }
+    // Each block ends at the next '</script>'; decode its base64 from a slice of the file.
+    const resolved = new Map();
+    for (const [ref, block] of blocks) {
+      let end = block.start;
+      for (;;) {
+        const bytes = new Uint8Array(await file.slice(end, end + CHUNK).arrayBuffer());
+        const lt = bytes.indexOf(60 /* < */);
+        if (lt >= 0) { end += lt; break; }
+        if (!bytes.length) break;
+        end += bytes.length;
+      }
+      const base64 = await file.slice(block.start, end).text();
+      resolved.set(ref, SlideKitMedia.fromBlob(new Blob([SlideKitMedia.bytesFromBase64(base64)], { type: block.type })));
+    }
+    return SlideKitPortable.resolveMedia(project, ref => resolved.get(ref) || null);
+  }
   function importProject(file) {
     if (/\.pptx$/i.test(file.name)) { importPPTX(file); return; }
-    const reader = new FileReader();
-    reader.onload = async () => {
+    (async () => {
       try {
-        let data = /\.html?$/i.test(file.name) ? SlideKitPortable.readHTML(reader.result) : JSON.parse(reader.result);
+        let data;
+        if (/\.html?$/i.test(file.name)) data = await readHTMLFile(file);
+        else data = SlideKitMedia.intern(JSON.parse(await file.text()));
         data = await openLockedNotes(data);
         if (!Array.isArray(data?.slides) || !data.slides.length) throw new Error('缺少非空 slides 数组');
         if (data.masters != null && (!Array.isArray(data.masters) || data.masters.some(m => !m || typeof m.id !== 'string' || !Array.isArray(m.objects)))) {
@@ -1512,8 +1597,7 @@
         refreshAll();
         selectSlide(0);
       } catch (err) { alert('导入失败：' + err.message); }
-    };
-    reader.readAsText(file);
+    })();
   }
 
   /* ---------------- 顶栏按钮 ---------------- */
@@ -1540,15 +1624,13 @@
     fileMenu.open = false;
     canvasEditor.finishTextEdit();
     await embedLocalRefs();
-    const html = SlideKitPortable.build(state.config, SlideKitAssets, { stripNotes: true, viewOnly: true, media: SlideKitMedia.dataOf });
-    download((state.config.brand || 'deck') + '-仅放映.html', html, 'text/html');
+    exportFile((state.config.brand || 'deck') + '-仅放映.html', () => SlideKitPortable.build(state.config, SlideKitAssets, { stripNotes: true, viewOnly: true, media: SlideKitMedia.blobOf }), 'text/html');
   });
   $('#btnExportAudience').addEventListener('click', async () => {
     fileMenu.open = false;
     canvasEditor.finishTextEdit();
     await embedLocalRefs();
-    const html = SlideKitPortable.build(state.config, SlideKitAssets, { stripNotes: true, media: SlideKitMedia.dataOf });
-    download((state.config.brand || 'deck') + '-无备注.html', html, 'text/html');
+    exportFile((state.config.brand || 'deck') + '-无备注.html', () => SlideKitPortable.build(state.config, SlideKitAssets, { stripNotes: true, media: SlideKitMedia.blobOf }), 'text/html');
     // This copy cannot recover the full project, so keep its dirty state.
   });
   $('#btnExportPDF').addEventListener('click', () => {
@@ -1921,7 +2003,7 @@
         if (f) {
           if (f.size > 15 * 1024 * 1024) { status.textContent = '字体文件需小于 15 MB（中文字体可先精简字符或转为 woff2）。'; return; }
           const type = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' }[f.name.split('.').pop().toLowerCase()] || 'font/ttf';
-          const data = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).replace(/^data:[^;]*;/, `data:${type};`)); fr.readAsDataURL(f); });
+          const data = SlideKitMedia.fromBlob(f, type);
           state.config.fonts = [...(state.config.fonts || []).filter(x => x.name !== n), { name: n, data }];
           SlideKit.installFonts(state.config.fonts);
         }
@@ -2158,10 +2240,12 @@
   /* 放映：全屏新窗口（自包含导出 HTML 的方式太重，直接用 blob） */
   function openPresent() {
     canvasEditor.finishTextEdit();
-    // The show window can reopen the editor on its own, so give it real data, not this page's blob: URLs.
-    const html = SlideKitPortable.build(state.config, SlideKitAssets, { start: state.selected, media: SlideKitMedia.dataOf });
+    // The show window shares this page's blob: URLs (same origin and session), so media open
+    // instantly and nothing is copied. If it is turned into an editor, it adopts the same Blobs.
+    const html = SlideKitPortable.build(state.config, SlideKitAssets, { start: state.selected });
     const w = window.open('', '_blank');
     if (!w) { alert('浏览器拦截了弹出窗口，请允许弹出窗口后重试。'); return; }
+    w.__skMedia = new Map(SlideKitMedia.entries(JSON.stringify(state.config)).map(f => [f.url, f.blob]));
     w.document.write(html);
     w.document.close();
     try { w.document.documentElement.requestFullscreen().catch(() => { }); } catch (_) { }
@@ -2198,6 +2282,8 @@
     // Notes in an opened file were unlocked before the editor was built (see portable.js).
     if ($('#slidekit-project-v1')) state.config = SlideKitPortable.getProject(document);
     if (state.config.lockedNotes) { const { lockedNotes: _l, ...rest } = state.config; state.config = rest; }
+    // Opened from a show (exported file or the 放映 window): take over the Blobs it already decoded.
+    SlideKitMedia.adoptUrls(state.config);
     applyGlobalSettings();
     if (state.config.slides.length === 0) {
       state.config.slides = [

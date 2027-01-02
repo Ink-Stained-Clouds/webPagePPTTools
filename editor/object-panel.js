@@ -318,15 +318,11 @@ window.createObjectPanel = function (ctx) {
           message.textContent = '请选择不超过 5 MB 的 PNG、JPEG、GIF、WebP 或 AVIF 图片。';
           return;
         }
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (!upload.isConnected || slide !== activeSlide() || objects[ctx.selected()] !== obj) return;
-          obj.src = reader.result;
-          if (!obj.alt) obj.alt = file.name;
-          changed();
-        };
-        reader.onerror = () => { message.textContent = '无法读取该图片。'; };
-        reader.readAsDataURL(file);
+        // The picked file itself (read from disk when shown; no base64 copy in memory).
+        if (!upload.isConnected || slide !== activeSlide() || objects[ctx.selected()] !== obj) return;
+        obj.src = SlideKitMedia.fromBlob(file);
+        if (!obj.alt) obj.alt = file.name;
+        changed();
       });
       section.append(fieldRow('嵌入本地图片', upload), message);
     } else if (obj.type === 'line') {
@@ -404,16 +400,11 @@ window.createObjectPanel = function (ctx) {
           message.textContent = '请选择不超过 200 MB 的音频或视频文件。';
           return;
         }
-        const reader = new FileReader();
-        if (file.size > 30 * 1024 * 1024) message.textContent = `文件约 ${Math.round(file.size / 1048576)} MB，嵌入后导出的 HTML 会相应变大。`;
-        reader.onload = () => {
-          if (!upload.isConnected || slide !== activeSlide() || objects[ctx.selected()] !== obj) return;
-          obj.src = reader.result;
-          obj.kind = file.type.startsWith('audio/') ? 'audio' : 'video';
-          changed();
-        };
-        reader.onerror = () => { message.textContent = '无法读取该文件。'; };
-        reader.readAsDataURL(file);
+        if (file.size > 30 * 1024 * 1024) message.textContent = `文件约 ${Math.round(file.size / 1048576)} MB，会一起保存在导出的 HTML 里。`;
+        if (!upload.isConnected || slide !== activeSlide() || objects[ctx.selected()] !== obj) return;
+        obj.src = SlideKitMedia.fromBlob(file);
+        obj.kind = file.type.startsWith('audio/') ? 'audio' : 'video';
+        changed();
       });
       section.append(fieldRow('嵌入本地文件', upload), message);
       section.append(fieldRow('循环播放', selectInput(obj.loop === true ? 'yes' : 'no', ['no', 'yes'], { no: '否', yes: '是' }, v => {
