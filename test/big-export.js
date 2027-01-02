@@ -35,7 +35,12 @@ const { readHTML } = require('../editor/portable');
     const pending = page.waitForEvent('download');
     const t0 = Date.now();
     await page.locator('#btnExportHTML').click();
-    const file = await (await pending).path();
+    const download = await pending;
+    // Playwright stores downloads under a random name with no extension; browsers only render a
+    // file:// page as HTML when it ends in .html, so save a copy with its real name.
+    assert.match(download.suggestedFilename(), /\.html$/);
+    const file = path.join(require('node:os').tmpdir(), `sk-big-${process.pid}.html`);
+    await download.saveAs(file);
     console.log(`export: ${Date.now() - t0} ms, ${Math.round(fs.statSync(file).size / 1048576)} MB`);
     const html = fs.readFileSync(file, 'utf8');
     const projectAt = html.indexOf('id="slidekit-project-v1"'), mediaAt = html.indexOf('id="sk-media-0"'), initAt = html.lastIndexOf('SlideKitPortable.pageMedia');
@@ -88,7 +93,7 @@ const { readHTML } = require('../editor/portable');
 
     // An export from before this change (inline data: URLs) still opens.
     const old = html.replace(/"sk-media:1"/, '"data:video/mp4;base64,' + video.toString('base64') + '"').replace(/<script type="application\/octet-stream" id="sk-media-1"[^>]*>[^<]*<\/script>/, '');
-    const oldFile = path.join(path.dirname(file), 'old.html');
+    const oldFile = path.join(path.dirname(file), `sk-old-${process.pid}.html`);
     fs.writeFileSync(oldFile, old);
     const legacy = await context.newPage();
     await legacy.goto(pathToFileURL(oldFile).href);
